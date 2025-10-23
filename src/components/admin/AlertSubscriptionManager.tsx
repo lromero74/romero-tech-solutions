@@ -49,7 +49,10 @@ const AlertSubscriptionManager: React.FC = () => {
     try {
       setLoading(true);
       const response = await api.get('/admin/alerts/subscriptions');
-      setSubscriptions(response.data.data || []);
+      // Backend returns { success: true, data: [...] }
+      // Axios puts this in response.data, so response.data.data is the array
+      const subscriptionsData = Array.isArray(response.data) ? response.data : (response.data.data || []);
+      setSubscriptions(subscriptionsData);
       setError(null);
     } catch (err: any) {
       console.error('Failed to load alert subscriptions:', err);
@@ -124,10 +127,10 @@ const AlertSubscriptionManager: React.FC = () => {
 
   if (loading) {
     return (
-      <div className={`flex items-center justify-center p-8 ${themeClasses.cardBg} rounded-lg`}>
+      <div className={`flex items-center justify-center p-8 ${themeClasses.bg.card} rounded-lg border ${themeClasses.border.primary}`}>
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className={themeClasses.text}>Loading subscriptions...</p>
+          <p className={themeClasses.text.primary}>Loading subscriptions...</p>
         </div>
       </div>
     );
@@ -152,17 +155,17 @@ const AlertSubscriptionManager: React.FC = () => {
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h2 className={`text-2xl font-bold ${themeClasses.text}`}>
+          <h2 className={`text-2xl font-bold ${themeClasses.text.primary}`}>
             <Bell className="inline-block w-6 h-6 mr-2" />
             Alert Subscriptions
           </h2>
-          <p className={`mt-1 text-sm ${themeClasses.mutedText}`}>
+          <p className={`mt-1 text-sm ${themeClasses.text.secondary}`}>
             Manage your alert notification preferences
           </p>
         </div>
         <button
           onClick={handleCreateSubscription}
-          className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+          className={`flex items-center px-4 py-2 ${themeClasses.button.primary} rounded-lg transition-colors`}
         >
           <Plus className="w-4 h-4 mr-2" />
           New Subscription
@@ -172,40 +175,40 @@ const AlertSubscriptionManager: React.FC = () => {
       {/* Statistics Cards */}
       {stats && (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className={`${themeClasses.cardBg} p-4 rounded-lg border ${themeClasses.border}`}>
+          <div className={`${themeClasses.bg.card} p-4 rounded-lg border ${themeClasses.border.primary}`}>
             <div className="flex items-center justify-between">
               <div>
-                <p className={`text-sm ${themeClasses.mutedText}`}>Active Subscriptions</p>
-                <p className={`text-2xl font-bold ${themeClasses.text}`}>{stats.active_employee_subs}</p>
+                <p className={`text-sm ${themeClasses.text.secondary}`}>Active Subscriptions</p>
+                <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>{stats.active_employee_subs}</p>
               </div>
-              <Bell className="w-8 h-8 text-blue-500" />
+              <Bell className="w-8 h-8 text-blue-500 dark:text-blue-400" />
             </div>
           </div>
-          <div className={`${themeClasses.cardBg} p-4 rounded-lg border ${themeClasses.border}`}>
+          <div className={`${themeClasses.bg.card} p-4 rounded-lg border ${themeClasses.border.primary}`}>
             <div className="flex items-center justify-between">
               <div>
-                <p className={`text-sm ${themeClasses.mutedText}`}>Inactive</p>
-                <p className={`text-2xl font-bold ${themeClasses.text}`}>{stats.inactive_employee_subs}</p>
+                <p className={`text-sm ${themeClasses.text.secondary}`}>Inactive</p>
+                <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>{stats.inactive_employee_subs}</p>
               </div>
-              <BellRing className="w-8 h-8 text-gray-400" />
+              <BellRing className={`w-8 h-8 ${themeClasses.text.muted}`} />
             </div>
           </div>
-          <div className={`${themeClasses.cardBg} p-4 rounded-lg border ${themeClasses.border}`}>
+          <div className={`${themeClasses.bg.card} p-4 rounded-lg border ${themeClasses.border.primary}`}>
             <div className="flex items-center justify-between">
               <div>
-                <p className={`text-sm ${themeClasses.mutedText}`}>Subscribed Employees</p>
-                <p className={`text-2xl font-bold ${themeClasses.text}`}>{stats.subscribed_employees}</p>
+                <p className={`text-sm ${themeClasses.text.secondary}`}>Subscribed Employees</p>
+                <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>{stats.subscribed_employees}</p>
               </div>
-              <Shield className="w-8 h-8 text-green-500" />
+              <Shield className={`w-8 h-8 ${themeClasses.text.success}`} />
             </div>
           </div>
-          <div className={`${themeClasses.cardBg} p-4 rounded-lg border ${themeClasses.border}`}>
+          <div className={`${themeClasses.bg.card} p-4 rounded-lg border ${themeClasses.border.primary}`}>
             <div className="flex items-center justify-between">
               <div>
-                <p className={`text-sm ${themeClasses.mutedText}`}>Client Subscriptions</p>
-                <p className={`text-2xl font-bold ${themeClasses.text}`}>{stats.active_client_subs}</p>
+                <p className={`text-sm ${themeClasses.text.secondary}`}>Client Subscriptions</p>
+                <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>{stats.active_client_subs}</p>
               </div>
-              <Globe className="w-8 h-8 text-purple-500" />
+              <Globe className="w-8 h-8 text-purple-500 dark:text-purple-400" />
             </div>
           </div>
         </div>
@@ -213,15 +216,15 @@ const AlertSubscriptionManager: React.FC = () => {
 
       {/* Subscriptions List */}
       {subscriptions.length === 0 ? (
-        <div className={`${themeClasses.cardBg} p-12 rounded-lg border ${themeClasses.border} text-center`}>
-          <Bell className={`w-16 h-16 mx-auto mb-4 ${themeClasses.mutedText}`} />
-          <h3 className={`text-lg font-semibold ${themeClasses.text} mb-2`}>No Alert Subscriptions</h3>
-          <p className={`${themeClasses.mutedText} mb-4`}>
+        <div className={`${themeClasses.bg.card} p-12 rounded-lg border ${themeClasses.border.primary} text-center`}>
+          <Bell className={`w-16 h-16 mx-auto mb-4 ${themeClasses.text.muted}`} />
+          <h3 className={`text-lg font-semibold ${themeClasses.text.primary} mb-2`}>No Alert Subscriptions</h3>
+          <p className={`${themeClasses.text.secondary} mb-4`}>
             You don't have any alert subscriptions yet. Create one to start receiving notifications.
           </p>
           <button
             onClick={handleCreateSubscription}
-            className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+            className={`px-6 py-2 ${themeClasses.button.primary} rounded-lg`}
           >
             Create Your First Subscription
           </button>
@@ -231,7 +234,7 @@ const AlertSubscriptionManager: React.FC = () => {
           {subscriptions.map((subscription) => (
             <div
               key={subscription.id}
-              className={`${themeClasses.cardBg} p-6 rounded-lg border ${themeClasses.border} ${
+              className={`${themeClasses.bg.card} p-6 rounded-lg border ${themeClasses.border.primary} ${
                 !subscription.enabled ? 'opacity-60' : ''
               }`}
             >
@@ -239,11 +242,11 @@ const AlertSubscriptionManager: React.FC = () => {
                 <div className="flex-1">
                   {/* Title and Scope */}
                   <div className="flex items-center gap-3 mb-3">
-                    <h3 className={`text-lg font-semibold ${themeClasses.text}`}>
+                    <h3 className={`text-lg font-semibold ${themeClasses.text.primary}`}>
                       {getScopeLabel(subscription)}
                     </h3>
                     {!subscription.enabled && (
-                      <span className="px-2 py-1 text-xs bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded">
+                      <span className={`px-2 py-1 text-xs ${themeClasses.bg.secondary} ${themeClasses.text.secondary} rounded`}>
                         Disabled
                       </span>
                     )}
@@ -252,7 +255,7 @@ const AlertSubscriptionManager: React.FC = () => {
                   {/* Details Grid */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
                     <div>
-                      <p className={`font-medium ${themeClasses.mutedText} mb-1`}>Severity Levels</p>
+                      <p className={`font-medium ${themeClasses.text.secondary} mb-1`}>Severity Levels</p>
                       <div className="flex flex-wrap gap-1">
                         {subscription.min_severity.map((severity) => (
                           <span
@@ -274,7 +277,7 @@ const AlertSubscriptionManager: React.FC = () => {
                     </div>
 
                     <div>
-                      <p className={`font-medium ${themeClasses.mutedText} mb-1`}>Metric Types</p>
+                      <p className={`font-medium ${themeClasses.text.secondary} mb-1`}>Metric Types</p>
                       <div className="flex flex-wrap gap-1">
                         {subscription.metric_types.map((metric) => (
                           <span
@@ -288,7 +291,7 @@ const AlertSubscriptionManager: React.FC = () => {
                     </div>
 
                     <div>
-                      <p className={`font-medium ${themeClasses.mutedText} mb-1`}>Notification Channels</p>
+                      <p className={`font-medium ${themeClasses.text.secondary} mb-1`}>Notification Channels</p>
                       <div className="flex gap-2">
                         {getChannelIcons(subscription)}
                       </div>
@@ -298,8 +301,8 @@ const AlertSubscriptionManager: React.FC = () => {
                   {/* Quiet Hours */}
                   {subscription.quiet_hours_start && subscription.quiet_hours_end && (
                     <div className="mt-3 flex items-center gap-2 text-sm">
-                      <Clock className="w-4 h-4 text-gray-500" />
-                      <span className={themeClasses.mutedText}>
+                      <Clock className={`w-4 h-4 ${themeClasses.text.muted}`} />
+                      <span className={themeClasses.text.secondary}>
                         Quiet Hours: {subscription.quiet_hours_start} - {subscription.quiet_hours_end} ({subscription.quiet_hours_timezone})
                       </span>
                     </div>
@@ -310,14 +313,14 @@ const AlertSubscriptionManager: React.FC = () => {
                 <div className="flex gap-2 ml-4">
                   <button
                     onClick={() => handleEditSubscription(subscription)}
-                    className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded"
+                    className={`p-2 ${themeClasses.text.link} hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded transition-colors`}
                     title="Edit subscription"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => handleDeleteSubscription(subscription)}
-                    className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded"
+                    className={`p-2 ${themeClasses.text.error} hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors`}
                     title="Delete subscription"
                   >
                     <Trash2 className="w-4 h-4" />
