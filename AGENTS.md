@@ -392,3 +392,7 @@ Canonical scripts for host operations, maintenance, and fleet supervision (symli
 | `.Codex/agents/*.md` | Proactively-called agents |
 | `backend/migrations/` | All schema migrations (sequential) |
 | `~/.claude/ref/prod-locations.md` | Where each app runs (fedora.local registry) |
+
+## Outside agents push here: fetch before you act (Louis, 2026-10-12)
+
+"There is a Muse agent running in the cloud that will occasionally do evolution updates of a given repo. We'll have to make sure to do fetches/pulls occasionally and not assume our main/branches are the most up-to-date." Always `git fetch` before every review, merge, branch cut, and subagent brief (state the base sha); re-fetch right before any push/merge/tag and STOP if the base moved. Never assume local main/branches are current — multiple agents and the prod host push here.
