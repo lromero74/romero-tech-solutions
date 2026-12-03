@@ -40,14 +40,16 @@
 #   ~/bin/fedora-host-update.sh --verify-only  # no dnf, nothing stopped:
 #                                              #   just check + repair containers
 #   ~/bin/fedora-host-update.sh --restore      # restore/start all enabled services
-#   ~/bin/fedora-host-update.sh --dry-run      # print the plan, change nothing
+#   ~/bin/fedora-host-update.sh --dry-run      # print the plan plus pending
+#                                              #   update counts (host + each
+#                                              #   box, cached metadata), change nothing
 #   ~/bin/fedora-host-update.sh --skip-container-updates
 #                                              # host dnf only, leave the
 #                                              #   packages inside the boxes alone
 #   ~/bin/fedora-host-update.sh --version      # print version number
 set -euo pipefail
 
-VERSION="1.2.1"
+VERSION="1.3.0"
 
 if [[ $EUID -eq 0 ]]; then
     echo "ERROR: do not run this with sudo." >&2
@@ -492,6 +494,37 @@ on_exit() {
 }
 trap on_exit INT TERM EXIT
 
+# Read-only pending-update count for one running box. Prints a number or
+# "unknown" and always exits 0. Uses cached metadata only: no refresh, no
+# install. A failed exec (box unreachable, tool missing) is "unknown", never 0.
+dry_box_count() {
+    local name=$1 id=$2 raw
+    case "$id" in
+        fedora*)
+            raw=$(timeout 60 podman exec "$name" dnf -q list --upgrades 2>/dev/null) \
+                || { echo unknown; return 0; }
+            printf '%s\n' "$raw" \
+                | awk '$1=="Available"||$1=="Name"||$1=="Updating"||$1=="Last"{next} NF>=3{c++} END{print c+0}'
+            ;;
+        ubuntu*|debian*)
+            raw=$(timeout 60 podman exec "$name" apt-get -s dist-upgrade 2>/dev/null) \
+                || { echo unknown; return 0; }
+            printf '%s\n' "$raw" | awk '/^[[:space:]]*Inst /{c++} END{print c+0}'
+            ;;
+        arch*)
+            # NOTE: pacman -Qu exits 1 on empty (no upgrades), so count
+            # in-box with awk (always exits 0); only a failed exec is unknown.
+            raw=$(timeout 60 podman exec "$name" sh -c "pacman -Qu 2>/dev/null | awk 'NF{c++} END{print c+0}'" 2>/dev/null) \
+                || { echo unknown; return 0; }
+            raw=$(printf '%s' "$raw" | tr -d '[:space:]')
+            [[ "$raw" =~ ^[0-9]+$ ]] && echo "$raw" || echo unknown
+            ;;
+        *)
+            echo unknown
+            ;;
+    esac
+}
+
 # --------------------------------------------------------------------- plan --
 
 discover
@@ -511,6 +544,24 @@ fi
 
 if [[ "$MODE" == dry ]]; then
     echo
+    echo "pending updates (cached metadata; nothing refreshed or installed):"
+    host_count="unknown"
+    if command -v dnf >/dev/null 2>&1; then
+        if host_raw=$(timeout 120 dnf -q list --upgrades 2>/dev/null); then
+            host_count=$(printf '%s\n' "$host_raw" \
+                | awk '$1=="Available"||$1=="Name"||$1=="Updating"||$1=="Last"{next} NF>=3{c++} END{print c+0}')
+        fi
+    fi
+    [[ "$host_count" =~ ^[0-9]+$ ]] || host_count="unknown"
+    printf '  %-18s %-18s %-24s %s package(s)\n' "host" "fedora" "dnf upgrade -y" "$host_count"
+    dry_total=0
+    dry_unknown=0
+    if [[ "$host_count" =~ ^[0-9]+$ ]]; then
+        dry_total=$((dry_total + host_count))
+    else
+        dry_unknown=$((dry_unknown + 1))
+    fi
+    echo
     echo "in-container upgrade manager per box:"
     for name in "${running_boxes[@]}"; do
         id=$(timeout 20 podman exec "$name" sh -c '. /etc/os-release; echo "$ID $VERSION_ID"' 2>/dev/null || echo unknown)
@@ -520,8 +571,25 @@ if [[ "$MODE" == dry ]]; then
             arch*)           mgr="pacman -S -u --noconfirm" ;;
             *)               mgr="(distrobox-upgrade default)" ;;
         esac
-        printf '  %-18s %-18s %s\n' "$name" "$id" "$mgr"
+        count=$(dry_box_count "$name" "$id")
+        [[ "$count" =~ ^[0-9]+$ ]] || count="unknown"
+        printf '  %-18s %-18s %-24s %s package(s)\n' "$name" "$id" "$mgr" "$count"
+        if [[ "$count" =~ ^[0-9]+$ ]]; then
+            dry_total=$((dry_total + count))
+        else
+            dry_unknown=$((dry_unknown + 1))
+        fi
     done
+    stopped=$(( ${#boxes[@]} - ${#running_boxes[@]} ))
+    if [[ $stopped -gt 0 ]]; then
+        echo "  ($stopped known box(es) stopped — not counted; upgrades run in running boxes only)"
+    fi
+    echo
+    if [[ $dry_unknown -eq 0 ]]; then
+        echo "TOTAL: $dry_total package(s) pending across host + ${#running_boxes[@]} running box(es)."
+    else
+        echo "TOTAL: $dry_total package(s) pending (plus $dry_unknown source(s) reporting unknown)."
+    fi
     echo
     echo "=== dry run: nothing changed. Run without --dry-run to apply. ==="
     exit 0
