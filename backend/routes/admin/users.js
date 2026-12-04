@@ -1,10 +1,10 @@
 import express from 'express';
-import { query } from '../../config/database.js';
+import { query, transaction } from '../../config/database.js';
 import { sessionService } from '../../services/sessionService.js';
 import { websocketService } from '../../services/websocketService.js';
 import { buildUserListQuery } from '../../services/userQueryService.js';
 import { mapUsersArray, createUpdateResponseData, createNewUserResponseData } from '../../utils/userMappers.js';
-import { validateUserUpdateData, validateNewUserData, checkUserExists } from '../../utils/userValidation.js';
+import { validateUserUpdateData, validateNewUserData, validateEmail, validatePhone, checkUserExists } from '../../utils/userValidation.js';
 import { requirePermission, requireLastRecordProtection, requirePermissionOrSelf } from '../../middleware/permissionMiddleware.js';
 import {
   formatDateForUI,
@@ -846,6 +846,198 @@ router.post('/users', requirePermission('add.users.enable'), async (req, res) =>
     res.status(500).json({
       success: false,
       message: 'Failed to create user',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+});
+
+// POST /users/individual - Create an individual client
+// Creates a businesses row (business_name `Individual: <email>`, is_individual=true,
+// NO authorized domains), an HQ service_locations row, and a users row (role 'client')
+// in one transaction. Mirrors the register-client transaction in
+// backend/routes/emailVerification.js. The client sets their password afterwards via
+// the standard forgot-password code flow (POST /api/auth/forgot-password) — this
+// route never mints reset tokens itself.
+router.post('/users/individual',
+  requirePermission('add.users.enable'),
+  requirePermission('add.businesses.enable'),
+  async (req, res) => {
+  try {
+    const {
+      firstName,
+      lastName,
+      email,
+      phone,
+      cellPhone,
+      streetAddress1,
+      streetAddress2,
+      city,
+      state,
+      zipCode
+    } = req.body;
+
+    // Validate required identity fields
+    if (!firstName?.trim() || !lastName?.trim() || !email?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'First name, last name, and email are required'
+      });
+    }
+
+    // Validate address fields (same rule as register-client in emailVerification.js)
+    if (!streetAddress1?.trim() || !city?.trim() || !state?.trim() || !zipCode?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Complete address information is required'
+      });
+    }
+
+    // Validate email format
+    const emailValidation = validateEmail(email.trim());
+    if (!emailValidation.isValid) {
+      return res.status(400).json({
+        success: false,
+        message: emailValidation.message
+      });
+    }
+
+    // Validate phone numbers if provided
+    for (const [label, value] of [['phone', phone], ['cell phone', cellPhone]]) {
+      if (value) {
+        const phoneValidation = validatePhone(value);
+        if (!phoneValidation.isValid) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid ${label} number format`
+          });
+        }
+      }
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const trimmedFirstName = firstName.trim().slice(0, 100);
+    const trimmedLastName = lastName.trim().slice(0, 100);
+    const contactName = `${trimmedFirstName} ${trimmedLastName}`;
+
+    // Duplicate check across both client (users) and employee (employees) tables
+    const existing = await query(
+      'SELECT id FROM users WHERE LOWER(email) = $1 UNION SELECT id FROM employees WHERE LOWER(email) = $1',
+      [normalizedEmail]
+    );
+    if (existing.rows.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'An account with this email already exists'
+      });
+    }
+
+    const { userId, businessId } = await transaction(async (client) => {
+      // Create business record (no authorized domains for individuals)
+      const businessResult = await client.query(`
+        INSERT INTO businesses (
+          business_name,
+          is_individual,
+          created_at
+        ) VALUES ($1, $2, CURRENT_TIMESTAMP)
+        RETURNING id
+      `, [
+        `Individual: ${normalizedEmail}`,
+        true
+      ]);
+      const newBusinessId = businessResult.rows[0].id;
+
+      // Create user record (no password yet — set via forgot-password code flow)
+      const userResult = await client.query(`
+        INSERT INTO users (
+          email,
+          first_name,
+          last_name,
+          phone,
+          cell_phone,
+          business_id,
+          role,
+          is_active,
+          email_verified,
+          created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'client', true, true, CURRENT_TIMESTAMP)
+        RETURNING id
+      `, [
+        normalizedEmail,
+        trimmedFirstName,
+        trimmedLastName,
+        phone?.trim() || null,
+        cellPhone?.trim() || null,
+        newBusinessId
+      ]);
+      const newUserId = userResult.rows[0].id;
+
+      // Create headquarters service location for the home address
+      await client.query(`
+        INSERT INTO service_locations (
+          business_id,
+          address_label,
+          street_address_1,
+          street_address_2,
+          city,
+          state,
+          zip_code,
+          country,
+          contact_person,
+          contact_phone,
+          contact_email,
+          is_headquarters,
+          created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, CURRENT_TIMESTAMP)
+      `, [
+        newBusinessId,
+        'Headquarters',
+        streetAddress1.trim(),
+        streetAddress2?.trim() || null,
+        city.trim(),
+        state.trim(),
+        zipCode.trim(),
+        'United States',
+        contactName,
+        phone?.trim() || null,
+        normalizedEmail
+      ]);
+
+      return { userId: newUserId, businessId: newBusinessId };
+    });
+
+    // Broadcast creation to other admin clients via WebSocket
+    websocketService.broadcastClientUpdate(userId, 'created');
+
+    res.status(201).json({
+      success: true,
+      message: 'Individual client created successfully',
+      data: {
+        user: {
+          id: userId,
+          email: normalizedEmail,
+          firstName: trimmedFirstName,
+          lastName: trimmedLastName
+        },
+        business: {
+          id: businessId,
+          businessName: `Individual: ${normalizedEmail}`
+        }
+      }
+    });
+
+  } catch (error) {
+    console.error('❌ Error creating individual client:', error);
+
+    if (error.code === '23505') { // Unique constraint violation
+      return res.status(400).json({
+        success: false,
+        message: 'An account with this email already exists'
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: 'Failed to create individual client',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
   }

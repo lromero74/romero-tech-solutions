@@ -674,6 +674,29 @@ export class AdminService {
     }
   }
 
+  // Create new individual client (business + HQ location + user in one call)
+  async createIndividual(data: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone?: string;
+    cellPhone?: string;
+    streetAddress1: string;
+    streetAddress2?: string;
+    city: string;
+    state: string;
+    zipCode: string;
+  }): Promise<{ user: { id: string; email: string; firstName: string; lastName: string }; business: { id: string; businessName: string } }> {
+    try {
+      const apiService = await this.getApiService();
+      const result = await apiService.post('/admin/users/individual', data);
+      return result.data;
+    } catch (error) {
+      console.error('Error creating individual client:', error);
+      throw error;
+    }
+  }
+
   // Create new business
   async createBusiness(data: {
     businessName: string;

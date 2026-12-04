@@ -45,6 +45,7 @@ import EditBusinessModal from '../AdminBusinesses_Modals/EditBusinessModal';
 import AddBusinessModal from '../AdminBusinesses_Modals/AddBusinessModal';
 import EditClientModal from '../AdminClients_Modals/EditClientModal';
 import AddClientModal from '../AdminClients_Modals/AddClientModal';
+import AddIndividualModal from '../AdminClients_Modals/AddIndividualModal';
 import EditServiceLocationModal from '../AdminServiceLocations_Modals/EditServiceLocationModal';
 import AddServiceLocationModal from '../AdminServiceLocations_Modals/AddServiceLocationModal';
 import { useAdminData, Business, Client } from '../../../contexts/AdminDataContext';
@@ -549,6 +550,7 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
             }}
             // CRUD handlers
             onAddClient={clientHandlers.handleAddClient}
+            onAddIndividual={clientHandlers.handleAddIndividual}
             onEditClient={clientHandlers.handleEditClient}
             onDeleteClient={async (client) => {
               try {
@@ -1386,6 +1388,14 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
         showModal={clientHandlers.showAddClientModal}
         onClose={clientHandlers.handleCloseAddClientModal}
         onSubmit={clientHandlers.handleCreateClient}
+      />
+
+      {/* Add Individual Client Modal */}
+      <AddIndividualModal
+        showModal={clientHandlers.showAddIndividualModal}
+        onClose={clientHandlers.handleCloseAddIndividualModal}
+        onSubmit={clientHandlers.handleCreateIndividual}
+        onResendSetupEmail={clientHandlers.handleResendIndividualSetupEmail}
       />
 
       {/* Service Location Edit Modal */}

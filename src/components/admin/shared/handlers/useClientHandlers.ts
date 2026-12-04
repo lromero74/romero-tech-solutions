@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Client } from '../../../../contexts/AdminDataContext';
 import { adminService } from '../../../../services/adminService';
+import { authService } from '../../../../services/authService';
 import { UserCreationContext } from '../AdminViewRouter.types';
+import type { IndividualClientData } from '../../AdminClients_Modals/AddIndividualModal';
 
 interface UseClientHandlersProps {
   clientCRUD: {
@@ -17,6 +19,7 @@ export function useClientHandlers({
   const [showEditClientModal, setShowEditClientModal] = useState(false);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [showAddClientModal, setShowAddClientModal] = useState(false);
+  const [showAddIndividualModal, setShowAddIndividualModal] = useState(false);
   const [loadingClientOperations, setLoadingClientOperations] = useState<Record<string, boolean>>({});
 
   // State to track service location context for user creation
@@ -38,6 +41,40 @@ export function useClientHandlers({
 
   const handleCloseAddClientModal = () => {
     setShowAddClientModal(false);
+  };
+
+  const handleAddIndividual = () => {
+    setShowAddIndividualModal(true);
+  };
+
+  const handleCloseAddIndividualModal = () => {
+    setShowAddIndividualModal(false);
+  };
+
+  // Create an individual client (business + HQ location + user), then trigger the
+  // standard forgot-password code email so the client can set their password.
+  // Returns the created email (plus whether the setup email sent) so the modal
+  // can show the success panel. NOTE: modal stays open; the list refreshes via
+  // the websocket 'created' broadcast. The modal's Done button closes it.
+  const handleCreateIndividual = async (individualData: IndividualClientData) => {
+    try {
+      const result = await adminService.createIndividual(individualData);
+      let emailSent = true;
+      try {
+        await authService.forgotPassword(result.user.email);
+      } catch (emailError) {
+        console.error('Individual created but setup email failed:', emailError);
+        emailSent = false;
+      }
+      return { email: result.user.email, emailSent };
+    } catch (error) {
+      console.error('Failed to create individual client:', error);
+      throw error;
+    }
+  };
+
+  const handleResendIndividualSetupEmail = async (email: string) => {
+    await authService.forgotPassword(email);
   };
 
   const handleCreateClient = async (clientData: unknown) => {
@@ -87,6 +124,7 @@ export function useClientHandlers({
     showEditClientModal,
     selectedClient,
     showAddClientModal,
+    showAddIndividualModal,
     userCreationContext,
     setUserCreationContext,
     loadingClientOperations,
@@ -96,6 +134,10 @@ export function useClientHandlers({
     handleCloseClientModal,
     handleAddClient,
     handleCloseAddClientModal,
+    handleAddIndividual,
+    handleCloseAddIndividualModal,
+    handleCreateIndividual,
+    handleResendIndividualSetupEmail,
     handleCreateClient,
     handleUpdateClient,
   };

@@ -76,6 +76,7 @@ interface AdminClientsProps {
   toggleUserStatus: (userId: string, statusType: 'active' | 'vacation' | 'sick') => Promise<void>;
   getFilteredAndSortedClients: () => Client[];
   onAddClient?: () => void;
+  onAddIndividual?: () => void;
   onEditClient?: (client: Client) => void;
   onDeleteClient?: (client: Client) => void;
   onSoftDeleteClient?: (client: Client) => void;
@@ -112,6 +113,7 @@ const AdminClients: React.FC<AdminClientsProps> = ({
   toggleUserStatus,
   getFilteredAndSortedClients,
   onAddClient,
+  onAddIndividual,
   onEditClient,
   onDeleteClient,
   onSoftDeleteClient,
@@ -127,6 +129,7 @@ const AdminClients: React.FC<AdminClientsProps> = ({
   // Permission checks
   const { checkPermission } = usePermission();
   const canAdd = checkPermission('add.users.enable');
+  const canAddIndividual = checkPermission('add.users.enable') && checkPermission('add.businesses.enable');
   const canModify = checkPermission('modify.users.enable');
   const canModifyPhoto = checkPermission('modify.users.photo.enable');
   const canSoftDelete = checkPermission('softDelete.users.enable');
@@ -233,30 +236,56 @@ const AdminClients: React.FC<AdminClientsProps> = ({
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h1 className={`text-3xl font-bold ${themeClasses.text.primary}`}>Client Management</h1>
-        {canAdd ? (
-          <button
-            onClick={onAddClient}
-            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Add Client
-          </button>
-        ) : (
-          <button
-            onClick={() => setPermissionDenied({
-              show: true,
-              action: 'Add Client',
-              requiredPermission: 'add.users.enable',
-              message: 'You do not have permission to add clients'
-            })}
-            disabled
-            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-gray-400 cursor-not-allowed opacity-50"
-            title="Admin, Sales, or Executive role required"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Add Client
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canAddIndividual ? (
+            <button
+              onClick={onAddIndividual}
+              className="inline-flex items-center px-4 py-2 border border-blue-600 text-sm font-medium rounded-md text-blue-600 bg-white hover:bg-blue-50 dark:bg-gray-800 dark:text-blue-400 dark:border-blue-400"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Add Individual
+            </button>
+          ) : (
+            <button
+              onClick={() => setPermissionDenied({
+                show: true,
+                action: 'Add Individual',
+                requiredPermission: 'add.users.enable + add.businesses.enable',
+                message: 'You do not have permission to add individual clients'
+              })}
+              disabled
+              className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-gray-400 cursor-not-allowed opacity-50"
+              title="Admin, Sales, or Executive role required"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Add Individual
+            </button>
+          )}
+          {canAdd ? (
+            <button
+              onClick={onAddClient}
+              className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Add Client
+            </button>
+          ) : (
+            <button
+              onClick={() => setPermissionDenied({
+                show: true,
+                action: 'Add Client',
+                requiredPermission: 'add.users.enable',
+                message: 'You do not have permission to add clients'
+              })}
+              disabled
+              className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-gray-400 cursor-not-allowed opacity-50"
+              title="Admin, Sales, or Executive role required"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Add Client
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Summary Stats */}
