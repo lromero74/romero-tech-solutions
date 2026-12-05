@@ -735,6 +735,13 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
     );
   }
 
+  // Embedded in the client dashboard (hideHeader): a failed load is not actionable
+  // for a client, and the Monitored Devices tab already shows each device's state.
+  // The failure is still logged to the console above.
+  if (hideHeader && (error || !agent)) {
+    return null;
+  }
+
   if (error || !agent) {
     return (
       <div className="space-y-6">

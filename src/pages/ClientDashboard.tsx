@@ -21,6 +21,7 @@ import AgentDetails from '../components/admin/AgentDetails';
 import AgentSelector from '../components/trial/AgentSelector';
 import { agentService, AgentDevice } from '../services/agentService';
 import {
+import { resolveSelectedAgentId } from '../utils/agentSelection';
   Building2,
   MapPin,
   Calendar,
@@ -511,11 +512,16 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
         if (response.success && response.data?.agents) {
           setAgents(response.data.agents);
 
-          // If no agent is selected but we have agents, select the first one
-          if (!selectedAgentId && response.data.agents.length > 0) {
-            const firstAgentId = response.data.agents[0].id;
-            setSelectedAgentId(firstAgentId);
-            localStorage.setItem('client_selectedAgentId', firstAgentId);
+          // Keep the remembered selection only if it is one of this user's own
+          // agents (localStorage is shared by every account used in this browser).
+          const resolvedId = resolveSelectedAgentId(selectedAgentId, response.data.agents);
+          if (resolvedId !== selectedAgentId) {
+            setSelectedAgentId(resolvedId);
+            if (resolvedId) {
+              localStorage.setItem('client_selectedAgentId', resolvedId);
+            } else {
+              localStorage.removeItem('client_selectedAgentId');
+            }
           }
         }
       } catch (error) {
@@ -1087,7 +1093,7 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
                 )}
 
                 {/* Device Metrics - Show if a device is selected */}
-                {selectedAgentId && (
+                {selectedAgentId && agents.some(a => a.id === selectedAgentId) && (
                   <div className="mt-6">
                     <ThemeProvider>
                       <AgentDetails
