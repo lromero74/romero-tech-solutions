@@ -15,7 +15,10 @@ export type ModalName =
   | 'addServiceRequest'
   | 'editServiceRequest'
   | 'changePassword'
-  | 'trustedDevices';
+  | 'trustedDevices'
+  | 'selfProfile'
+  | 'preferences'
+  | 'notifications';
 
 export interface ModalState {
   addClient: boolean;
@@ -33,6 +36,9 @@ export interface ModalState {
   editServiceRequest: boolean;
   changePassword: boolean;
   trustedDevices: boolean;
+  selfProfile: boolean;
+  preferences: boolean;
+  notifications: boolean;
 }
 
 export interface UseModalManagerReturn {
@@ -59,6 +65,9 @@ const initialModalState: ModalState = {
   editServiceRequest: false,
   changePassword: false,
   trustedDevices: false,
+  selfProfile: false,
+  preferences: false,
+  notifications: false,
 };
 
 export const useModalManager = (): UseModalManagerReturn => {

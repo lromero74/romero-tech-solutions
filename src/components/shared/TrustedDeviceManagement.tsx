@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { trustedDeviceService } from '../../services/trustedDeviceService';
 import AlertModal from './AlertModal';
-import { useClientLanguage } from '../../contexts/ClientLanguageContext';
+import { useOptionalClientLanguage } from '../../contexts/ClientLanguageContext';
 
 interface TrustedDevice {
   id: string;
@@ -46,7 +46,7 @@ interface TrustedDeviceManagementProps {
 }
 
 const TrustedDeviceManagement: React.FC<TrustedDeviceManagementProps> = ({ isDarkMode = false }) => {
-  const { t } = useClientLanguage();
+  const { t } = useOptionalClientLanguage();
   const [devices, setDevices] = useState<TrustedDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

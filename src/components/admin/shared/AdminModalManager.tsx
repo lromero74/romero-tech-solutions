@@ -18,6 +18,9 @@ import EditServiceLocationModal from '../AdminServiceLocations_Modals/EditServic
 import ChangePasswordModal from './ChangePasswordModal';
 import DeleteConfirmModal from './DeleteConfirmModal';
 import TrustedDeviceManagement from '../../shared/TrustedDeviceManagement';
+import EmployeeSelfProfileModal from '../AdminEmployees_Modals/EmployeeSelfProfileModal';
+import EmployeePreferencesModal from '../AdminEmployees_Modals/EmployeePreferencesModal';
+import EmployeeNotificationsModal from '../AdminEmployees_Modals/EmployeeNotificationsModal';
 import GenericModal from '../../shared/GenericModal';
 
 interface AdminModalManagerProps {
@@ -263,6 +266,36 @@ export const AdminModalManager: React.FC<AdminModalManagerProps> = ({
         maxWidth="4xl"
       >
         <TrustedDeviceManagement isDarkMode={false} />
+      </GenericModal>
+
+      {/* Self Profile Modal (account menu → Profile Settings) */}
+      <GenericModal
+        isOpen={modals.selfProfile}
+        onClose={() => onCloseModal('selfProfile')}
+        title="Profile Settings"
+        maxWidth="4xl"
+      >
+        <EmployeeSelfProfileModal isOpen={modals.selfProfile} onClose={() => onCloseModal('selfProfile')} />
+      </GenericModal>
+
+      {/* Preferences Modal (account menu → Preferences) */}
+      <GenericModal
+        isOpen={modals.preferences}
+        onClose={() => onCloseModal('preferences')}
+        title="Preferences"
+        maxWidth="md"
+      >
+        <EmployeePreferencesModal isOpen={modals.preferences} onClose={() => onCloseModal('preferences')} />
+      </GenericModal>
+
+      {/* Notifications Modal (account menu → Notifications) */}
+      <GenericModal
+        isOpen={modals.notifications}
+        onClose={() => onCloseModal('notifications')}
+        title="Notification Settings"
+        maxWidth="4xl"
+      >
+        <EmployeeNotificationsModal isOpen={modals.notifications} onClose={() => onCloseModal('notifications')} />
       </GenericModal>
 
       {/* Delete Confirmation Modal */}

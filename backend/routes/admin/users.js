@@ -6,6 +6,30 @@ import { buildUserListQuery } from '../../services/userQueryService.js';
 import { mapUsersArray, createUpdateResponseData, createNewUserResponseData } from '../../utils/userMappers.js';
 import { validateUserUpdateData, validateNewUserData, validateEmail, validatePhone, checkUserExists } from '../../utils/userValidation.js';
 import { requirePermission, requireLastRecordProtection, requirePermissionOrSelf } from '../../middleware/permissionMiddleware.js';
+import { permissionService } from '../../services/permissionService.js';
+
+// SECURITY (§1.3): keys a self-edit must never apply. An employee editing their
+// own record passes the requirePermissionOrSelf gate without holding
+// 'modify.users.enable'; without this strip they could self-grant the
+// executive role, reactivate themselves, or change HR-controlled fields.
+// Non-self edits by authorized roles are unaffected.
+const SELF_EDIT_STRIP_FIELDS = [
+  'role',
+  'roles',
+  'isActive',
+  'employeeStatus',
+  'terminationDate',
+  'hireDate',
+  'employeeNumber',
+  'isOnVacation',
+  'isOutSick',
+  'isOnOtherLeave',
+  'closeActiveSessions',
+  'businessId',
+  'businessName',
+  'department',
+  'jobTitle'
+];
 import { mintSetupInviteToken, storeSetupInviteToken } from '../../utils/mfaUtils.js';
 import { emailService } from '../../services/emailService.js';
 import {
@@ -67,6 +91,21 @@ router.put('/users/:id',
   async (req, res) => {
   try {
     const { id } = req.params;
+
+    // SECURITY (§1.3): strip privileged keys from self-edits BEFORE req.body is
+    // destructured below, so validation/update never see them. Uses the same
+    // isSelfAction predicate as the requirePermissionOrSelf gate above.
+    const isSelfEdit = permissionService.isSelfAction(req.session?.userId, id);
+    const strippedSelfFields = [];
+    if (isSelfEdit) {
+      for (const field of SELF_EDIT_STRIP_FIELDS) {
+        if (req.body?.[field] !== undefined) {
+          strippedSelfFields.push(field);
+          delete req.body[field];
+        }
+      }
+    }
+
     const {
       role,
       roles,
@@ -108,6 +147,26 @@ router.put('/users/:id',
         success: false,
         message: 'User not found'
       });
+    }
+
+    // Audit-log stripped self-edit attempts (never silently swallow).
+    if (strippedSelfFields.length > 0) {
+      console.warn(
+        `⚠️ Self-edit privilege strip: employee ${req.session.userId} attempted privileged keys on own record ${id}: ${strippedSelfFields.join(', ')}`
+      );
+      await permissionService.logPermissionAttempt(
+        req.session.userId,
+        'modify.users.enable',
+        'denied',
+        {
+          reason: 'Self-edit attempted privileged fields; stripped server-side',
+          strippedFields: strippedSelfFields,
+          method: req.method,
+          path: req.path,
+          resourceId: id
+        },
+        req
+      );
     }
 
     const isEmployee = userExistsResult.isEmployee;

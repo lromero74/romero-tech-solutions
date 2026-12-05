@@ -1,6 +1,7 @@
 import express from 'express';
 import { query } from '../../config/database.js';
 import { sessionService } from '../../services/sessionService.js';
+import { requirePermission } from '../../middleware/permissionMiddleware.js';
 
 const router = express.Router();
 
@@ -440,7 +441,9 @@ router.get('/working-statuses', async (req, res) => {
 });
 
 // PUT /employees/:employeeId/working-status - Update employee working status
-router.put('/employees/:employeeId/working-status', async (req, res) => {
+// P0: plain requirePermission gate (no self-bypass) — this auto-flips
+// employment_status_id (suspended/active), which must never be self-flipped.
+router.put('/employees/:employeeId/working-status', requirePermission('modify.employees.enable'), async (req, res) => {
   try {
     const { employeeId } = req.params;
     const { workingStatusId } = req.body;

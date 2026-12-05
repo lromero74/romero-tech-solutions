@@ -145,7 +145,7 @@ const AdminDashboardContent: React.FC = () => {
 
     switch (action) {
       case 'profile':
-        // Profile settings
+        modalManager.openModal('selfProfile');
         break;
       case 'password':
         modalManager.openModal('changePassword');
@@ -154,10 +154,10 @@ const AdminDashboardContent: React.FC = () => {
         modalManager.openModal('trustedDevices');
         break;
       case 'preferences':
-        // User preferences
+        modalManager.openModal('preferences');
         break;
       case 'notifications':
-        // Notification settings
+        modalManager.openModal('notifications');
         break;
       case 'theme':
         toggleTheme();

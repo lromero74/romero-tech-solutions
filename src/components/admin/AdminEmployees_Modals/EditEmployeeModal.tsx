@@ -92,7 +92,8 @@ const formatEmployeeDisplayName = (employee: Employee): string => {
 */
 
 // Helper function to format phone number input (real-time)
-const formatPhoneNumberInput = (value: string): string => {
+// Exported for reuse by EmployeeSelfProfileModal (single implementation — no dupes).
+export const formatPhoneNumberInput = (value: string): string => {
   // Remove all non-numeric characters
   const cleaned = value.replace(/\D/g, '');
   // Limit to 10 digits
@@ -110,7 +111,8 @@ const formatPhoneNumberInput = (value: string): string => {
 };
 
 // Helper function to extract raw phone number (remove formatting)
-const extractRawPhoneNumber = (formattedPhone: string): string => {
+// Exported for reuse by EmployeeSelfProfileModal (single implementation — no dupes).
+export const extractRawPhoneNumber = (formattedPhone: string): string => {
   return formattedPhone.replace(/\D/g, '');
 };
 
