@@ -16,6 +16,14 @@ import { websocketService } from '../../services/websocketService.js';
 import { sendNotificationToEmployees } from '../pushRoutes.js';
 import virusScanService from '../../services/virusScanService.js';
 import quotaManagementService from '../../services/quotaManagementService.js';
+import {
+  computeCostEstimate,
+  getBaseRateForBusiness,
+  getFirstEngagementOffer,
+  isFirstEngagement,
+  loadActiveTiers
+} from '../../services/engagementPricing.js';
+import { timezoneService } from '../../utils/timezoneUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -463,231 +471,32 @@ router.get('/', async (req, res) => {
     const result = await pool.query(query, [businessId, clientId, limit, offset]);
     const totalCount = result.rows.length > 0 ? parseInt(result.rows[0].total_count) : 0;
 
-    // Fetch business-specific base hourly rate from rate category
-    let baseHourlyRate = 75; // Fallback default
-    let rateCategoryName = 'Standard'; // Fallback default
-    try {
-      const rateResult = await pool.query(`
-        SELECT
-          b.id,
-          b.rate_category_id,
-          rc.base_hourly_rate as category_rate,
-          rc.category_name as category_name,
-          (SELECT base_hourly_rate FROM hourly_rate_categories WHERE is_default = true LIMIT 1) as default_rate,
-          (SELECT category_name FROM hourly_rate_categories WHERE is_default = true LIMIT 1) as default_category_name
-        FROM businesses b
-        LEFT JOIN hourly_rate_categories rc ON b.rate_category_id = rc.id
-        WHERE b.id = $1
-      `, [businessId]);
-
-      if (rateResult.rows.length > 0) {
-        const business = rateResult.rows[0];
-        // Use business category rate if assigned, otherwise use default category rate
-        baseHourlyRate = parseFloat(business.category_rate || business.default_rate || 75);
-        rateCategoryName = business.category_name || business.default_category_name || 'Standard';
-      }
-    } catch (error) {
-      console.error('Error fetching base hourly rate, using fallback:', error);
-    }
-
-    // Helper to check if a service request is the first non-cancelled one for this client
-    // First-hour comp applies to the first service request that isn't cancelled
-    // If all previous requests were cancelled, a new request can still get the comp
-    const isFirstNonCancelledRequest = async (requestId, requestCreatedAt) => {
-      const previousNonCancelledCheck = await pool.query(`
-        SELECT COUNT(*) as count
-        FROM service_requests sr
-        JOIN service_request_statuses srs ON sr.status_id = srs.id
-        WHERE sr.client_id = $1
-          AND sr.soft_delete = false
-          AND sr.created_at < $2
-          AND srs.name != 'Cancelled'
-      `, [clientId, requestCreatedAt]);
-
-      return parseInt(previousNonCancelledCheck.rows[0].count) === 0;
-    };
-
-    // Helper function to calculate estimated cost with first-hour waiver for new clients
-    const calculateCost = async (date, timeStart, timeEnd, baseRate, isFirstRequest, categoryName) => {
-      if (!date || !timeStart || !timeEnd || !baseRate) return null;
-
-      // Parse times
-      const [startHour, startMin] = timeStart.split(':').map(Number);
-      const [endHour, endMin] = timeEnd.split(':').map(Number);
-
-      // Calculate duration in hours
-      const startMinutes = startHour * 60 + startMin;
-      let endMinutes = endHour * 60 + endMin;
-
-      // Handle midnight crossing (e.g., 22:00 to 00:00)
-      if (endMinutes < startMinutes) {
-        endMinutes += 24 * 60; // Add 24 hours worth of minutes
-      }
-
-      const durationHours = (endMinutes - startMinutes) / 60;
-
-      // Get day of week from date (in UTC to match tier times)
-      const requestDate = new Date(date + 'T00:00:00Z');
-      const dayOfWeek = requestDate.getUTCDay();
-
-      // Load rate tiers for this day
-      const tiersQuery = `
-        SELECT tier_name, tier_level, time_start, time_end, rate_multiplier
-        FROM service_hour_rate_tiers
-        WHERE is_active = true AND day_of_week = $1
-        ORDER BY tier_level DESC
-      `;
-      const tiersResult = await pool.query(tiersQuery, [dayOfWeek]);
-      const rateTiers = tiersResult.rows;
-
-      // Helper to find rate tier for a specific time
-      const findRateTier = (hour, minute) => {
-        const timeString = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`;
-        const matchingTier = rateTiers.find(tier =>
-          timeString >= tier.time_start && timeString < tier.time_end
-        );
-        const result = matchingTier ? {
-          tierName: matchingTier.tier_name,
-          multiplier: parseFloat(matchingTier.rate_multiplier)
-        } : { tierName: 'Standard', multiplier: 1.0 };
-
-        console.log(`🔍 [CLIENT] Tier lookup: ${timeString} → ${result.tierName} @ ${result.multiplier}x`);
-        return result;
-      };
-
-      // Calculate cost by 30-minute increments
-      let totalCost = 0;
-      const tierBlocks = [];
-      let currentBlock = null;
-
-      let currentHour = startHour;
-      let currentMinute = startMin;
-
-      while (currentHour < endHour || (currentHour === endHour && currentMinute < endMin)) {
-        const tier = findRateTier(currentHour, currentMinute);
-        const incrementCost = (baseRate * tier.multiplier) / 2; // Half-hour rate
-        totalCost += incrementCost;
-
-        // Group contiguous blocks of same tier
-        if (currentBlock && currentBlock.tierName === tier.tierName && currentBlock.multiplier === tier.multiplier) {
-          currentBlock.halfHourCount += 1;
-        } else {
-          if (currentBlock) {
-            const hours = currentBlock.halfHourCount / 2;
-            tierBlocks.push({
-              tierName: currentBlock.tierName,
-              multiplier: currentBlock.multiplier,
-              hours,
-              cost: hours * baseRate * currentBlock.multiplier
-            });
-          }
-          currentBlock = { tierName: tier.tierName, multiplier: tier.multiplier, halfHourCount: 1 };
-        }
-
-        // Advance by 30 minutes
-        currentMinute += 30;
-        if (currentMinute >= 60) {
-          currentMinute = 0;
-          currentHour += 1;
-        }
-      }
-
-      // Save final block
-      if (currentBlock) {
-        const hours = currentBlock.halfHourCount / 2;
-        tierBlocks.push({
-          tierName: currentBlock.tierName,
-          multiplier: currentBlock.multiplier,
-          hours,
-          cost: hours * baseRate * currentBlock.multiplier
-        });
-      }
-
-      // Apply first-hour comp for first-time clients
-      let firstHourDiscount = 0;
-      const firstHourCompBreakdown = [];
-
-      if (isFirstRequest && durationHours >= 1) {
-        let hoursAccounted = 0;
-        for (const block of tierBlocks) {
-          if (hoursAccounted >= 1) break;
-
-          const hoursInThisBlock = Math.min(block.hours, 1 - hoursAccounted);
-          const discountForThisBlock = hoursInThisBlock * baseRate * block.multiplier;
-
-          firstHourCompBreakdown.push({
-            tierName: block.tierName,
-            multiplier: block.multiplier,
-            hours: hoursInThisBlock,
-            discount: discountForThisBlock
-          });
-
-          firstHourDiscount += discountForThisBlock;
-          hoursAccounted += hoursInThisBlock;
-        }
-      }
-
-      const finalTotal = Math.max(0, totalCost - firstHourDiscount);
-
-      return {
-        baseRate,
-        rateCategoryName: categoryName,
-        durationHours,
-        total: finalTotal,
-        subtotal: totalCost,
-        firstHourDiscount: firstHourDiscount > 0 ? firstHourDiscount : undefined,
-        firstHourCompBreakdown: firstHourCompBreakdown.length > 0 ? firstHourCompBreakdown : undefined,
-        breakdown: tierBlocks,
-        isFirstRequest
-      };
-    };
+    // Pricing inputs: business rate category (else the DEFAULT category; throws
+    // if none is configured), active tiers, and the first-engagement offer.
+    // Estimates use the same engine as invoicing (services/engagementPricing.js).
+    const q = (sql, params) => pool.query(sql, params);
+    const { baseRate: baseHourlyRate, categoryName: rateCategoryName } = await getBaseRateForBusiness(q, businessId);
+    await timezoneService.init();
+    const rateTiers = await loadActiveTiers(q);
+    const firstEngagementOffer = await getFirstEngagementOffer(q);
 
     // Calculate costs for all service requests
     const serviceRequestsWithCosts = await Promise.all(
       result.rows.map(async (row) => {
-        // Check if this is the first non-cancelled request for comp eligibility
-        const isFirstRequest = await isFirstNonCancelledRequest(row.id, row.created_at);
+        // First non-cancelled request for this client => first-engagement offer eligibility
+        const isFirstRequest = await isFirstEngagement(q, clientId, { createdAt: row.created_at });
 
-        // Calculate cost using business-specific rate from rate category
-        let costDate, costTimeStart, costTimeEnd;
-
-        if (row.requested_datetime && row.requested_duration_minutes) {
-          // Use datetime fields
-          const startDateTime = new Date(row.requested_datetime);
-          const endDateTime = new Date(startDateTime.getTime() + row.requested_duration_minutes * 60000);
-
-          // Extract date in YYYY-MM-DD format
-          costDate = startDateTime.toISOString().split('T')[0];
-
-          // Extract time in HH:MM:SS format (UTC - matches database tier times)
-          const formatTime = (date) => {
-            const hours = String(date.getUTCHours()).padStart(2, '0');
-            const minutes = String(date.getUTCMinutes()).padStart(2, '0');
-            const seconds = String(date.getUTCSeconds()).padStart(2, '0');
-            return `${hours}:${minutes}:${seconds}`;
-          };
-
-          costTimeStart = formatTime(startDateTime);
-          costTimeEnd = formatTime(endDateTime);
-
-          console.log(`🕐 [CLIENT] SR cost calc:`, {
-            request_number: row.request_number,
-            utc_datetime: startDateTime.toISOString(),
-            utc_hours: startDateTime.getUTCHours(),
-            costTimeStart,
-            costTimeEnd,
-            isFirstRequest
-          });
-        }
-
-        const costInfo = costDate && costTimeStart && costTimeEnd ? await calculateCost(
-          costDate,
-          costTimeStart,
-          costTimeEnd,
-          baseHourlyRate,
-          isFirstRequest,
-          rateCategoryName
-        ) : null;
+        const costInfo = row.requested_datetime && row.requested_duration_minutes
+          ? computeCostEstimate({
+              startUtc: new Date(row.requested_datetime),
+              durationMinutes: row.requested_duration_minutes,
+              tiers: rateTiers,
+              baseRate: baseHourlyRate,
+              categoryName: rateCategoryName,
+              isFirstEngagement: isFirstRequest,
+              offer: firstEngagementOffer
+            })
+          : null;
 
         // Check if we have any location data (address or contact info)
         const hasLocationData = row.street_address_1 || row.city || row.state ||

@@ -16,6 +16,8 @@ import {
 import { useTheme, themeClasses } from '../../contexts/ThemeContext';
 import { usePermissionContext } from '../../contexts/PermissionContext';
 import apiService from '../../services/apiService';
+import { getInvoiceFirstHourCharge, getInvoicePricingOverride, isFirstHourPriced } from '../../utils/engagementEstimate';
+import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow } from '../shared/FirstEngagementInvoiceParts';
 
 interface InvoiceSummary {
   id: string;
@@ -1065,34 +1067,12 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                             Base Rate ({(invoiceData as any).costEstimate.rateCategoryName || 'Standard'}): ${(invoiceData as any).costEstimate.baseRate}/hr
                           </div>
                           {/* Tier Breakdown */}
-                          {(invoiceData as any).costEstimate.breakdown && (invoiceData as any).costEstimate.breakdown.map((block: any, idx: number) => (
+                          {(invoiceData as any).costEstimate.breakdown && !isFirstHourPriced((invoiceData as any).costEstimate) && (invoiceData as any).costEstimate.breakdown.map((block: any, idx: number) => (
                             <div key={idx} className={`text-xs ${isDark ? 'text-green-300' : 'text-green-700'}`}>
                               {block.hours}h {block.tierName} @ {block.multiplier}x = ${block.cost.toFixed(2)}
                             </div>
                           ))}
-                          {/* First Hour Discount */}
-                          {(invoiceData as any).costEstimate.firstHourDiscount && (invoiceData as any).costEstimate.firstHourDiscount > 0 && (
-                            <>
-                              <div className={`text-xs mt-1 pt-1 border-t ${
-                                isDark ? 'text-green-300 border-green-700' : 'text-green-700 border-green-200'
-                              }`}>
-                                Subtotal: ${(invoiceData as any).costEstimate.subtotal?.toFixed(2)}
-                              </div>
-                              <div className={`text-xs font-medium mb-1 ${isDark ? 'text-green-300' : 'text-green-700'}`}>
-                                🎁 First Hour Comp (New Client):
-                              </div>
-                              {(invoiceData as any).costEstimate.firstHourCompBreakdown?.map((compBlock: any, idx: number) => (
-                                <div key={idx} className={`text-xs ml-4 ${isDark ? 'text-green-300' : 'text-green-700'}`}>
-                                  • {compBlock.hours}h {compBlock.tierName} @ {compBlock.multiplier}x = -${compBlock.discount.toFixed(2)}
-                                </div>
-                              ))}
-                              {(invoiceData as any).costEstimate.firstHourCompBreakdown && (invoiceData as any).costEstimate.firstHourCompBreakdown.length > 1 && (
-                                <div className={`text-xs font-medium ml-4 ${isDark ? 'text-green-300' : 'text-green-700'}`}>
-                                  Total Discount: -${(invoiceData as any).costEstimate.firstHourDiscount.toFixed(2)}
-                                </div>
-                              )}
-                            </>
-                          )}
+                          <FirstEngagementEstimateLines estimate={(invoiceData as any).costEstimate} isDark={isDark} />
                           <div className={`mt-1 pt-1 border-t text-sm font-semibold ${
                             isDark ? 'text-green-100 border-green-700' : 'text-green-900 border-green-200'
                           }`}>
@@ -1116,17 +1096,15 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                       Actual Billable Hours
                     </h3>
 
-                    {/* First-time Client Discount */}
-                    {invoiceData.invoice.is_first_service_request && parseFloat(invoiceData.invoice.waived_hours || 0) > 0 && (
-                      <div className={`mb-3 pb-3 border-b ${isDark ? 'border-purple-700' : 'border-purple-300'}`}>
-                        <p className={`text-xs mb-1 ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
-                          First Service Request Discount:
-                        </p>
-                        <p className={`text-sm font-medium ${isDark ? 'text-green-400' : 'text-green-600'}`}>
-                          New Client Assessment - Waived: {parseFloat(invoiceData.invoice.waived_hours).toFixed(2)} hours
-                        </p>
-                      </div>
-                    )}
+                    {/* First hour of first engagement (flat price) or the old waived note */}
+                    <FirstEngagementHoursNote
+                      firstHourCharge={getInvoiceFirstHourCharge((invoiceData as any).actualHoursBreakdown)}
+                      isFirstServiceRequest={!!invoiceData.invoice.is_first_service_request}
+                      waivedHours={invoiceData.invoice.waived_hours}
+                      isDark={isDark}
+                      pricingAdjusted={!!getInvoicePricingOverride((invoiceData as any).actualHoursBreakdown)}
+                      adjustedReason={getInvoicePricingOverride((invoiceData as any).actualHoursBreakdown)?.reason}
+                    />
 
                     <div className="grid grid-cols-3 gap-2 text-xs">
                       <div className="text-center">
@@ -1156,7 +1134,8 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                       <span className={`text-sm font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
                         {(parseFloat(invoiceData.invoice.standard_hours || 0) +
                           parseFloat(invoiceData.invoice.premium_hours || 0) +
-                          parseFloat(invoiceData.invoice.emergency_hours || 0)).toFixed(2)} hours
+                          parseFloat(invoiceData.invoice.emergency_hours || 0) +
+                          (getInvoiceFirstHourCharge((invoiceData as any).actualHoursBreakdown) > 0 || getInvoicePricingOverride((invoiceData as any).actualHoursBreakdown) ? 1 : 0)).toFixed(2)} hours
                       </span>
                     </div>
                   </div>
@@ -1197,6 +1176,8 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                           </tr>
                         </thead>
                         <tbody className={`divide-y ${isDark ? 'divide-gray-600' : 'divide-gray-200'}`}>
+                          <FirstEngagementTableRow firstHourCharge={getInvoiceFirstHourCharge((invoiceData as any).actualHoursBreakdown)} isDark={isDark} pricingAdjusted={!!getInvoicePricingOverride((invoiceData as any).actualHoursBreakdown)} />
+
                           {/* Standard Hours */}
                           {parseFloat(invoiceData.invoice.standard_hours || 0) > 0 && (
                             <tr className={isDark ? 'bg-gray-800' : 'bg-white'}>

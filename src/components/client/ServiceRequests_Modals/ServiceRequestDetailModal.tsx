@@ -1,4 +1,6 @@
 import React from 'react';
+import { isFirstHourPriced } from '../../../utils/engagementEstimate';
+import { FirstEngagementEstimateLines } from '../../shared/FirstEngagementInvoiceParts';
 import { ExternalLink, Edit2, Check, X, RefreshCw, MapPin, User, Phone, Mail, Calendar } from 'lucide-react';
 import { ServiceRequest, ServiceRequestFile, ServiceRequestNote, ThemeClasses } from './types';
 import { getStatusColor, getPriorityColor, formatFullAddress, getMapUrl, formatPhone, canCancelRequest, canRescheduleRequest } from './utils';
@@ -263,32 +265,12 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
                       {t('serviceRequests.baseRatePerHour', { rate: String(selectedRequest.cost.baseRate) }, 'Base Rate')} ({selectedRequest.cost.rateCategoryName || 'Standard'}): ${selectedRequest.cost.baseRate}/hr
                     </div>
                     {/* Tier Breakdown */}
-                    {selectedRequest.cost.breakdown && selectedRequest.cost.breakdown.map((block, idx) => (
+                    {selectedRequest.cost.breakdown && !isFirstHourPriced(selectedRequest.cost) && selectedRequest.cost.breakdown.map((block, idx) => (
                       <div key={idx} className="text-sm text-green-700 dark:text-green-300">
                         {block.hours}h {block.tierName} @ {block.multiplier}x = ${block.cost.toFixed(2)}
                       </div>
                     ))}
-                    {/* First Hour Discount */}
-                    {selectedRequest.cost.firstHourDiscount && selectedRequest.cost.firstHourDiscount > 0 && (
-                      <>
-                        <div className="text-sm text-green-700 dark:text-green-300 mt-1 pt-1 border-t border-green-200 dark:border-green-700">
-                          {t('serviceRequests.subtotal', 'Subtotal')}: ${selectedRequest.cost.subtotal?.toFixed(2)}
-                        </div>
-                        <div className="text-sm text-green-700 dark:text-green-300 font-medium mb-1">
-                          🎁 {t('serviceRequests.firstHourComp', 'First Hour Comp (New Client)')}:
-                        </div>
-                        {selectedRequest.cost.firstHourCompBreakdown?.map((compBlock, idx) => (
-                          <div key={idx} className="text-sm text-green-700 dark:text-green-300 ml-4">
-                            • {compBlock.hours}h {compBlock.tierName} @ {compBlock.multiplier}x = -${compBlock.discount.toFixed(2)}
-                          </div>
-                        ))}
-                        {selectedRequest.cost.firstHourCompBreakdown && selectedRequest.cost.firstHourCompBreakdown.length > 1 && (
-                          <div className="text-sm text-green-700 dark:text-green-300 font-medium ml-4">
-                            {t('serviceRequests.totalDiscount', 'Total Discount')}: -${selectedRequest.cost.firstHourDiscount.toFixed(2)}
-                          </div>
-                        )}
-                      </>
-                    )}
+                    <FirstEngagementEstimateLines estimate={selectedRequest.cost} size="text-sm" t={t} />
                     <div className="text-base font-semibold text-green-900 dark:text-green-100 mt-2 pt-1 border-t border-green-200 dark:border-green-700">
                       {t('serviceRequests.totalEstimate', { total: selectedRequest.cost.total.toFixed(2) }, 'Total*: ${{total}}')}
                     </div>

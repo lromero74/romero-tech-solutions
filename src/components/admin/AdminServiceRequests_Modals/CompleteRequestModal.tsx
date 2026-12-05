@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTheme, themeClasses } from '../../../contexts/ThemeContext';
 import { ServiceRequest, ClosureReason } from './types';
+import PricingOverridePanel, { StoredPricingOverride } from './PricingOverridePanel';
 
 interface TimeBreakdown {
   isFirstServiceRequest: boolean;
@@ -17,6 +18,10 @@ interface TimeBreakdown {
   premiumCost: number;
   emergencyCost: number;
   totalCost: number;
+  // First-engagement offer (flat first-hour price); absent on older responses
+  firstHourCharge?: number;
+  // Per-request pricing override (set by an authorized employee); absent when none
+  pricingOverride?: StoredPricingOverride | null;
 }
 
 interface CompleteRequestModalProps {
@@ -58,7 +63,14 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
   onClose,
   formatDuration
 }) => {
+  // Fresher breakdown reported by the pricing-override panel (apply/clear/load)
+  const [liveBreakdown, setLiveBreakdown] = useState<TimeBreakdown | null>(null);
+  const requestId = selectedRequest?.id;
+  useEffect(() => { setLiveBreakdown(null); }, [requestId, show]);
+
   if (!show || !selectedRequest) return null;
+  const tb = liveBreakdown ?? timeBreakdown;
+  const override = tb?.pricingOverride ?? null;
 
   // Check if selected closure reason is "Complete" - only show billing for completed requests
   const selectedReason = closureReasons.find(r => r.id === selectedClosureReasonId);
@@ -130,7 +142,7 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
                 </p>
               )}
             </div>
-            {timeBreakdown && isCompleteReason && (
+            {tb && isCompleteReason && (
               <div className={`mt-3 p-3 rounded-lg ${themeClasses.bg.secondary} border ${themeClasses.border}`}>
                 {/* Total Time Calculation */}
                 <div className={`mb-3 pb-3 border-b ${themeClasses.border}`}>
@@ -141,23 +153,33 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
                     <div className="flex justify-between">
                       <span className={themeClasses.text.secondary}>Total time tracked:</span>
                       <span className={`font-semibold ${themeClasses.text.primary}`}>
-                        {(timeBreakdown.totalBillableHours + parseFloat(timeBreakdown.waivedHours)).toFixed(2)} hours
+                        {(tb.totalBillableHours + parseFloat(tb.waivedHours)).toFixed(2)} hours
                       </span>
                     </div>
-                    {timeBreakdown.isFirstServiceRequest && parseFloat(timeBreakdown.waivedHours) > 0 && (
+                    {((tb.firstHourCharge ?? 0) > 0 || override) && (
+                      <div className="flex justify-between">
+                        <span className="text-green-600 dark:text-green-400">
+                          {override ? 'First hour (price overridden):' : 'First hour of first engagement (flat price):'}
+                        </span>
+                        <span className="font-semibold text-green-600 dark:text-green-400">
+                          ${(tb.firstHourCharge ?? 0).toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                    {!override && !((tb.firstHourCharge ?? 0) > 0) && tb.isFirstServiceRequest && parseFloat(tb.waivedHours) > 0 && (
                       <div className="flex justify-between">
                         <span className="text-green-600 dark:text-green-400">
                           First hour waived (new client):
                         </span>
                         <span className="font-semibold text-green-600 dark:text-green-400">
-                          -{timeBreakdown.waivedHours} hours
+                          -{tb.waivedHours} hours
                         </span>
                       </div>
                     )}
                     <div className={`flex justify-between pt-1 border-t ${themeClasses.border}`}>
                       <span className={`font-semibold ${themeClasses.text.primary}`}>Billable time:</span>
                       <span className={`font-bold ${themeClasses.text.primary}`}>
-                        {timeBreakdown.totalBillableHours.toFixed(2)} hours
+                        {tb.totalBillableHours.toFixed(2)} hours
                       </span>
                     </div>
                   </div>
@@ -171,21 +193,21 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
                   <div className="text-center">
                     <div className={`${themeClasses.text.secondary} mb-1`}>Standard</div>
                     <div className={`font-bold ${themeClasses.text.primary}`}>
-                      {timeBreakdown.standardBillableHours.toFixed(2)} hrs
+                      {tb.standardBillableHours.toFixed(2)} hrs
                     </div>
                     <div className={`text-xs ${themeClasses.text.muted}`}>1.0x rate</div>
                   </div>
                   <div className="text-center">
                     <div className={`${themeClasses.text.secondary} mb-1`}>Premium</div>
                     <div className={`font-bold ${themeClasses.text.primary}`}>
-                      {timeBreakdown.premiumBillableHours.toFixed(2)} hrs
+                      {tb.premiumBillableHours.toFixed(2)} hrs
                     </div>
                     <div className={`text-xs ${themeClasses.text.muted}`}>1.5x rate</div>
                   </div>
                   <div className="text-center">
                     <div className={`${themeClasses.text.secondary} mb-1`}>Emergency</div>
                     <div className={`font-bold ${themeClasses.text.primary}`}>
-                      {timeBreakdown.emergencyBillableHours.toFixed(2)} hrs
+                      {tb.emergencyBillableHours.toFixed(2)} hrs
                     </div>
                     <div className={`text-xs ${themeClasses.text.muted}`}>2.0x rate</div>
                   </div>
@@ -193,7 +215,7 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
                 <div className={`mt-2 pt-2 border-t ${themeClasses.border} text-center`}>
                   <span className={`text-xs ${themeClasses.text.secondary}`}>Total Billable: </span>
                   <span className={`text-sm font-bold ${themeClasses.text.primary}`}>
-                    {timeBreakdown.totalBillableHours.toFixed(2)} hours
+                    {tb.totalBillableHours.toFixed(2)} hours
                   </span>
                 </div>
 
@@ -203,48 +225,66 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
                     Cost Breakdown:
                   </p>
                   <div className="space-y-2 text-xs">
-                    {/* Standard Cost */}
-                    {timeBreakdown.standardBillableHours > 0 && (
+                    {/* First hour of first engagement (flat price) */}
+                    {((tb.firstHourCharge ?? 0) > 0 || override) && (
                       <div className="flex justify-between items-center">
                         <span className={themeClasses.text.secondary}>
-                          Standard ({timeBreakdown.standardBillableHours.toFixed(2)} hrs × ${timeBreakdown.standardRate.toFixed(2)})
+                          {override ? 'First hour (price overridden)' : 'First hour of your first engagement'}
                         </span>
                         <span className={`font-semibold ${themeClasses.text.primary}`}>
-                          ${timeBreakdown.standardCost.toFixed(2)}
+                          ${(tb.firstHourCharge ?? 0).toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                    {/* Standard Cost */}
+                    {tb.standardBillableHours > 0 && (
+                      <div className="flex justify-between items-center">
+                        <span className={themeClasses.text.secondary}>
+                          Standard ({tb.standardBillableHours.toFixed(2)} hrs × ${tb.standardRate.toFixed(2)})
+                        </span>
+                        <span className={`font-semibold ${themeClasses.text.primary}`}>
+                          ${tb.standardCost.toFixed(2)}
                         </span>
                       </div>
                     )}
                     {/* Premium Cost */}
-                    {timeBreakdown.premiumBillableHours > 0 && (
+                    {tb.premiumBillableHours > 0 && (
                       <div className="flex justify-between items-center">
                         <span className={themeClasses.text.secondary}>
-                          Premium ({timeBreakdown.premiumBillableHours.toFixed(2)} hrs × ${timeBreakdown.premiumRate.toFixed(2)})
+                          Premium ({tb.premiumBillableHours.toFixed(2)} hrs × ${tb.premiumRate.toFixed(2)})
                         </span>
                         <span className={`font-semibold ${themeClasses.text.primary}`}>
-                          ${timeBreakdown.premiumCost.toFixed(2)}
+                          ${tb.premiumCost.toFixed(2)}
                         </span>
                       </div>
                     )}
                     {/* Emergency Cost */}
-                    {timeBreakdown.emergencyBillableHours > 0 && (
+                    {tb.emergencyBillableHours > 0 && (
                       <div className="flex justify-between items-center">
                         <span className={themeClasses.text.secondary}>
-                          Emergency ({timeBreakdown.emergencyBillableHours.toFixed(2)} hrs × ${timeBreakdown.emergencyRate.toFixed(2)})
+                          Emergency ({tb.emergencyBillableHours.toFixed(2)} hrs × ${tb.emergencyRate.toFixed(2)})
                         </span>
                         <span className={`font-semibold ${themeClasses.text.primary}`}>
-                          ${timeBreakdown.emergencyCost.toFixed(2)}
+                          ${tb.emergencyCost.toFixed(2)}
                         </span>
                       </div>
                     )}
                   </div>
+                  {override && (
+                    <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                      Price overridden by {override.setByName || 'an employee'}: {override.reason}
+                    </p>
+                  )}
                   {/* Total Cost */}
                   <div className={`mt-3 pt-3 border-t ${themeClasses.border} flex justify-between items-center`}>
                     <span className={`text-sm font-bold ${themeClasses.text.primary}`}>Total Cost:</span>
                     <span className={`text-lg font-bold text-teal-600 dark:text-teal-400`}>
-                      ${timeBreakdown.totalCost.toFixed(2)}
+                      ${tb.totalCost.toFixed(2)}
                     </span>
                   </div>
                 </div>
+
+                <PricingOverridePanel requestId={selectedRequest.id} onBreakdownChange={(d) => setLiveBreakdown(d)} />
               </div>
             )}
           </div>

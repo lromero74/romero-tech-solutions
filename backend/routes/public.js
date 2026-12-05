@@ -1,5 +1,6 @@
 import express from 'express';
 import { query } from '../config/database.js';
+import { getBaseRateForBusiness, getFirstEngagementOffer } from '../services/engagementPricing.js';
 
 const router = express.Router();
 
@@ -113,77 +114,16 @@ router.get('/base-hourly-rate', async (req, res) => {
   try {
     const { businessId } = req.query;
 
-    // If business ID provided, get business-specific rate from rate category
-    if (businessId) {
-      const businessResult = await query(`
-        SELECT
-          b.id,
-          b.rate_category_id,
-          rc.base_hourly_rate as category_rate,
-          rc.category_name as category_name,
-          (SELECT base_hourly_rate FROM hourly_rate_categories WHERE is_default = true LIMIT 1) as default_rate,
-          (SELECT category_name FROM hourly_rate_categories WHERE is_default = true LIMIT 1) as default_category_name
-        FROM businesses b
-        LEFT JOIN hourly_rate_categories rc ON b.rate_category_id = rc.id
-        WHERE b.id = $1
-      `, [businessId]);
+    // Business-specific rate from its rate category, else the DEFAULT category.
+    // Throws (-> 500) if no default category exists: never a hard-coded rate.
+    const { baseRate, categoryName, source } = await getBaseRateForBusiness(query, businessId || null);
 
-      if (businessResult.rows.length > 0) {
-        const business = businessResult.rows[0];
-        // Use business category rate if assigned, otherwise use default category rate
-        const baseRate = business.category_rate || business.default_rate || 75;
-        const categoryName = business.category_name || business.default_category_name || 'Standard';
-
-        return res.json({
-          success: true,
-          data: {
-            baseHourlyRate: parseFloat(baseRate),
-            rateCategoryName: categoryName,
-            source: business.category_rate ? 'business_category' : 'default_category'
-          }
-        });
-      }
-    }
-
-    // Fallback: Get default category rate
-    const defaultResult = await query(`
-      SELECT base_hourly_rate, category_name
-      FROM hourly_rate_categories
-      WHERE is_default = true
-      LIMIT 1
-    `);
-
-    if (defaultResult.rows.length > 0) {
-      return res.json({
-        success: true,
-        data: {
-          baseHourlyRate: parseFloat(defaultResult.rows[0].base_hourly_rate),
-          rateCategoryName: defaultResult.rows[0].category_name,
-          source: 'default_category'
-        }
-      });
-    }
-
-    // Ultimate fallback: system setting (for backwards compatibility)
-    const result = await query(`
-      SELECT setting_value
-      FROM system_settings
-      WHERE setting_key = 'base_hourly_rate'
-    `);
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Base hourly rate not configured'
-      });
-    }
-
-    const baseRate = result.rows[0].setting_value;
-
-    res.status(200).json({
+    return res.json({
       success: true,
       data: {
-        baseHourlyRate: parseFloat(baseRate)
+        baseHourlyRate: baseRate,
+        rateCategoryName: categoryName,
+        source
       }
     });
 
@@ -262,6 +202,8 @@ router.get('/pricing', async (req, res) => {
       ORDER BY tier_level, day_of_week, time_start
     `);
 
+    const offer = await getFirstEngagementOffer(query);
+
     res.json({
       success: true,
       data: {
@@ -291,7 +233,13 @@ router.get('/pricing', async (req, res) => {
         policies: {
           minimumHours: 1,
           roundingMinutes: 15,
-          newClientFirstHourFree: true
+          // Kept for compatibility: true only when the first hour is free.
+          newClientFirstHourFree: offer.enabled && offer.firstHourPrice === 0,
+          firstEngagementOffer: {
+            enabled: offer.enabled,
+            firstHourPrice: offer.firstHourPrice,
+            laterHoursAtBaseRate: offer.laterHoursAtBaseRate
+          }
         }
       }
     });

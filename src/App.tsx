@@ -40,6 +40,7 @@ import RapidServiceFunnel from './pages/RapidServiceFunnel';
 import RapidServiceResume from './pages/RapidServiceResume';
 import { AppPage } from './constants/config';
 import { getPageFromPath, updateUrlForPage } from './utils/routing';
+import { selectClientLoginView } from './utils/clientLoginView';
 import { useVersionCheck } from './hooks/useVersionCheck';
 import { useSEO } from './hooks/useSEO';
 import './config/aws-config';
@@ -200,20 +201,9 @@ function AppContent() {
         );
       }
 
-      if (isAuthenticated && isClient) {
-        return (
-          <ClientLanguageProvider>
-            <ClientThemeProvider>
-              <NotificationProvider>
-                <Suspense fallback={<DashboardFallback />}>
-                  <ClientDashboard onNavigate={setCurrentPage} />
-                </Suspense>
-              </NotificationProvider>
-            </ClientThemeProvider>
-          </ClientLanguageProvider>
-        );
-      }
-      if (isSetupInviteVisit) {
+      const clientView = selectClientLoginView({ isSetupInviteVisit, isAuthenticated, isClient });
+
+      if (clientView === 'setup') {
         return (
           <ClientThemeProvider>
             <ClientSetupInvite
@@ -226,6 +216,19 @@ function AppContent() {
               }}
             />
           </ClientThemeProvider>
+        );
+      }
+      if (clientView === 'dashboard') {
+        return (
+          <ClientLanguageProvider>
+            <ClientThemeProvider>
+              <NotificationProvider>
+                <Suspense fallback={<DashboardFallback />}>
+                  <ClientDashboard onNavigate={setCurrentPage} />
+                </Suspense>
+              </NotificationProvider>
+            </ClientThemeProvider>
+          </ClientLanguageProvider>
         );
       }
       return (

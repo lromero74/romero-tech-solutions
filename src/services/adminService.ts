@@ -528,6 +528,36 @@ export class AdminService {
     }
   }
 
+  // Current time breakdown / price of a request (backend: GET
+  // /admin/service-requests/:id/time-breakdown); includes pricingOverride
+  async getServiceRequestTimeBreakdown(serviceRequestId: string): Promise<any> {
+    try {
+      const apiService = await this.getApiService();
+      const result = await apiService.get(`/admin/service-requests/${serviceRequestId}/time-breakdown`);
+      return result.data;
+    } catch (error) {
+      console.error('Error fetching time breakdown:', error);
+      throw error;
+    }
+  }
+
+  // Set or clear the per-request pricing override (backend: PUT
+  // /admin/service-requests/:id/pricing-override); resolves with the recomputed
+  // time-breakdown payload
+  async setServiceRequestPricingOverride(
+    serviceRequestId: string,
+    body: { firstHourPrice: number | null; laterHourRate: number | null; reason: string } | { clear: true }
+  ): Promise<any> {
+    try {
+      const apiService = await this.getApiService();
+      const result = await apiService.put(`/admin/service-requests/${serviceRequestId}/pricing-override`, body);
+      return result.data;
+    } catch (error) {
+      console.error('Error setting pricing override:', error);
+      throw error;
+    }
+  }
+
   // Soft-delete a service request (backend: DELETE
   // /admin/service-requests/:id)
   async deleteServiceRequest(serviceRequestId: string): Promise<void> {

@@ -5,6 +5,7 @@ import { startSubscriptionUpgrade } from '../../services/subscriptionService';
 import { AuthUser } from '../../types/database';
 import apiService from '../../services/apiService';
 import { useClientLanguage } from '../../contexts/ClientLanguageContext';
+import AgentInstallCard from './AgentInstallCard';
 
 interface Agent {
   id: string;
@@ -55,14 +56,16 @@ const TrialDevicesManager: React.FC<TrialDevicesManagerProps> = ({ authUser, onD
   const [startingPrice, setStartingPrice] = useState<string>('9.99'); // Default fallback
   const [upgrading, setUpgrading] = useState(false);
   const [upgradeError, setUpgradeError] = useState<string | null>(null);
+  const [showAddDevice, setShowAddDevice] = useState(false);
 
   // Get device limit from user's subscription tier
   const deviceLimit = authUser.devicesAllowed || 2;
   const subscriptionTier = authUser.subscriptionTier || 'free';
 
-  const fetchAgents = async () => {
+  // silent=true refreshes the list without swapping the page for the loading spinner
+  const fetchAgents = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
 
       const sessionToken = RoleBasedStorage.getItem('sessionToken');
@@ -348,12 +351,18 @@ const TrialDevicesManager: React.FC<TrialDevicesManagerProps> = ({ authUser, onD
       {/* Devices List */}
       <div className="space-y-4">
         {agents.length === 0 ? (
-          <div className="text-center py-12">
-            <HardDrive className="h-16 w-16 text-gray-400 dark:text-gray-600 mx-auto mb-4" />
-            <p className="text-gray-500 dark:text-gray-400">{t('trialDevices.noDevices', undefined, 'No devices connected yet')}</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500 mt-2">
-              {t('trialDevices.installAgent', undefined, 'Install the RTS Agent on your device to get started')}
-            </p>
+          <div className="py-4 sm:py-8">
+            <div className="text-center mb-6">
+              <HardDrive className="h-16 w-16 text-gray-400 dark:text-gray-600 mx-auto mb-4" />
+              <p className="text-gray-500 dark:text-gray-400">{t('trialDevices.noDevices', undefined, 'No devices connected yet')}</p>
+              <p className="text-sm text-gray-400 dark:text-gray-500 mt-2">
+                {t('trialDevices.installAgent', undefined, 'Install the RTS Agent on your device to get started')}
+              </p>
+            </div>
+            <AgentInstallCard
+              onDeviceConnected={() => fetchAgents(true)}
+              onUpgrade={subscriptionTier === 'free' ? handleUpgrade : undefined}
+            />
           </div>
         ) : (
           agents.map((agent) => (
@@ -456,6 +465,30 @@ const TrialDevicesManager: React.FC<TrialDevicesManagerProps> = ({ authUser, onD
           ))
         )}
       </div>
+
+      {/* Add another device (only while slots remain) */}
+      {agents.length > 0 && agents.length < deviceLimit && (
+        <div className="mt-4">
+          <button
+            type="button"
+            onClick={() => setShowAddDevice(v => !v)}
+            aria-expanded={showAddDevice}
+            className="inline-flex items-center px-4 py-2 border border-blue-300 dark:border-blue-600 text-blue-700 dark:text-blue-300 bg-white dark:bg-gray-800 hover:bg-blue-50 dark:hover:bg-blue-900/20 text-sm font-medium rounded-lg transition-colors"
+          >
+            {showAddDevice
+              ? t('agentInstall.hide', undefined, 'Hide')
+              : t('agentInstall.addAnother', undefined, 'Add another device')}
+          </button>
+          {showAddDevice && (
+            <div className="mt-3">
+              <AgentInstallCard
+                onDeviceConnected={() => fetchAgents(true)}
+                onUpgrade={subscriptionTier === 'free' ? handleUpgrade : undefined}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Confirmation Dialog */}
       {showConfirmDialog && agentToRemove && (

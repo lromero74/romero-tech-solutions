@@ -212,11 +212,24 @@ class ApiService {
     this.skipUnauthorizedHandling = skipAuth;
 
     try {
-      const response = await fetch(url, {
+      const send = (h: HeadersInit) => fetch(url, {
         ...fetchOptions,
-        headers,
+        headers: h,
         credentials: 'include', // Include cookies for CSRF
       });
+
+      let response = await send({ ...headers });
+
+      // Stale CSRF token (cookie replaced by another tab/login): the request
+      // never reached its handler, so refetch the token and retry exactly once.
+      if (response.status === 403 && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
+        const body = await response.clone().json().catch(() => null);
+        if (typeof body?.message === 'string' && body.message.toLowerCase().includes('invalid csrf token')) {
+          this.csrfToken = null;
+          await this.fetchCsrfToken();
+          response = await send(this.csrfToken ? { ...headers, 'x-csrf-token': this.csrfToken } : { ...headers });
+        }
+      }
 
       return await this.handleResponse<T>(response);
     } finally {

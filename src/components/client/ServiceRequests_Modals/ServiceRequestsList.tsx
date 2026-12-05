@@ -1,4 +1,6 @@
 import React from 'react';
+import { isFirstHourPriced } from '../../../utils/engagementEstimate';
+import { FirstEngagementEstimateLines } from '../../shared/FirstEngagementInvoiceParts';
 import {
   Clock,
   Calendar,
@@ -141,32 +143,12 @@ export const ServiceRequestsList: React.FC<ServiceRequestsListProps> = ({
                     {t('serviceRequests.baseRatePerHour', { rate: String(request.cost.baseRate) }, 'Base Rate: ${{rate}}/hr')} ({request.cost.rateCategoryName || 'Standard'})
                   </div>
                   {/* Tier Breakdown */}
-                  {request.cost.breakdown && request.cost.breakdown.map((block, idx) => (
+                  {request.cost.breakdown && !isFirstHourPriced(request.cost) && request.cost.breakdown.map((block, idx) => (
                     <div key={idx} className="text-xs text-green-700 dark:text-green-300">
                       {block.hours}h {block.tierName} @ {block.multiplier}x = ${block.cost.toFixed(2)}
                     </div>
                   ))}
-                  {/* First Hour Discount */}
-                  {request.cost.firstHourDiscount && request.cost.firstHourDiscount > 0 && (
-                    <>
-                      <div className="text-xs text-green-700 dark:text-green-300 mt-1 pt-1 border-t border-green-200 dark:border-green-700">
-                        {t('serviceRequests.subtotal', undefined, 'subtotal')}: ${request.cost.subtotal?.toFixed(2)}
-                      </div>
-                      <div className="text-xs text-green-700 dark:text-green-300 font-medium mb-1">
-                        {t('serviceRequests.firstHourComp', undefined, 'First Hour Comp (New Client)')}:
-                      </div>
-                      {request.cost.firstHourCompBreakdown?.map((compBlock, idx) => (
-                        <div key={idx} className="text-xs text-green-700 dark:text-green-300 ml-4">
-                          • {compBlock.hours}h {compBlock.tierName} @ {compBlock.multiplier}x = -${compBlock.discount.toFixed(2)}
-                        </div>
-                      ))}
-                      {request.cost.firstHourCompBreakdown && request.cost.firstHourCompBreakdown.length > 1 && (
-                        <div className="text-xs text-green-700 dark:text-green-300 font-medium ml-4">
-                          {t('serviceRequests.totalDiscount', undefined, 'Total Discount')}: -${request.cost.firstHourDiscount.toFixed(2)}
-                        </div>
-                      )}
-                    </>
-                  )}
+                  <FirstEngagementEstimateLines estimate={request.cost} t={t} />
                   <div className="mt-1 pt-1 border-t border-green-200 dark:border-green-700 text-sm font-semibold text-green-900 dark:text-green-100">
                     {t('serviceRequests.totalEstimate', { total: request.cost.total.toFixed(2) }, 'Total*: ${{total}}')}
                   </div>

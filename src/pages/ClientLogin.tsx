@@ -8,6 +8,8 @@ import { authService } from '../services/authService';
 import { trustedDeviceService } from '../services/trustedDeviceService';
 import { useFormPersistence } from '../utils/formStatePersistence';
 import { iosKeepAlive } from '../utils/iosKeepAlive';
+import { useFirstEngagementOfferPrice } from '../hooks/useFirstEngagementOfferPrice';
+import { getSignUpLabel } from '../utils/firstEngagementOffer';
 
 interface ClientLoginProps {
   onSuccess: () => void;
@@ -32,6 +34,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
   const [emailError, setEmailError] = useState('');
   const { signIn, sendAdminMfaCode, verifyAdminMfaCode, verifyClientMfaCode, setUserFromTrustedDevice } = useEnhancedAuth();
   const { t } = useLanguage();
+  const firstHourPrice = useFirstEngagementOfferPrice();
   const backgroundImageUrl = 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?ixlib=rb-4.0.3&ixid=M3wxMJA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2344&q=80';
 
   // Initialize form persistence for client login
@@ -655,7 +658,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
                     onClick={handleShowRegistration}
                     className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium rounded-md text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-colors shadow-lg"
                   >
-                    {t('login.noAccount')}
+                    {getSignUpLabel(t, firstHourPrice)}
                   </button>
                 </div>
               </form>

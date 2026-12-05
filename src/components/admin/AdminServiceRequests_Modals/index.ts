@@ -11,3 +11,4 @@ export { default as ServiceRequestDetailModal } from './ServiceRequestDetailModa
 export { default as ServiceRequestsTable } from './ServiceRequestsTable';
 export { default as ServiceRequestsMobileView } from './ServiceRequestsMobileView';
 export * from './types';
+export { default as AddServiceRequestModal } from './AddServiceRequestModal';

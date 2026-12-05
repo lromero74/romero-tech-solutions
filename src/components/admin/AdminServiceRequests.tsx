@@ -12,6 +12,7 @@ import {
 import { useTheme, themeClasses } from '../../contexts/ThemeContext';
 import { useEnhancedAuth } from '../../contexts/EnhancedAuthContext';
 import { usePermission } from '../../hooks/usePermission';
+import { useAdminData } from '../../contexts/AdminDataContext';
 import { RoleBasedStorage } from '../../utils/roleBasedStorage';
 import apiService from '../../services/apiService';
 import { getUserTimezone, getUserTimeFormat, formatDateInUserTimezone, formatTimeOnly } from '../../utils/timezoneUtils';
@@ -38,7 +39,8 @@ import {
   CloseConfirmationModal,
   ServiceRequestDetailModal,
   ServiceRequestsTable,
-  ServiceRequestsMobileView
+  ServiceRequestsMobileView,
+  AddServiceRequestModal
 } from './AdminServiceRequests_Modals';
 import AdminRescheduleModal from './AdminServiceRequests_Modals/AdminRescheduleModal';
 
@@ -74,6 +76,10 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
   const { user } = useEnhancedAuth();
   const { checkPermission } = usePermission();
   const canViewCosts = checkPermission('view.service_request_costs.enable');
+  const canAddServiceRequest = checkPermission('add.service_requests.enable');
+  const { businesses: allBusinesses, clients: allClients, serviceLocations: allLocations } = useAdminData();
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
   // Use props or local state for backward compatibility
@@ -116,6 +122,7 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
     premiumCost: number;
     emergencyCost: number;
     totalCost: number;
+    firstHourCharge?: number;
   } | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -123,7 +130,7 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
   // Invoice state
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
-  const [invoiceData, setInvoiceData] = useState<{ invoice: Invoice; companyInfo: CompanyInfo } | null>(null);
+  const [invoiceData, setInvoiceData] = useState<{ invoice: Invoice; companyInfo: CompanyInfo; actualHoursBreakdown?: any } | null>(null);
   const [loadingInvoice, setLoadingInvoice] = useState(false);
 
   // Files and Notes state
@@ -642,7 +649,8 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
           standardCost: response.data.standardCost,
           premiumCost: response.data.premiumCost,
           emergencyCost: response.data.emergencyCost,
-          totalCost: response.data.totalCost
+          totalCost: response.data.totalCost,
+          firstHourCharge: response.data.firstHourCharge
         });
 
         // Auto-populate actual duration field with total tracked minutes (before waivers)
@@ -1526,15 +1534,31 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center space-x-3">
-        <ClipboardList className={`h-8 w-8 ${themeClasses.text.primary}`} />
-        <div>
-          <h1 className={`text-3xl font-bold ${themeClasses.text.primary}`}>Service Requests</h1>
-          <p className={`text-sm ${themeClasses.text.muted}`}>
-            {pagination.totalCount} total requests
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center space-x-3">
+          <ClipboardList className={`h-8 w-8 ${themeClasses.text.primary}`} />
+          <div>
+            <h1 className={`text-3xl font-bold ${themeClasses.text.primary}`}>Service Requests</h1>
+            <p className={`text-sm ${themeClasses.text.muted}`}>
+              {pagination.totalCount} total requests
+            </p>
+          </div>
         </div>
+        {canAddServiceRequest && (
+          <button
+            type="button"
+            onClick={() => { setCreatedNotice(null); setShowAddModal(true); }}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+          >
+            Add Service Request
+          </button>
+        )}
       </div>
+      {createdNotice && (
+        <div role="status" className="p-3 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 rounded-lg text-sm">
+          {createdNotice}
+        </div>
+      )}
 
       {/* Filters (Hidden on mobile) */}
       <FilterBar
@@ -1752,6 +1776,21 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
           setActionError(null);
         }}
       />
+
+      {/* Add Service Request Modal (permission-gated entry point above) */}
+      {canAddServiceRequest && (
+        <AddServiceRequestModal
+          show={showAddModal}
+          businesses={allBusinesses}
+          clients={allClients}
+          serviceLocations={allLocations}
+          onClose={() => setShowAddModal(false)}
+          onCreated={async (created) => {
+            await fetchServiceRequests();
+            setCreatedNotice(`Service request ${created.request_number} created.`);
+          }}
+        />
+      )}
 
       {/* Reschedule Modal */}
       {showRescheduleModal && selectedRequest && (

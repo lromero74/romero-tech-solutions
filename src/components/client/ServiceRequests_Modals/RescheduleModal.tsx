@@ -3,28 +3,10 @@ import { Sparkles, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiService } from '../../../services/apiService';
 import ResourceTimeSlotScheduler from '../ResourceTimeSlotScheduler';
 import { ServiceRequest } from './types';
+import type { EngagementEstimate } from '../../../utils/engagementEstimate';
 import { generateCalendar, isToday, getMonthTranslationKey, getMonthShortTranslationKey, getDayTranslationKey } from '../ServiceScheduler/calendarUtils';
 
-interface CostBreakdown {
-  total: number;
-  subtotal?: number;
-  firstHourDiscount?: number;
-  firstHourCompBreakdown?: {
-    tierName: string;
-    multiplier: number;
-    hours: number;
-    discount: number;
-  }[];
-  baseHourlyRate: number;
-  rateCategoryName?: string;
-  breakdown: {
-    tierName: string;
-    multiplier: number;
-    hours: number;
-    cost: number;
-  }[];
-  isFirstTimer?: boolean;
-}
+type CostBreakdown = EngagementEstimate;
 
 interface RescheduleModalProps {
   serviceRequest: ServiceRequest;

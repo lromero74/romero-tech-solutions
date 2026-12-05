@@ -53,6 +53,12 @@ export interface ServiceRequest {
       cost: number;
     }[];
     isFirstRequest?: boolean;
+    // First-engagement offer fields (server estimate; absent on old snapshots)
+    billableMinutes?: number;
+    billableHours?: number;
+    listTotal?: number;
+    firstHourCharge?: number;
+    firstEngagement?: { applied: boolean; firstHourPrice: number; laterHourRate: number | null; listTotal: number; savings: number };
   } | null;
 }
 

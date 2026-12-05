@@ -157,11 +157,11 @@ probe_others() {
   for p in 3002 3003 3004; do echo "port$p $(rcode_of "$p")"; done
 }
 
-check_dist_version() {
-  local dv
-  dv=$(rexec "cat $PROD_DIR/dist/version.json" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
-  [[ $dv == "$TAG_VERSION" ]] || fail "dist/version.json says '$dv', expected '$TAG_VERSION'"
-  echo "dist/version.json = $dv"
+check_dist_version() { # dir name under PROD_DIR (dist or dist.new)
+  local d=$1 dv
+  dv=$(rexec "cat $PROD_DIR/$d/version.json" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+  [[ $dv == "$TAG_VERSION" ]] || fail "$d/version.json says '$dv', expected '$TAG_VERSION'"
+  echo "$d/version.json = $dv"
 }
 
 # ---- step 1: local preflight ----
@@ -214,7 +214,7 @@ if [[ $ALREADY -eq 1 ]]; then
 else
   echo "  pull      : git pull --ff-only origin main"
   echo "  npm install in rts-box : $([[ $DEPS -eq 1 ]] && echo yes || echo no)"
-  echo "  frontend rebuild (npm run build) : $([[ $FRONT -eq 1 ]] && echo yes || echo no)"
+  echo "  frontend rebuild (atomic: vite build into dist.new, validate, swap to dist, keep dist.prev) : $([[ $FRONT -eq 1 ]] && echo yes || echo no)"
   echo "  restart rts (backend) : $([[ $BACKEND -eq 1 ]] && echo yes || echo no)"
 fi
 echo "  restart rts-frontend (serve) : $([[ $RESTART_FE -eq 1 ]] && echo 'yes (--restart-frontend)' || echo no)"
@@ -250,9 +250,15 @@ if [[ $ALREADY -eq 0 ]]; then
     rexec "$BOXRUN bash -lc 'cd $PROD_DIR && npm install'"
   fi
   if [[ $FRONT -eq 1 ]]; then
-    step "frontend build"
-    rexec "$BOXRUN bash -lc 'cd $PROD_DIR && npm run build'"
-    check_dist_version
+    step "frontend build (into dist.new; dist/ untouched until validated)"
+    rexec "$BOXRUN bash -lc '[ ! -e $PROD_DIR/dist.new ] || rm -r -- $PROD_DIR/dist.new; cd $PROD_DIR && npx vite build --outDir dist.new --emptyOutDir'" \
+      || fail "frontend build failed; dist/ untouched, partial output (if any) left in $PROD_DIR/dist.new for inspection"
+    rexec "test -f $PROD_DIR/dist.new/index.html" || fail "dist.new/index.html missing; dist/ untouched, dist.new left for inspection"
+    check_dist_version dist.new
+    step "swap dist.new -> dist (atomic renames)"
+    rexec "$BOXRUN bash -lc 'cd $PROD_DIR && { [ ! -e $PROD_DIR/dist.prev ] || rm -r -- $PROD_DIR/dist.prev; } && mv dist dist.prev && mv dist.new dist'"
+    echo "Swapped. Previous build kept at $PROD_DIR/dist.prev. Manual rollback (not automated):"
+    echo "  cd $PROD_DIR && mv dist dist.bad && mv dist.prev dist"
   fi
   if [[ $BACKEND -eq 1 ]]; then
     step "restart rts (backend)"
@@ -305,7 +311,7 @@ step "verify units"
 rexec "systemctl --user is-active rts rts-frontend" || fail "a unit is not active"
 
 step "verify dist and public endpoints"
-check_dist_version
+check_dist_version dist
 PUB=$(curl -fsS -m 15 https://romerotechsolutions.com/version.json | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1) || PUB=""
 [[ $PUB == "$TAG_VERSION" ]] || fail "public version.json says '$PUB', expected '$TAG_VERSION'"
 echo "public version = $PUB"

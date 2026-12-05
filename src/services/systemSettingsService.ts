@@ -15,6 +15,12 @@ interface ApiResponse<T> {
   error?: string;
 }
 
+export interface FirstEngagementOffer {
+  enabled: boolean;
+  firstHourPrice: number;
+  laterHoursAtBaseRate: boolean;
+}
+
 class SystemSettingsService {
   private baseUrl = '/admin'; // Relative to API base URL
 
@@ -61,6 +67,34 @@ class SystemSettingsService {
       console.error('Error getting all system settings:', error);
       throw error;
     }
+  }
+
+  // First-engagement offer (dedicated, server-validated endpoint)
+  async getFirstEngagementOffer(): Promise<FirstEngagementOffer> {
+    const result = await apiService.get<ApiResponse<{ value: FirstEngagementOffer }>>(
+      `${this.baseUrl}/system-settings/first_engagement_offer`
+    );
+    if (result.success && result.data?.value) {
+      return result.data.value;
+    }
+    throw new Error(result.message || 'Failed to load first-engagement offer');
+  }
+
+  async saveFirstEngagementOffer(offer: FirstEngagementOffer): Promise<FirstEngagementOffer> {
+    // Coerce to exact primitive types so nothing else can ride along in the body.
+    const value: FirstEngagementOffer = {
+      enabled: offer.enabled === true,
+      firstHourPrice: Number(offer.firstHourPrice),
+      laterHoursAtBaseRate: offer.laterHoursAtBaseRate === true
+    };
+    const result = await apiService.put<ApiResponse<{ value: FirstEngagementOffer }>>(
+      `${this.baseUrl}/system-settings/first_engagement_offer`,
+      { value }
+    );
+    if (result.success && result.data?.value) {
+      return result.data.value;
+    }
+    throw new Error(result.message || 'Failed to save first-engagement offer');
   }
 
   // Convenience method for session configuration

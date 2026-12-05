@@ -343,12 +343,6 @@ export const AdminModalManager: React.FC<AdminModalManagerProps> = ({
         service={selectedEntities.service}
       />
 
-      <AddServiceRequestModal
-        showModal={modals.addServiceRequest}
-        onClose={() => onCloseModal('addServiceRequest')}
-        onSubmit={handleAddServiceRequest}
-      />
-
       <EditServiceRequestModal
         showModal={modals.editServiceRequest}
         onClose={() => onCloseModal('editServiceRequest')}

@@ -1,8 +1,68 @@
 import express from 'express';
 import { query } from '../../config/database.js';
 import { requirePermission } from '../../middleware/permissionMiddleware.js';
+import {
+  FIRST_ENGAGEMENT_OFFER_KEY,
+  getFirstEngagementOffer,
+  saveFirstEngagementOffer
+} from '../../services/engagementPricing.js';
 
 const router = express.Router();
+
+// GET /system-settings/first_engagement_offer - validated view of the offer.
+// Registered BEFORE the generic /:key routes so the generic (unvalidated)
+// handlers never serve or write this key.
+router.get(`/system-settings/${FIRST_ENGAGEMENT_OFFER_KEY}`, async (req, res) => {
+  try {
+    const offer = await getFirstEngagementOffer(query);
+    res.status(200).json({
+      success: true,
+      data: { key: FIRST_ENGAGEMENT_OFFER_KEY, value: offer, type: 'pricing' }
+    });
+  } catch (error) {
+    console.error('Get first engagement offer error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to get first engagement offer',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+});
+
+// PUT /system-settings/first_engagement_offer - body: { value: { enabled, firstHourPrice, laterHoursAtBaseRate } }
+// Strictly validated (types, price 0..10000 with cents precision, no extra keys).
+// Requires modify.system_settings.enable permission (same as other settings).
+router.put(`/system-settings/${FIRST_ENGAGEMENT_OFFER_KEY}`, requirePermission('modify.system_settings.enable'), async (req, res) => {
+  try {
+    const saved = await saveFirstEngagementOffer(query, req.body?.value);
+    if (!saved.ok) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid first engagement offer',
+        errors: saved.errors
+      });
+    }
+    console.log(`⚙️ First engagement offer updated:`, saved.value);
+    res.status(200).json({
+      success: true,
+      message: 'First engagement offer updated successfully',
+      data: {
+        key: FIRST_ENGAGEMENT_OFFER_KEY,
+        value: saved.value,
+        type: saved.row.setting_type,
+        description: saved.row.description,
+        updatedAt: saved.row.updated_at
+      }
+    });
+  } catch (error) {
+    console.error('Update first engagement offer error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to update first engagement offer',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+});
 
 // GET /system-settings/:key - Get a specific system setting
 router.get('/system-settings/:key', async (req, res) => {

@@ -3,6 +3,11 @@ import { logger } from '../../../utils/logger.js';
 import { getPool } from '../../../config/database.js';
 import { websocketService } from '../../../services/websocketService.js';
 import { generateRequestNumber } from '../../../utils/requestNumberGenerator.js';
+import { requirePermission } from '../../../middleware/permissionMiddleware.js';
+import {
+  computeRequestPricing,
+  computeCostEstimate
+} from '../../../services/engagementPricing.js';
 // NOTE: pushRoutes is imported lazily inside the reschedule handler (not at
 // module top) because it configures web-push at load and crashes without
 // VAPID keys — same pattern as utils/mfaUtils.js.
@@ -93,33 +98,133 @@ router.get('/service-requests/:id', async (req, res) => {
   }
 });
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_TITLE = 200;
+const MAX_DESCRIPTION = 5000;
+const PAST_GRACE_MS = 5 * 60 * 1000;
+
+const isBlank = v => v === undefined || v === null || v === '';
+
+/**
+ * Validate + normalise the admin create-service-request body. Pure.
+ * Returns {error} or {value}. Every id must be a UUID and every free-text
+ * field is length-capped; SQL still uses parameters only.
+ */
+export function validateCreateServiceRequestBody(body = {}) {
+  const b = body || {};
+  if (typeof b.title !== 'string' || b.title.trim().length < 1 || b.title.trim().length > MAX_TITLE) {
+    return { error: `title is required (1-${MAX_TITLE} characters)` };
+  }
+  if (!isBlank(b.description) && (typeof b.description !== 'string' || b.description.length > MAX_DESCRIPTION)) {
+    return { error: `description must be text of at most ${MAX_DESCRIPTION} characters` };
+  }
+  for (const k of ['business_id', 'client_id', 'service_location_id']) {
+    if (typeof b[k] !== 'string' || !UUID_RE.test(b[k])) return { error: `${k} is required and must be a UUID` };
+  }
+  for (const k of ['urgency_level_id', 'priority_level_id', 'service_type_id']) {
+    if (!isBlank(b[k]) && (typeof b[k] !== 'string' || !UUID_RE.test(b[k]))) return { error: `${k} must be a UUID` };
+  }
+
+  let requestedDuration = null;
+  if (!isBlank(b.requested_duration_minutes)) {
+    const n = typeof b.requested_duration_minutes === 'string' && /^\d+$/.test(b.requested_duration_minutes.trim())
+      ? Number(b.requested_duration_minutes) : b.requested_duration_minutes;
+    if (!Number.isInteger(n) || n < 1 || n > 1440) {
+      return { error: 'requested_duration_minutes must be an integer between 1 and 1440' };
+    }
+    requestedDuration = n;
+  }
+
+  let requestedDatetime = null;
+  if (!isBlank(b.requested_datetime)) {
+    const d = typeof b.requested_datetime === 'string' ? new Date(b.requested_datetime) : new Date(NaN);
+    if (Number.isNaN(d.getTime())) return { error: 'requested_datetime must be a valid ISO date-time' };
+    if (d.getTime() < Date.now() - PAST_GRACE_MS) return { error: 'requested_datetime cannot be in the past' };
+    requestedDatetime = b.requested_datetime;
+  }
+
+  const contact = (k, max) => {
+    if (isBlank(b[k])) return { v: null };
+    if (typeof b[k] !== 'string' || b[k].length > max) return { err: `${k} must be text of at most ${max} characters` };
+    return { v: b[k].trim() || null };
+  };
+  const name = contact('primary_contact_name', 200);
+  const phone = contact('primary_contact_phone', 40);
+  const email = contact('primary_contact_email', 255);
+  for (const c of [name, phone, email]) if (c.err) return { error: c.err };
+  if (email.v && !EMAIL_RE.test(email.v)) return { error: 'primary_contact_email must be a valid email address' };
+
+  return {
+    value: {
+      title: b.title.trim(),
+      description: isBlank(b.description) ? '' : b.description,
+      businessId: b.business_id,
+      clientId: b.client_id,
+      serviceLocationId: b.service_location_id,
+      urgencyLevelId: isBlank(b.urgency_level_id) ? null : b.urgency_level_id,
+      priorityLevelId: isBlank(b.priority_level_id) ? null : b.priority_level_id,
+      serviceTypeId: isBlank(b.service_type_id) ? null : b.service_type_id,
+      requestedDuration,
+      requestedDatetime,
+      primaryContactName: name.v,
+      primaryContactPhone: phone.v,
+      primaryContactEmail: email.v
+    }
+  };
+}
+
+/**
+ * Tenant integrity: the client must be an active, non-deleted client user of
+ * the SAME business, and the service location must belong to that business.
+ * Returns {ok:true} or {status, message}.
+ */
+export async function verifyClientLocationTenancy(q, { businessId, clientId, serviceLocationId }) {
+  const client = await q(
+    `SELECT id FROM users
+     WHERE id = $1 AND business_id = $2 AND role = 'client'
+       AND is_active = true AND COALESCE(soft_delete, false) = false`,
+    [clientId, businessId]
+  );
+  if (client.rows.length === 0) {
+    return { status: 400, message: 'client_id is not an active client of the selected business' };
+  }
+  const location = await q(
+    `SELECT id FROM service_locations
+     WHERE id = $1 AND business_id = $2 AND COALESCE(soft_delete, false) = false`,
+    [serviceLocationId, businessId]
+  );
+  if (location.rows.length === 0) {
+    return { status: 400, message: 'service_location_id does not belong to the selected business' };
+  }
+  return { ok: true };
+}
+
 /**
  * POST /api/admin/service-requests
- * Create a service request as an employee (admin supplies business/client/
- * location; numbering and Submitted default mirror the client create flow).
+ * Create a service request as an employee on behalf of a client (admin
+ * supplies business/client/location; numbering and Submitted default mirror
+ * the client create flow). Pricing (first-engagement offer) is computed from
+ * client_id at invoice time, so saving client_id is all it needs.
  */
-router.post('/service-requests', async (req, res) => {
+router.post('/service-requests', requirePermission('add.service_requests.enable'), async (req, res) => {
   try {
-    const {
-      title, description, business_id: businessId, client_id: clientId,
-      service_location_id: serviceLocationId,
-      urgency_level_id: urgencyLevelId, priority_level_id: priorityLevelId,
-      service_type_id: serviceTypeId,
-      requested_datetime: requestedDatetime,
-      requested_duration_minutes: requestedDuration,
-      primary_contact_name: primaryContactName,
-      primary_contact_phone: primaryContactPhone,
-      primary_contact_email: primaryContactEmail
-    } = req.body;
-
-    if (!title || !businessId || !clientId || !serviceLocationId) {
-      return res.status(400).json({
-        success: false,
-        message: 'title, business_id, client_id and service_location_id are required'
-      });
+    const parsed = validateCreateServiceRequestBody(req.body);
+    if (parsed.error) {
+      return res.status(400).json({ success: false, message: parsed.error });
     }
+    const {
+      title, description, businessId, clientId, serviceLocationId,
+      urgencyLevelId, priorityLevelId, serviceTypeId, requestedDatetime,
+      requestedDuration, primaryContactName, primaryContactPhone, primaryContactEmail
+    } = parsed.value;
 
     const pool = await getPool();
+    const q = (sql, params) => pool.query(sql, params);
+    const tenancy = await verifyClientLocationTenancy(q, { businessId, clientId, serviceLocationId });
+    if (!tenancy.ok) {
+      return res.status(tenancy.status).json({ success: false, message: tenancy.message });
+    }
     const requestNumber = await generateRequestNumber(pool);
 
     const statusResult = await pool.query(`
@@ -132,8 +237,7 @@ router.post('/service-requests', async (req, res) => {
     }
 
     let finalPriorityLevelId = priorityLevelId;
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!finalPriorityLevelId || !uuidRegex.test(finalPriorityLevelId)) {
+    if (!finalPriorityLevelId) {
       const priorityResult = await pool.query(`
         SELECT id FROM priority_levels WHERE name = 'Medium' ORDER BY created_at ASC LIMIT 1
       `);
@@ -143,7 +247,8 @@ router.post('/service-requests', async (req, res) => {
       finalPriorityLevelId = priorityResult.rows[0].id;
     }
 
-    const createdBy = req.employeeId || req.user?.id || null;
+    // created_by_user_id is NOT NULL REFERENCES users(id) and employees are not
+    // users rows, so the on-behalf-of client is recorded as creator.
     const result = await pool.query(`
       INSERT INTO service_requests (
         request_number, title, description, client_id, business_id,
@@ -154,12 +259,12 @@ router.post('/service-requests', async (req, res) => {
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
       RETURNING id, request_number, created_at
     `, [
-      requestNumber, title, description || '', clientId, businessId,
-      serviceLocationId, createdBy, requestedDatetime || null,
-      requestedDuration || null, urgencyLevelId || null, finalPriorityLevelId,
-      statusResult.rows[0].id, primaryContactName || null,
-      primaryContactPhone || null, primaryContactEmail || null,
-      serviceTypeId || null
+      requestNumber, title, description, clientId, businessId,
+      serviceLocationId, clientId, requestedDatetime,
+      requestedDuration, urgencyLevelId, finalPriorityLevelId,
+      statusResult.rows[0].id, primaryContactName,
+      primaryContactPhone, primaryContactEmail,
+      serviceTypeId
     ]);
 
     const ws = req.app.get('websocketService');
@@ -854,134 +959,6 @@ router.put('/service-requests/:id/status', async (req, res) => {
 });
 
 /**
- * Calculate cost estimate for a service request
- */
-const calculateCost = async (pool, date, timeStart, timeEnd, baseRate, isFirstRequest, categoryName) => {
-  if (!date || !timeStart || !timeEnd || !baseRate) return null;
-
-  // Parse times
-  const [startHour, startMin] = timeStart.split(':').map(Number);
-  const [endHour, endMin] = timeEnd.split(':').map(Number);
-
-  // Calculate duration in hours
-  const startMinutes = startHour * 60 + startMin;
-  const endMinutes = endHour * 60 + endMin;
-  const durationHours = (endMinutes - startMinutes) / 60;
-
-  // Get day of week from date (in UTC to match tier times)
-  const requestDate = new Date(date + 'T00:00:00Z');
-  const dayOfWeek = requestDate.getUTCDay();
-
-  // Load rate tiers for this day
-  const tiersQuery = `
-    SELECT tier_name, tier_level, time_start, time_end, rate_multiplier
-    FROM service_hour_rate_tiers
-    WHERE is_active = true AND day_of_week = $1
-    ORDER BY tier_level DESC
-  `;
-  const tiersResult = await pool.query(tiersQuery, [dayOfWeek]);
-  const rateTiers = tiersResult.rows;
-
-  // Helper to find rate tier for a specific time
-  const findRateTier = (hour, minute) => {
-    const timeString = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`;
-    const matchingTier = rateTiers.find(tier =>
-      timeString >= tier.time_start && timeString < tier.time_end
-    );
-    return matchingTier ? {
-      tierName: matchingTier.tier_name,
-      multiplier: parseFloat(matchingTier.rate_multiplier)
-    } : { tierName: 'Standard', multiplier: 1.0 };
-  };
-
-  // Calculate cost by 30-minute increments
-  let totalCost = 0;
-  const tierBlocks = [];
-  let currentBlock = null;
-
-  let currentHour = startHour;
-  let currentMinute = startMin;
-
-  while (currentHour < endHour || (currentHour === endHour && currentMinute < endMin)) {
-    const tier = findRateTier(currentHour, currentMinute);
-    const incrementCost = (baseRate * tier.multiplier) / 2; // Half-hour rate
-    totalCost += incrementCost;
-
-    // Group contiguous blocks of same tier
-    if (currentBlock && currentBlock.tierName === tier.tierName && currentBlock.multiplier === tier.multiplier) {
-      currentBlock.halfHourCount += 1;
-    } else {
-      if (currentBlock) {
-        const hours = currentBlock.halfHourCount / 2;
-        tierBlocks.push({
-          tierName: currentBlock.tierName,
-          multiplier: currentBlock.multiplier,
-          hours,
-          cost: hours * baseRate * currentBlock.multiplier
-        });
-      }
-      currentBlock = { tierName: tier.tierName, multiplier: tier.multiplier, halfHourCount: 1 };
-    }
-
-    // Advance by 30 minutes
-    currentMinute += 30;
-    if (currentMinute >= 60) {
-      currentMinute = 0;
-      currentHour += 1;
-    }
-  }
-
-  // Save final block
-  if (currentBlock) {
-    const hours = currentBlock.halfHourCount / 2;
-    tierBlocks.push({
-      tierName: currentBlock.tierName,
-      multiplier: currentBlock.multiplier,
-      hours,
-      cost: hours * baseRate * currentBlock.multiplier
-    });
-  }
-
-  // Apply first-hour comp for first-time clients
-  let firstHourDiscount = 0;
-  const firstHourCompBreakdown = [];
-
-  if (isFirstRequest && durationHours >= 1) {
-    let hoursAccounted = 0;
-    for (const block of tierBlocks) {
-      if (hoursAccounted >= 1) break;
-
-      const hoursInThisBlock = Math.min(block.hours, 1 - hoursAccounted);
-      const discountForThisBlock = hoursInThisBlock * baseRate * block.multiplier;
-
-      firstHourCompBreakdown.push({
-        tierName: block.tierName,
-        multiplier: block.multiplier,
-        hours: hoursInThisBlock,
-        discount: discountForThisBlock
-      });
-
-      firstHourDiscount += discountForThisBlock;
-      hoursAccounted += hoursInThisBlock;
-    }
-  }
-
-  const finalTotal = Math.max(0, totalCost - firstHourDiscount);
-
-  return {
-    baseRate,
-    rateCategoryName: categoryName,
-    durationHours,
-    total: finalTotal,
-    subtotal: totalCost,
-    firstHourDiscount: firstHourDiscount > 0 ? firstHourDiscount : undefined,
-    firstHourCompBreakdown: firstHourCompBreakdown.length > 0 ? firstHourCompBreakdown : undefined,
-    breakdown: tierBlocks,
-    isFirstRequest
-  };
-};
-
-/**
  * PUT /api/admin/service-requests/:id/close
  * Close/complete a service request with closure reason and resolution summary
  */
@@ -1133,177 +1110,6 @@ router.put('/service-requests/:id/close', async (req, res) => {
     }
 
     const serviceRequest = srDetails.rows[0];
-    const baseRate = parseFloat(serviceRequest.base_hourly_rate) || 75.00; // Default to Standard rate
-
-    // Get time breakdown with first-time client discount
-    const timeBreakdownUrl = `/service-requests/${id}/time-breakdown`;
-    const timeBreakdownQuery = `
-      SELECT business_id, client_id
-      FROM service_requests
-      WHERE id = $1
-    `;
-    const srResult = await pool.query(timeBreakdownQuery, [id]);
-
-    if (srResult.rows.length === 0) {
-      throw new Error('Service request not found for time breakdown');
-    }
-
-    const businessId = srResult.rows[0].business_id;
-    const clientId = srResult.rows[0].client_id;
-
-    // Check if this is the client's first non-cancelled service request
-    // First-hour comp applies to the first service request that isn't cancelled
-    // If all previous requests were cancelled, a new request can still get the comp
-    const previousNonCancelledQuery = `
-      SELECT COUNT(*) as count
-      FROM service_requests sr
-      JOIN service_request_statuses srs ON sr.status_id = srs.id
-      WHERE sr.client_id = $1
-        AND sr.soft_delete = false
-        AND srs.name != 'Cancelled'
-        AND sr.created_at < (
-          SELECT created_at FROM service_requests WHERE id = $2
-        )
-    `;
-    const previousResult = await pool.query(previousNonCancelledQuery, [clientId, id]);
-    const isFirstServiceRequest = parseInt(previousResult.rows[0].count) === 0;
-
-    // Get all time entries for this service request (including active ones)
-    // Round start time DOWN to nearest 5 minutes, end time UP to nearest 30 minutes
-    const timeEntriesQuery = `
-      SELECT
-        id,
-        start_time,
-        -- Round start time DOWN to nearest 5 minutes
-        date_trunc('hour', start_time) + INTERVAL '5 min' * FLOOR(EXTRACT(minute FROM start_time) / 5) as rounded_start_time,
-        -- Round end time UP to nearest 30 minutes
-        CASE
-          WHEN end_time IS NULL THEN
-            date_trunc('hour', NOW()) + INTERVAL '30 min' * CEIL(EXTRACT(minute FROM NOW()) / 30)
-          ELSE
-            date_trunc('hour', end_time) + INTERVAL '30 min' * CEIL(EXTRACT(minute FROM end_time) / 30)
-        END as rounded_end_time,
-        CASE
-          WHEN end_time IS NULL THEN NOW()
-          ELSE end_time
-        END as end_time,
-        CASE
-          WHEN end_time IS NULL THEN
-            EXTRACT(EPOCH FROM (
-              (date_trunc('hour', NOW()) + INTERVAL '30 min' * CEIL(EXTRACT(minute FROM NOW()) / 30)) -
-              (date_trunc('hour', start_time) + INTERVAL '5 min' * FLOOR(EXTRACT(minute FROM start_time) / 5))
-            )) / 60
-          ELSE
-            EXTRACT(EPOCH FROM (
-              (date_trunc('hour', end_time) + INTERVAL '30 min' * CEIL(EXTRACT(minute FROM end_time) / 30)) -
-              (date_trunc('hour', start_time) + INTERVAL '5 min' * FLOOR(EXTRACT(minute FROM start_time) / 5))
-            )) / 60
-        END as duration_minutes
-      FROM service_request_time_entries
-      WHERE service_request_id = $1
-      ORDER BY start_time
-    `;
-    const timeEntriesResult = await pool.query(timeEntriesQuery, [id]);
-
-    // Get rate tiers
-    const tiersQuery = `
-      SELECT
-        tier_name,
-        tier_level,
-        day_of_week,
-        time_start,
-        time_end,
-        rate_multiplier
-      FROM service_hour_rate_tiers
-      WHERE is_active = true
-      ORDER BY tier_level DESC
-    `;
-    const tiersResult = await pool.query(tiersQuery);
-    const tiers = tiersResult.rows;
-
-    // Build chronological array of minutes
-    const chronologicalMinutes = [];
-    for (let i = 0; i < timeEntriesResult.rows.length; i++) {
-      const entry = timeEntriesResult.rows[i];
-      const isLastEntry = i === timeEntriesResult.rows.length - 1;
-
-      // Start time is always actual (no rounding)
-      const startTime = new Date(entry.start_time);
-      const rawEndTime = new Date(entry.end_time);
-
-      // Only round the FINAL end time up to nearest 15 minutes
-      let endTime = rawEndTime;
-      if (isLastEntry) {
-        const endMinutes = rawEndTime.getUTCMinutes();
-        const roundedUpMinutes = Math.ceil(endMinutes / 15) * 15;
-        endTime = new Date(rawEndTime);
-        if (roundedUpMinutes === 60) {
-          endTime.setUTCHours(endTime.getUTCHours() + 1);
-          endTime.setUTCMinutes(0, 0, 0);
-        } else {
-          endTime.setUTCMinutes(roundedUpMinutes, 0, 0);
-        }
-      }
-
-      let currentTime = new Date(startTime);
-
-      while (currentTime < endTime) {
-        // All timestamps are UTC - compare directly
-        const dayOfWeek = currentTime.getUTCDay();
-        const hours = String(currentTime.getUTCHours()).padStart(2, '0');
-        const minutes = String(currentTime.getUTCMinutes()).padStart(2, '0');
-        const seconds = String(currentTime.getUTCSeconds()).padStart(2, '0');
-        const timeString = `${hours}:${minutes}:${seconds}`;
-        let assignedTier = 'Standard';
-        let rateMultiplier = 1.0;
-
-        for (const tier of tiers) {
-          const tierDay = tier.day_of_week;
-          if (tierDay === dayOfWeek && timeString >= tier.time_start && timeString < tier.time_end) {
-            assignedTier = tier.tier_name;
-            rateMultiplier = parseFloat(tier.rate_multiplier);
-            break;
-          }
-        }
-
-        chronologicalMinutes.push({
-          timestamp: new Date(currentTime),
-          tier: assignedTier,
-          multiplier: rateMultiplier
-        });
-
-        currentTime.setMinutes(currentTime.getMinutes() + 1);
-      }
-    }
-
-    // Apply first-time client discount
-    const minutesToWaive = isFirstServiceRequest ? 60 : 0;
-    const waivedArray = chronologicalMinutes.slice(0, minutesToWaive);
-    const billableArray = chronologicalMinutes.slice(minutesToWaive);
-
-    // Calculate breakdown
-    let standardMinutes = 0, premiumMinutes = 0, emergencyMinutes = 0;
-    for (const minute of billableArray) {
-      if (minute.tier === 'Standard') standardMinutes++;
-      else if (minute.tier === 'Premium') premiumMinutes++;
-      else if (minute.tier === 'Emergency') emergencyMinutes++;
-    }
-
-    // Convert minutes to hours (no additional rounding - end time already rounded)
-    const standardBillableHours = standardMinutes / 60;
-    const premiumBillableHours = premiumMinutes / 60;
-    const emergencyBillableHours = emergencyMinutes / 60;
-
-    // Calculate costs
-    const standardRate = baseRate * 1.0;
-    const premiumRate = baseRate * 1.5;
-    const emergencyRate = baseRate * 2.0;
-
-    const standardCost = standardBillableHours * standardRate;
-    const premiumCost = premiumBillableHours * premiumRate;
-    const emergencyCost = emergencyBillableHours * emergencyRate;
-
-    const subtotal = standardCost + premiumCost + emergencyCost;
 
     // Get company settings
     const settingsQuery = `SELECT setting_key, setting_value FROM company_settings`;
@@ -1315,8 +1121,41 @@ router.put('/service-requests/:id/close', async (req, res) => {
 
     const dueDays = parseInt(settings.invoice_due_days) || 30;
     const taxRate = parseFloat(settings.invoice_tax_rate) || 0;
-    const taxAmount = subtotal * taxRate;
-    const totalAmount = subtotal + taxAmount;
+
+    // Price the actual time entries with the single authoritative engine
+    // (services/engagementPricing.js): Pacific tier classification, min 1 hour,
+    // 15-minute rounding, first-engagement offer. Throws if no default rate
+    // category exists (never silently prices at a hard-coded rate).
+    const pricing = await computeRequestPricing(
+      (sql, params) => pool.query(sql, params),
+      id,
+      { taxRate }
+    );
+    if (!pricing) {
+      throw new Error('Service request not found for invoice pricing');
+    }
+    const { rate, isFirst: isFirstServiceRequest, offer, tiers, entries, result: priced } = pricing;
+    const baseRate = rate.baseRate;
+
+    const billedHours = (tierName) =>
+      priced.billedTiers.filter(t => t.tierName === tierName).reduce((sum, t) => sum + t.hours, 0);
+    const billedCost = (tierName) =>
+      priced.billedTiers.filter(t => t.tierName === tierName).reduce((sum, t) => sum + t.cost, 0);
+    const standardBillableHours = billedHours('Standard');
+    const premiumBillableHours = billedHours('Premium');
+    const emergencyBillableHours = billedHours('Emergency');
+    // Effective Standard-line rate: a flat later-hour override/offer rate, else base x 1.0
+    const standardRate = priced.billedTiers.find(t => t.tierName === 'Standard')?.rate ?? baseRate * 1.0;
+    const premiumRate = baseRate * 1.5;
+    const emergencyRate = baseRate * 2.0;
+    const standardCost = billedCost('Standard');
+    const premiumCost = billedCost('Premium');
+    const emergencyCost = billedCost('Emergency');
+
+    // subtotal includes the flat first-hour price when the offer applied
+    const subtotal = priced.total;
+    const taxAmount = priced.taxAmount;
+    const totalAmount = priced.totalWithTax;
 
     // Generate unique invoice number (format: INV-YYYYMMDD-XXXX)
     const invoiceDate = new Date();
@@ -1330,56 +1169,52 @@ router.put('/service-requests/:id/close', async (req, res) => {
     const dueDate = new Date(invoiceDate);
     dueDate.setDate(dueDate.getDate() + dueDays);
 
-    // Calculate original cost estimate (snapshot at invoice time)
+    // Calculate original cost estimate (snapshot at invoice time) from the
+    // requested slot, using the same engine as the invoice itself.
     let originalCostEstimate = null;
     if (serviceRequest.requested_datetime && serviceRequest.requested_duration_minutes) {
-      // Convert datetime + duration to date, time_start, time_end format for calculateCost
-      const startDateTime = new Date(serviceRequest.requested_datetime);
-      const endDateTime = new Date(startDateTime.getTime() + serviceRequest.requested_duration_minutes * 60000);
-
-      const formatTime = (date) => {
-        const hours = String(date.getUTCHours()).padStart(2, '0');
-        const minutes = String(date.getUTCMinutes()).padStart(2, '0');
-        const seconds = String(date.getUTCSeconds()).padStart(2, '0');
-        return `${hours}:${minutes}:${seconds}`;
-      };
-
-      const costDate = startDateTime.toISOString().split('T')[0];
-      const costTimeStart = formatTime(startDateTime);
-      const costTimeEnd = formatTime(endDateTime);
-
-      originalCostEstimate = await calculateCost(
-        pool,
-        costDate,
-        costTimeStart,
-        costTimeEnd,
+      originalCostEstimate = computeCostEstimate({
+        startUtc: new Date(serviceRequest.requested_datetime),
+        durationMinutes: serviceRequest.requested_duration_minutes,
+        tiers,
         baseRate,
-        isFirstServiceRequest,
-        serviceRequest.rate_category_name || 'Standard'
-      );
+        categoryName: rate.categoryName || 'Standard',
+        isFirstEngagement: isFirstServiceRequest,
+        offer
+      });
     }
 
     // Build actual hours breakdown from time entries
+    const tierActual = (name) => priced.actualTierMinutes[name] || 0;
     const actualHoursBreakdown = {
-      timeEntries: timeEntriesResult.rows.map(entry => ({
-        startTime: entry.start_time,
-        endTime: entry.end_time
+      timeEntries: entries.map(entry => ({
+        startTime: entry.start,
+        endTime: entry.end
       })),
       standard: {
-        actualMinutes: chronologicalMinutes.filter(m => m.tier === 'Standard').length,
-        actualHours: (chronologicalMinutes.filter(m => m.tier === 'Standard').length / 60).toFixed(2),
+        actualMinutes: tierActual('Standard'),
+        actualHours: (tierActual('Standard') / 60).toFixed(2),
         roundedHours: standardBillableHours.toFixed(2)
       },
       premium: {
-        actualMinutes: chronologicalMinutes.filter(m => m.tier === 'Premium').length,
-        actualHours: (chronologicalMinutes.filter(m => m.tier === 'Premium').length / 60).toFixed(2),
+        actualMinutes: tierActual('Premium'),
+        actualHours: (tierActual('Premium') / 60).toFixed(2),
         roundedHours: premiumBillableHours.toFixed(2)
       },
       emergency: {
-        actualMinutes: chronologicalMinutes.filter(m => m.tier === 'Emergency').length,
-        actualHours: (chronologicalMinutes.filter(m => m.tier === 'Emergency').length / 60).toFixed(2),
+        actualMinutes: tierActual('Emergency'),
+        actualHours: (tierActual('Emergency') / 60).toFixed(2),
         roundedHours: emergencyBillableHours.toFixed(2)
-      }
+      },
+      // New: billing quantity and first-engagement offer detail
+      actualMinutes: priced.actualMinutes,
+      billableMinutes: priced.billableMinutes,
+      firstHourCharge: priced.firstHourCharge,
+      firstEngagement: priced.firstEngagement,
+      // Self-describing override snapshot (reason is internal; client APIs must not expose it)
+      override: pricing.override
+        ? { applied: true, firstHourPrice: pricing.override.firstHourPrice, laterHourRate: pricing.override.laterHourRate, reason: pricing.override.reason ?? null, setByName: pricing.override.setByName ?? null, setAt: pricing.override.setAt ?? null }
+        : { applied: false, firstHourPrice: null, laterHourRate: null, reason: null }
     };
 
     // Insert invoice with snapshots
@@ -1432,7 +1267,7 @@ router.put('/service-requests/:id/close', async (req, res) => {
       emergencyBillableHours,
       emergencyRate,
       emergencyCost,
-      waivedArray.length / 60,
+      priced.waivedMinutes / 60,
       isFirstServiceRequest,
       subtotal,
       taxRate,

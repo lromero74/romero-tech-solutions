@@ -28,6 +28,7 @@ import clientPaymentRoutes, { webhookRouter } from './routes/client/payments.js'
 import clientInvoiceRoutes from './routes/client/invoices.js';
 import clientAlertSubscriptionRoutes from './routes/client/alertSubscriptions.js';
 import clientHealthCheckRoutes from './routes/client/healthChecks.js';
+import clientAgentRegistrationRoutes from './routes/client/agentRegistration.js';
 import translationsRoutes from './routes/translations.js';
 import trustedDevicesRoutes from './routes/trustedDevices.js';
 import serviceAreasRoutes from './routes/serviceAreas.js';
@@ -525,6 +526,7 @@ app.use('/api/uploads', generalLimiter, doubleCsrfProtection, uploadRoutes); // 
 app.use('/api/client/files', generalLimiter, doubleCsrfProtection, clientFilesRoutes); // Client file management + CSRF
 app.use('/api/client/folders', generalLimiter, doubleCsrfProtection, clientFoldersRoutes); // Client folder management + CSRF
 app.use('/api/client/service-requests', generalLimiter, doubleCsrfProtection, clientServiceRequestRoutes); // Client service request + CSRF
+app.use('/api/client/agent-registration', generalLimiter, doubleCsrfProtection, clientAgentRegistrationRoutes); // Client self-service agent registration tokens + CSRF (before broad /api/client scheduler mount)
 app.use('/api/client', generalLimiter, doubleCsrfProtection, clientSchedulerRoutes); // Client scheduler + CSRF
 app.use('/api/client/profile', generalLimiter, doubleCsrfProtection, clientProfileRoutes); // Client profile + CSRF
 app.use('/api/client/mfa', generalLimiter, methodBasedCsrfProtection, clientMfaRoutes); // Client MFA (CSRF skipped for GET)

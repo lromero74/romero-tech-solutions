@@ -119,136 +119,33 @@ router.get('/', authenticateClient, async (req, res) => {
 });
 
 /**
- * Calculate cost estimate for a service request
+ * Build the invoice-detail payload from the stored row. Past invoices keep the
+ * snapshots written at generation time (original_cost_estimate,
+ * actual_hours_breakdown, rate_tiers_snapshot): they are returned untouched and
+ * NEVER recomputed, so changes to rates, tiers or the first-engagement offer
+ * cannot alter historical invoices.
  */
-const calculateCost = async (pool, date, timeStart, timeEnd, baseRate, isFirstRequest, categoryName) => {
-  if (!date || !timeStart || !timeEnd || !baseRate) return null;
+/**
+ * The pricing-override reason and who set it are internal notes: clients only
+ * learn that pricing was adjusted. Returns the SAME object when there is nothing to hide.
+ */
+export const stripInternalOverrideNotes = (breakdown) => {
+  const ov = breakdown && typeof breakdown === 'object' ? breakdown.override : null;
+  if (!ov || typeof ov !== 'object' || (!('reason' in ov) && !('setByName' in ov) && !('setAt' in ov))) return breakdown;
+  const { reason: _reason, setByName: _setByName, setByEmployeeId: _setById, setAt: _setAt, ...publicOverride } = ov;
+  return { ...breakdown, override: publicOverride };
+};
 
-  // Parse times
-  const [startHour, startMin] = timeStart.split(':').map(Number);
-  const [endHour, endMin] = timeEnd.split(':').map(Number);
-
-  // Calculate duration in hours
-  const startMinutes = startHour * 60 + startMin;
-  const endMinutes = endHour * 60 + endMin;
-  const durationHours = (endMinutes - startMinutes) / 60;
-
-  // Day of week from the calendar date itself — parse the YYYY-MM-DD as a
-  // UTC midnight so .getUTCDay() returns the calendar weekday regardless of
-  // server timezone. (Old `new Date(date).getDay()` used the server's local
-  // timezone and returned the wrong day on a UTC server when the input was
-  // parsed as UTC midnight.) This is calendar-date arithmetic, not a
-  // timezone conversion — the day-of-week is the same in any time zone for
-  // a given YYYY-MM-DD label.
-  const [yyyy, mm, dd] = date.split('-').map(Number);
-  const dayOfWeek = new Date(Date.UTC(yyyy, mm - 1, dd)).getUTCDay();
-
-  // Load rate tiers for this day
-  const tiersQuery = `
-    SELECT tier_name, tier_level, time_start, time_end, rate_multiplier
-    FROM service_hour_rate_tiers
-    WHERE is_active = true AND day_of_week = $1
-    ORDER BY tier_level DESC
-  `;
-  const tiersResult = await pool.query(tiersQuery, [dayOfWeek]);
-  const rateTiers = tiersResult.rows;
-
-  // Helper to find rate tier for a specific time
-  const findRateTier = (hour, minute) => {
-    const timeString = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`;
-    const matchingTier = rateTiers.find(tier =>
-      timeString >= tier.time_start && timeString < tier.time_end
-    );
-    return matchingTier ? {
-      tierName: matchingTier.tier_name,
-      multiplier: parseFloat(matchingTier.rate_multiplier)
-    } : { tierName: 'Standard', multiplier: 1.0 };
-  };
-
-  // Calculate cost by 30-minute increments
-  let totalCost = 0;
-  const tierBlocks = [];
-  let currentBlock = null;
-
-  let currentHour = startHour;
-  let currentMinute = startMin;
-
-  while (currentHour < endHour || (currentHour === endHour && currentMinute < endMin)) {
-    const tier = findRateTier(currentHour, currentMinute);
-    const incrementCost = (baseRate * tier.multiplier) / 2; // Half-hour rate
-    totalCost += incrementCost;
-
-    // Group contiguous blocks of same tier
-    if (currentBlock && currentBlock.tierName === tier.tierName && currentBlock.multiplier === tier.multiplier) {
-      currentBlock.halfHourCount += 1;
-    } else {
-      if (currentBlock) {
-        const hours = currentBlock.halfHourCount / 2;
-        tierBlocks.push({
-          tierName: currentBlock.tierName,
-          multiplier: currentBlock.multiplier,
-          hours,
-          cost: hours * baseRate * currentBlock.multiplier
-        });
-      }
-      currentBlock = { tierName: tier.tierName, multiplier: tier.multiplier, halfHourCount: 1 };
-    }
-
-    // Advance by 30 minutes
-    currentMinute += 30;
-    if (currentMinute >= 60) {
-      currentMinute = 0;
-      currentHour += 1;
-    }
-  }
-
-  // Save final block
-  if (currentBlock) {
-    const hours = currentBlock.halfHourCount / 2;
-    tierBlocks.push({
-      tierName: currentBlock.tierName,
-      multiplier: currentBlock.multiplier,
-      hours,
-      cost: hours * baseRate * currentBlock.multiplier
-    });
-  }
-
-  // Apply first-hour comp for first-time clients
-  let firstHourDiscount = 0;
-  const firstHourCompBreakdown = [];
-
-  if (isFirstRequest && durationHours >= 1) {
-    let hoursAccounted = 0;
-    for (const block of tierBlocks) {
-      if (hoursAccounted >= 1) break;
-
-      const hoursInThisBlock = Math.min(block.hours, 1 - hoursAccounted);
-      const discountForThisBlock = hoursInThisBlock * baseRate * block.multiplier;
-
-      firstHourCompBreakdown.push({
-        tierName: block.tierName,
-        multiplier: block.multiplier,
-        hours: hoursInThisBlock,
-        discount: discountForThisBlock
-      });
-
-      firstHourDiscount += discountForThisBlock;
-      hoursAccounted += hoursInThisBlock;
-    }
-  }
-
-  const finalTotal = Math.max(0, totalCost - firstHourDiscount);
-
+export const buildInvoiceDetailPayload = (invoiceData, companyInfo) => {
+  const actualHoursBreakdown = stripInternalOverrideNotes(invoiceData.actual_hours_breakdown || null);
+  const invoice = actualHoursBreakdown === (invoiceData.actual_hours_breakdown || null)
+    ? invoiceData
+    : { ...invoiceData, actual_hours_breakdown: actualHoursBreakdown };
   return {
-    baseRate,
-    rateCategoryName: categoryName,
-    durationHours,
-    total: finalTotal,
-    subtotal: totalCost,
-    firstHourDiscount: firstHourDiscount > 0 ? firstHourDiscount : undefined,
-    firstHourCompBreakdown: firstHourCompBreakdown.length > 0 ? firstHourCompBreakdown : undefined,
-    breakdown: tierBlocks,
-    isFirstRequest
+    invoice,
+    companyInfo,
+    costEstimate: invoiceData.original_cost_estimate || null,
+    actualHoursBreakdown
   };
 };
 
@@ -308,11 +205,6 @@ router.get('/:id', authenticateClient, async (req, res) => {
 
     const invoiceData = result.rows[0];
 
-    // Use stored snapshots (calculated at invoice generation time)
-    // This ensures historical invoices remain unchanged even if rate schedules are modified
-    const costEstimate = invoiceData.original_cost_estimate || null;
-    const actualHoursBreakdown = invoiceData.actual_hours_breakdown || null;
-
     // Get company settings for invoice header
     const settingsQuery = `
       SELECT setting_key, setting_value
@@ -335,12 +227,7 @@ router.get('/:id', authenticateClient, async (req, res) => {
 
     res.json({
       success: true,
-      data: {
-        invoice: invoiceData,
-        companyInfo,
-        costEstimate,
-        actualHoursBreakdown,
-      },
+      data: buildInvoiceDetailPayload(invoiceData, companyInfo),
     });
   } catch (error) {
     console.error('❌ Error fetching invoice details:', error);

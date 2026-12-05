@@ -5,6 +5,7 @@ import apiService from '../../services/apiService';
 import { useEnhancedAuth } from '../../contexts/EnhancedAuthContext';
 import { usePermissionContext } from '../../contexts/PermissionContext';
 import { usePermission } from '../../hooks/usePermission';
+import { systemSettingsService, type FirstEngagementOffer } from '../../services/systemSettingsService';
 
 interface RateCategory {
   id: string;
@@ -22,6 +23,182 @@ interface AdminPricingSettingsProps {
   error?: string | null;
   refreshRateCategories?: (force?: boolean) => Promise<void>;
 }
+
+const PRICE_PATTERN = /^\d{1,5}(\.\d{1,2})?$/;
+
+const formatMoney = (n: number): string => `$${n.toFixed(2)}`;
+
+interface FirstEngagementOfferCardProps {
+  canModify: boolean;
+  baseHourlyRate?: number;
+}
+
+/**
+ * Admin editor for the new-client first-engagement offer. Inputs are only a
+ * boolean, a validated number (0..10000, max 2 decimals) and a boolean; the
+ * service coerces them again before sending. Server messages render as text.
+ */
+const FirstEngagementOfferCard: React.FC<FirstEngagementOfferCardProps> = ({ canModify, baseHourlyRate }) => {
+  const [saved, setSaved] = useState<FirstEngagementOffer | null>(null);
+  const [enabled, setEnabled] = useState(false);
+  const [priceText, setPriceText] = useState('0');
+  const [laterAtBase, setLaterAtBase] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const applyOffer = (offer: FirstEngagementOffer) => {
+    setSaved(offer);
+    setEnabled(offer.enabled);
+    setPriceText(String(offer.firstHourPrice));
+    setLaterAtBase(offer.laterHoursAtBaseRate);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    systemSettingsService.getFirstEngagementOffer()
+      .then((offer) => { if (!cancelled) applyOffer(offer); })
+      .catch((err: unknown) => {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : 'Failed to load first-engagement offer');
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const priceValid = PRICE_PATTERN.test(priceText.trim()) && Number(priceText) >= 0 && Number(priceText) <= 10000;
+  const price = priceValid ? Number(priceText) : 0;
+  const unchanged = !!saved && saved.enabled === enabled && saved.firstHourPrice === price && saved.laterHoursAtBaseRate === laterAtBase;
+  const canSave = canModify && !!saved && priceValid && !unchanged && !saving;
+
+  const handleSave = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    setSaveError('');
+    setSuccess('');
+    try {
+      const result = await systemSettingsService.saveFirstEngagementOffer({
+        enabled,
+        firstHourPrice: price,
+        laterHoursAtBaseRate: laterAtBase
+      });
+      applyOffer(result);
+      setSuccess('First-engagement offer saved.');
+    } catch (err: unknown) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to save first-engagement offer');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReset = () => {
+    if (saved) applyOffer(saved);
+    setSaveError('');
+    setSuccess('');
+  };
+
+  const showExample = enabled && priceValid && laterAtBase && typeof baseHourlyRate === 'number' && baseHourlyRate > 0;
+  const exampleTotal = showExample ? price + 0.5 * (baseHourlyRate as number) : 0;
+
+  return (
+    <div className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg mt-6`}>
+      <div className={`px-6 py-4 border-b ${themeClasses.border.primary}`}>
+        <h2 className={`text-lg font-medium ${themeClasses.text.primary}`}>First-engagement offer</h2>
+        <p className={`text-sm ${themeClasses.text.secondary} mt-1`}>
+          What a new client pays for the first hour of their first engagement. Shown on the public pricing page and applied when billing.
+        </p>
+      </div>
+      <div className="p-6 space-y-4">
+        {loadError && (
+          <div role="alert" className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-600 rounded-md">
+            <p className="text-sm text-red-700 dark:text-red-300">{loadError}</p>
+          </div>
+        )}
+
+        <label className={`flex items-center space-x-2 text-sm ${themeClasses.text.primary}`}>
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={!canModify || !saved}
+            onChange={(e) => setEnabled(e.target.checked)}
+          />
+          <span>Offer enabled</span>
+        </label>
+
+        <div className="max-w-xs">
+          <label htmlFor="first-hour-price" className={`block text-sm font-medium ${themeClasses.text.secondary} mb-1`}>
+            First hour price ($)
+          </label>
+          <div className="relative">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+              <span className={themeClasses.text.secondary}>$</span>
+            </div>
+            <input
+              id="first-hour-price"
+              type="number"
+              min="0"
+              max="10000"
+              step="0.01"
+              value={priceText}
+              disabled={!canModify || !saved}
+              onChange={(e) => setPriceText(e.target.value)}
+              className={`w-full pl-7 pr-3 py-2 rounded-md ${themeClasses.input} border`}
+            />
+          </div>
+          <p className={`text-xs mt-1 ${priceValid ? themeClasses.text.secondary : 'text-red-600 dark:text-red-400'}`}>
+            {priceValid ? '0 = free. Up to 2 decimal places.' : 'Enter an amount from 0 to 10000 with at most 2 decimals.'}
+          </p>
+        </div>
+
+        <label className={`flex items-center space-x-2 text-sm ${themeClasses.text.primary}`}>
+          <input
+            type="checkbox"
+            checked={laterAtBase}
+            disabled={!canModify || !saved}
+            onChange={(e) => setLaterAtBase(e.target.checked)}
+          />
+          <span>Later hours of the first engagement bill at the flat base rate (no time-of-day multiplier)</span>
+        </label>
+
+        {showExample && (
+          <p className={`text-sm ${themeClasses.text.secondary}`}>
+            Example: a 90-minute first engagement = {formatMoney(exampleTotal)}
+          </p>
+        )}
+
+        {saveError && (
+          <div role="alert" className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-600 rounded-md">
+            <p className="text-sm text-red-700 dark:text-red-300">{saveError}</p>
+          </div>
+        )}
+        {success && (
+          <div role="status" className="p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-600 rounded-md">
+            <p className="text-sm text-green-700 dark:text-green-300">{success}</p>
+          </div>
+        )}
+
+        {canModify && (
+          <div className="flex space-x-2">
+            <button
+              onClick={handleSave}
+              disabled={!canSave}
+              className="flex items-center px-4 py-2 bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white rounded-md text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Save className="w-4 h-4 mr-2" />
+              {saving ? 'Saving...' : 'Save'}
+            </button>
+            <button
+              onClick={handleReset}
+              disabled={unchanged || saving || !saved}
+              className={`px-4 py-2 ${themeClasses.button.secondary} rounded-md text-sm font-medium disabled:opacity-50`}
+            >
+              Reset
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 const AdminPricingSettings: React.FC<AdminPricingSettingsProps> = ({
   rateCategories: propsRateCategories = [],
@@ -187,7 +364,10 @@ const AdminPricingSettings: React.FC<AdminPricingSettingsProps> = ({
     );
   }
 
+  const defaultCategory = categories.find((c) => c.isDefault) || categories[0];
+
   return (
+    <>
     <div className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg`}>
       {/* Header */}
       <div className={`px-6 py-4 border-b ${themeClasses.border.primary}`}>
@@ -429,6 +609,8 @@ const AdminPricingSettings: React.FC<AdminPricingSettingsProps> = ({
         )}
       </div>
     </div>
+    <FirstEngagementOfferCard canModify={canModifyPricingSettings} baseHourlyRate={defaultCategory?.baseHourlyRate} />
+    </>
   );
 };
 

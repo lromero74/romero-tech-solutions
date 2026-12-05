@@ -5,6 +5,7 @@ import ParticleBackground from '../components/common/ParticleBackground';
 import StructuredData from '../components/seo/StructuredData';
 import apiService from '../services/apiService';
 import { generateScheduleFromSummary } from '../utils/pricingSchedule';
+import { getActiveFirstHourPrice, formatOfferPrice } from '../utils/firstEngagementOffer';
 
 interface RateCategory {
   id: string;
@@ -39,9 +40,17 @@ interface PricingData {
   policies: {
     minimumHours: number;
     roundingMinutes: number;
-    newClientFirstHourFree: boolean;
+    newClientFirstHourFree?: boolean;
+    firstEngagementOffer?: {
+      enabled: boolean;
+      firstHourPrice: number;
+      laterHoursAtBaseRate: boolean;
+    };
   };
 }
+
+// Offer helpers live in utils/firstEngagementOffer; re-exported for existing importers/tests.
+export { getActiveFirstHourPrice, formatOfferPrice };
 
 // Schedule summary rendering lives in utils/pricingSchedule (translated
 // fragments are HTML-escaped there — the output feeds dangerouslySetInnerHTML).
@@ -79,6 +88,10 @@ const Pricing: React.FC<PricingProps> = ({ setCurrentPage }) => {
       </div>
     );
   }
+
+  const firstHourPrice = getActiveFirstHourPrice(pricingData?.policies);
+  const firstHourIsFree = firstHourPrice === 0;
+  const priceLabel = firstHourPrice === null ? '' : formatOfferPrice(firstHourPrice);
 
   const defaultCategory = pricingData?.categories.find(cat => cat.isDefault) || pricingData?.categories[0];
   const nonprofitCategory = pricingData?.categories.find(cat => cat.name === 'Non-Profit');
@@ -190,12 +203,12 @@ const Pricing: React.FC<PricingProps> = ({ setCurrentPage }) => {
               </p>
 
               {/* New Client Special Offer Banner */}
-              {pricingData?.policies.newClientFirstHourFree && (
+              {firstHourPrice !== null && (
                 <div className="mb-12">
                   <div className="inline-flex items-center bg-gradient-to-r from-green-500/20 to-emerald-500/20 backdrop-blur-sm rounded-2xl px-8 py-6 border-2 border-green-400/50 shadow-xl">
                     <Gift className="h-8 w-8 text-green-400 mr-4 flex-shrink-0" />
                     <div className="text-left">
-                      <h3 className="text-2xl font-bold text-green-300 mb-1">{t('pricing.newClientOffer.title')}</h3>
+                      <h3 className="text-2xl font-bold text-green-300 mb-1">{firstHourIsFree ? t('pricing.newClientOffer.title.free') : t('pricing.newClientOffer.title').replace('{price}', priceLabel)}</h3>
                       <p className="text-lg text-green-100">{t('pricing.newClientOffer.description')}</p>
                     </div>
                   </div>
@@ -401,12 +414,12 @@ const Pricing: React.FC<PricingProps> = ({ setCurrentPage }) => {
                   <h3 className="text-2xl font-bold text-white">{t('pricing.policies.title')}</h3>
                 </div>
                 <ul className="space-y-4">
-                  {pricingData.policies.newClientFirstHourFree && (
+                  {firstHourPrice !== null && (
                     <li className="flex items-start">
                       <Gift className="w-6 h-6 text-green-400 mr-4 flex-shrink-0 mt-1" />
                       <div>
                         <strong className="text-white">{t('pricing.policies.newClient.title')}:</strong>
-                        <span className="text-blue-200 ml-2">{t('pricing.policies.newClient.description')}</span>
+                        <span className="text-blue-200 ml-2">{firstHourIsFree ? t('pricing.policies.newClient.description.free') : t('pricing.policies.newClient.description').replace('{price}', priceLabel)}</span>
                       </div>
                     </li>
                   )}

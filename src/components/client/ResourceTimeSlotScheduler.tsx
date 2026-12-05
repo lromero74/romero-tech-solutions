@@ -3,6 +3,9 @@ import { AlertCircle, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { RoleBasedStorage } from '../../utils/roleBasedStorage';
 import { apiService } from '../../services/apiService';
 import { getUserTimezone, getTimezoneDisplayName } from '../../utils/timezoneUtils';
+import { useEngagementEstimate } from '../../hooks/useEngagementEstimate';
+import type { EngagementEstimate } from '../../utils/engagementEstimate';
+import EngagementEstimateSummary from './EngagementEstimateSummary';
 
 interface TimeSlot {
   time: string;
@@ -36,26 +39,8 @@ interface ExistingBooking {
   isOwnBooking: boolean;
 }
 
-interface CostBreakdown {
-  total: number;
-  subtotal?: number;
-  firstHourDiscount?: number;
-  firstHourCompBreakdown?: {
-    tierName: string;
-    multiplier: number;
-    hours: number;
-    discount: number;
-  }[];
-  baseHourlyRate: number;
-  rateCategoryName?: string;
-  breakdown: {
-    tierName: string;
-    multiplier: number;
-    hours: number;
-    cost: number;
-  }[];
-  isFirstTimer?: boolean;
-}
+// Server-computed estimate (same engine as invoicing); passed to the caller unchanged.
+type CostBreakdown = EngagementEstimate;
 
 interface ResourceTimeSlotSchedulerProps {
   selectedDate: Date;
@@ -75,9 +60,9 @@ interface ResourceTimeSlotSchedulerProps {
   excludeServiceRequestId?: string; // For rescheduling - exclude current SR from blocking
   initialSelectedStartTime?: Date | null; // For rescheduling - show current appointment as selected
   initialSelectedEndTime?: Date | null; // For rescheduling - show current appointment as selected
-  initialIsFirstTimer?: boolean; // For rescheduling - preserve first-timer discount status
-  initialBaseHourlyRate?: number; // For rescheduling - preserve client-specific base rate
-  initialRateCategoryName?: string; // For rescheduling - preserve rate category name
+  initialIsFirstTimer?: boolean; // Deprecated/unused: first-engagement status now comes from the server estimate
+  initialBaseHourlyRate?: number; // Deprecated/unused: the server estimate carries the base rate
+  initialRateCategoryName?: string; // Deprecated/unused: the server estimate carries the rate category
 }
 
 const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
@@ -85,7 +70,6 @@ const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
   onSlotSelect,
   onDateChange,
   onClose,
-  businessId,
   initialDuration = 1,
   initialTierPreference = 'standard',
   onDurationChange,
@@ -96,9 +80,6 @@ const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
   excludeServiceRequestId,
   initialSelectedStartTime = null,
   initialSelectedEndTime = null,
-  initialIsFirstTimer,
-  initialBaseHourlyRate,
-  initialRateCategoryName,
   t = (key: string, params?: any, fallback?: string) => fallback || key,
   language = 'en'
 }) => {
@@ -148,10 +129,7 @@ const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [isAutoSuggesting, setIsAutoSuggesting] = useState(false);
   const [rateTiers, setRateTiers] = useState<RateTier[]>([]);
-  const [baseHourlyRate, setBaseHourlyRate] = useState<number>(75); // Default fallback
-  const [rateCategoryName, setRateCategoryName] = useState<string>('Standard'); // Default category name
   const [tierPreference, setTierPreference] = useState<'any' | 'standard' | 'premium' | 'emergency'>(initialTierPreference);
-  const [isFirstTimer, setIsFirstTimer] = useState<boolean>(false);
 
   // Initialize time format from user preference if available
   const getUserTimeFormatPreference = (): boolean => {
@@ -394,117 +372,14 @@ const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
 
   const selectedRateInfo = getSelectedTimeRateInfo();
 
-  // Calculate estimated cost based on selected time and rate tiers
-  const calculateEstimatedCost = () => {
-    if (!selectedStartTime || !selectedEndTime) return null;
-
-    const durationMs = selectedEndTime.getTime() - selectedStartTime.getTime();
-    const totalHours = durationMs / (1000 * 60 * 60);
-    let totalCost = 0;
-
-    // Track tier blocks (contiguous periods of same tier)
-    interface TierBlock {
-      tierName: string;
-      multiplier: number;
-      hours: number;
-      cost: number;
-    }
-    const tierBlocks: TierBlock[] = [];
-    let currentBlock: { tierName: string; multiplier: number; halfHourCount: number } | null = null;
-
-    // Calculate cost for each 30-minute increment
-    let currentTime = new Date(selectedStartTime);
-    while (currentTime < selectedEndTime) {
-      // Convert to user timezone for rate tier lookup
-      const timeInUserTZ = getHourMinuteInUserTimezone(currentTime);
-      const tier = findRateTierForTime(
-        timeInUserTZ.hour,
-        timeInUserTZ.minute,
-        currentTime.getDay()  // Use the current time's day, not just the start time's day
-      );
-
-      const tierName = tier?.tierName || 'Standard';
-      const multiplier = tier?.rateMultiplier || 1.0;
-      const incrementCost = (baseHourlyRate * multiplier) / 2; // Half-hour rate
-      totalCost += incrementCost;
-
-      // Group contiguous blocks of same tier
-      if (currentBlock && currentBlock.tierName === tierName && currentBlock.multiplier === multiplier) {
-        currentBlock.halfHourCount += 1;
-      } else {
-        // Save previous block if exists
-        if (currentBlock) {
-          const hours = currentBlock.halfHourCount / 2;
-          tierBlocks.push({
-            tierName: currentBlock.tierName,
-            multiplier: currentBlock.multiplier,
-            hours,
-            cost: hours * baseHourlyRate * currentBlock.multiplier
-          });
-        }
-        // Start new block
-        currentBlock = { tierName, multiplier, halfHourCount: 1 };
-      }
-
-      currentTime = new Date(currentTime.getTime() + 30 * 60 * 1000); // Add 30 minutes
-    }
-
-    // Save final block
-    if (currentBlock) {
-      const hours = currentBlock.halfHourCount / 2;
-      tierBlocks.push({
-        tierName: currentBlock.tierName,
-        multiplier: currentBlock.multiplier,
-        hours,
-        cost: hours * baseHourlyRate * currentBlock.multiplier
-      });
-    }
-
-    // Apply first-hour comp for first-time clients
-    interface FirstHourCompBreakdown {
-      tierName: string;
-      multiplier: number;
-      hours: number;
-      discount: number;
-    }
-    let firstHourDiscount = 0;
-    const firstHourCompBreakdown: FirstHourCompBreakdown[] = [];
-
-    if (isFirstTimer && totalHours >= 1) {
-      // Calculate the cost of the first hour, broken down by tier
-      let hoursAccounted = 0;
-      for (const block of tierBlocks) {
-        if (hoursAccounted >= 1) break;
-
-        const hoursInThisBlock = Math.min(block.hours, 1 - hoursAccounted);
-        const discountForThisBlock = hoursInThisBlock * baseHourlyRate * block.multiplier;
-
-        firstHourCompBreakdown.push({
-          tierName: block.tierName,
-          multiplier: block.multiplier,
-          hours: hoursInThisBlock,
-          discount: discountForThisBlock
-        });
-
-        firstHourDiscount += discountForThisBlock;
-        hoursAccounted += hoursInThisBlock;
-      }
-    }
-
-    const finalTotal = Math.max(0, totalCost - firstHourDiscount);
-
-    return {
-      total: finalTotal,
-      subtotal: totalCost,
-      firstHourDiscount: firstHourDiscount > 0 ? firstHourDiscount : undefined,
-      firstHourCompBreakdown: firstHourCompBreakdown.length > 0 ? firstHourCompBreakdown : undefined,
-      hourly: totalCost / totalHours,
-      breakdown: tierBlocks,
-      isFirstTimer
-    };
-  };
-
-  const estimatedCost = calculateEstimatedCost();
+  // Price comes from the server (same engine as invoicing): minimum 1 hour, 15-min
+  // increments, first-engagement offer. Never computed locally.
+  const estimateDurationMinutes =
+    selectedStartTime && selectedEndTime
+      ? Math.round((selectedEndTime.getTime() - selectedStartTime.getTime()) / 60000)
+      : null;
+  const { estimate: estimatedCost, loading: estimateLoading, error: estimateError } =
+    useEngagementEstimate(selectedStartTime, estimateDurationMinutes, excludeServiceRequestId);
 
   // Scroll to current time
   const scrollToNow = () => {
@@ -619,34 +494,6 @@ const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
       try {
         setLoading(true);
 
-        // Load business-specific base hourly rate
-        // Use prop values if provided (for rescheduling), otherwise fetch from API
-        if (initialBaseHourlyRate !== undefined) {
-          setBaseHourlyRate(initialBaseHourlyRate);
-          if (initialRateCategoryName) {
-            setRateCategoryName(initialRateCategoryName);
-          }
-          console.log(`💰 Base hourly rate (from reschedule): $${initialBaseHourlyRate}/hr (${initialRateCategoryName || 'Standard'})`);
-        } else {
-          try {
-            const rateResponse = await fetch(
-              `${import.meta.env.VITE_API_BASE_URL}/public/base-hourly-rate?businessId=${businessId}`
-            );
-            if (rateResponse.ok) {
-              const rateData = await rateResponse.json();
-              if (rateData.success && rateData.data.baseHourlyRate) {
-                setBaseHourlyRate(rateData.data.baseHourlyRate);
-                if (rateData.data.rateCategoryName) {
-                  setRateCategoryName(rateData.data.rateCategoryName);
-                }
-                console.log(`💰 Loaded base hourly rate for business: $${rateData.data.baseHourlyRate}/hr (${rateData.data.rateCategoryName || 'Standard'}) (source: ${rateData.data.source || 'unknown'})`);
-              }
-            }
-          } catch (error) {
-            console.error('Failed to load base hourly rate, using default:', error);
-          }
-        }
-
         // Load user timezone preference from API if not in authUser
         try {
           const authUserStr = RoleBasedStorage.getItem('authUser');
@@ -665,25 +512,6 @@ const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
           }
         } catch (error) {
           console.error('Failed to load timezone preference:', error);
-        }
-
-        // Check if client is a first-timer (for first hour comp)
-        // Use prop value if provided (for rescheduling), otherwise fetch from API
-        if (initialIsFirstTimer !== undefined) {
-          setIsFirstTimer(initialIsFirstTimer);
-          console.log(`🎁 First-timer status (from reschedule): ${initialIsFirstTimer ? 'YES - First hour will be comped!' : 'No'}`);
-        } else {
-          try {
-            const firstTimerResult = await apiService.get<{ success: boolean; data: { isFirstTimer: boolean } }>(
-              '/client/is-first-timer'
-            );
-            if (firstTimerResult.success) {
-              setIsFirstTimer(firstTimerResult.data.isFirstTimer);
-              console.log(`🎁 First-timer status: ${firstTimerResult.data.isFirstTimer ? 'YES - First hour will be comped!' : 'No'}`);
-            }
-          } catch (error) {
-            console.error('Failed to load first-timer status:', error);
-          }
         }
 
         // Load rate tiers
@@ -1167,20 +995,8 @@ const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
   // Confirm booking
   const handleConfirmBooking = () => {
     if (selectedStartTime && selectedEndTime && estimatedCost) {
-      // Prepare cost breakdown data
-      const costBreakdown: CostBreakdown = {
-        total: estimatedCost.total,
-        subtotal: estimatedCost.subtotal,
-        firstHourDiscount: estimatedCost.firstHourDiscount,
-        firstHourCompBreakdown: estimatedCost.firstHourCompBreakdown,
-        baseHourlyRate,
-        rateCategoryName,
-        breakdown: estimatedCost.breakdown,
-        isFirstTimer: estimatedCost.isFirstTimer
-      };
-
       // Use first service location as resourceId (simplified - you may want to add location selector)
-      onSlotSelect('', selectedStartTime, selectedEndTime, costBreakdown);
+      onSlotSelect('', selectedStartTime, selectedEndTime, estimatedCost);
     }
   };
 
@@ -1667,54 +1483,13 @@ const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
-              {selectedStartTime && selectedEndTime && !isSelectedDateInPast && estimatedCost && (
-                <div className="flex flex-col px-3 sm:px-4 py-2 bg-green-100 dark:bg-green-900/30 border border-green-300 dark:border-green-600 rounded-md">
-                  {/* Base Rate */}
-                  <div className="text-xs text-green-600 dark:text-green-500 mb-1">
-                    {t('scheduler.baseRate', undefined, 'Base Rate')} ({rateCategoryName}): ${baseHourlyRate}/hr
-                  </div>
-                  {/* Breakdown */}
-                  {estimatedCost.breakdown.map((block, idx) => {
-                    // Translate tier name
-                    const tierKey = `scheduler.tier.${block.tierName.toLowerCase()}`;
-                    const translatedTierName = t(tierKey, block.tierName);
-
-                    return (
-                      <div key={idx} className="text-xs text-green-700 dark:text-green-400">
-                        {block.hours}h {translatedTierName} @ {block.multiplier}x = ${block.cost.toFixed(2)}
-                      </div>
-                    );
-                  })}
-                  {/* First Hour Discount */}
-                  {estimatedCost.firstHourDiscount && estimatedCost.firstHourDiscount > 0 && (
-                    <>
-                      <div className="text-xs text-green-700 dark:text-green-400 mt-1 pt-1 border-t border-green-300 dark:border-green-600">
-                        {t('scheduler.subtotal', undefined, 'Subtotal')}: ${estimatedCost.subtotal?.toFixed(2)}
-                      </div>
-                      <div className="text-xs text-green-700 dark:text-green-400 font-medium mb-1">
-                        🎁 {t('scheduler.firstHourComp', undefined, 'First Hour Comp (New Client)')}:
-                      </div>
-                      {estimatedCost.firstHourCompBreakdown?.map((compBlock, idx) => {
-                        const tierKey = `scheduler.tier.${compBlock.tierName.toLowerCase()}`;
-                        const translatedTierName = t(tierKey, compBlock.tierName);
-                        return (
-                          <div key={idx} className="text-xs text-green-700 dark:text-green-400 ml-4">
-                            • {compBlock.hours}h {translatedTierName} @ {compBlock.multiplier}x = -${compBlock.discount.toFixed(2)}
-                          </div>
-                        );
-                      })}
-                      {estimatedCost.firstHourCompBreakdown && estimatedCost.firstHourCompBreakdown.length > 1 && (
-                        <div className="text-xs text-green-700 dark:text-green-400 font-medium ml-4">
-                          {t('scheduler.totalDiscount', undefined, 'Total Discount')}: -${estimatedCost.firstHourDiscount.toFixed(2)}
-                        </div>
-                      )}
-                    </>
-                  )}
-                  {/* Total */}
-                  <div className="text-xs sm:text-sm font-semibold text-green-800 dark:text-green-300 mt-1 pt-1 border-t border-green-300 dark:border-green-600">
-                    {t('scheduler.total', undefined, 'Total')}: ${estimatedCost.total.toFixed(2)}
-                  </div>
-                </div>
+              {selectedStartTime && selectedEndTime && !isSelectedDateInPast && (
+                <EngagementEstimateSummary
+                  estimate={estimatedCost}
+                  loading={estimateLoading}
+                  error={estimateError}
+                  t={t}
+                />
               )}
 
               <div className="flex gap-3">
@@ -1734,7 +1509,8 @@ const ResourceTimeSlotScheduler: React.FC<ResourceTimeSlotSchedulerProps> = ({
                   <button
                     type="button"
                     onClick={handleConfirmBooking}
-                    className="flex-1 sm:flex-initial px-6 py-3 sm:py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 font-medium transition-colors"
+                    disabled={!estimatedCost}
+                    className="flex-1 sm:flex-initial px-6 py-3 sm:py-2 disabled:opacity-50 disabled:cursor-not-allowed bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 font-medium transition-colors"
                   >
                     {t('scheduler.selectTimeslot', undefined, 'Select Timeslot')}
                   </button>

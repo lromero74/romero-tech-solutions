@@ -103,3 +103,28 @@ describe('adminService.deleteServiceRequest', () => {
     expect(mockedApi.delete).toHaveBeenCalledWith('/admin/service-requests/sr-1');
   });
 });
+
+describe('adminService pricing override', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('PUTs /admin/service-requests/:id/pricing-override and returns the recomputed breakdown', async () => {
+    mockedApi.put.mockResolvedValue({ success: true, data: { totalCost: 75 } });
+    const out = await adminService.setServiceRequestPricingOverride('sr1', { firstHourPrice: 0, laterHourRate: 150, reason: 'why' });
+    expect(mockedApi.put).toHaveBeenCalledWith('/admin/service-requests/sr1/pricing-override', { firstHourPrice: 0, laterHourRate: 150, reason: 'why' });
+    expect(out).toEqual({ totalCost: 75 });
+  });
+
+  it('propagates server errors (e.g. 409 invoice exists)', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockedApi.put.mockRejectedValue(new Error('An invoice already exists'));
+    await expect(adminService.setServiceRequestPricingOverride('sr1', { clear: true })).rejects.toThrow('invoice already exists');
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('GETs the time breakdown', async () => {
+    mockedApi.get.mockResolvedValue({ success: true, data: { totalCost: 1 } });
+    expect(await adminService.getServiceRequestTimeBreakdown('sr1')).toEqual({ totalCost: 1 });
+    expect(mockedApi.get).toHaveBeenCalledWith('/admin/service-requests/sr1/time-breakdown');
+  });
+});

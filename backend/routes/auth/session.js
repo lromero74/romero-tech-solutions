@@ -678,7 +678,7 @@ router.post('/admin-login-mfa', employeeLoginLimiter, async (req, res) => {
     // Check if device is trusted (skip MFA if trusted)
     if (deviceFingerprint) {
       try {
-        const { checkTrustedDevice } = await import('../utils/trustedDeviceUtils.js');
+        const { checkTrustedDevice } = await import('../../utils/trustedDeviceUtils.js');
         const trustedDevice = await checkTrustedDevice(user.id, 'employee', deviceFingerprint);
 
         if (trustedDevice) {

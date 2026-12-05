@@ -5,6 +5,8 @@ import { RoleBasedStorage } from '../../utils/roleBasedStorage';
 import { apiService } from '../../services/apiService';
 import FileUpload, { UploadedFileInfo } from './FileUpload';
 import ResourceTimeSlotScheduler from './ResourceTimeSlotScheduler';
+import EngagementEstimateSummary from './EngagementEstimateSummary';
+import type { EngagementEstimate } from '../../utils/engagementEstimate';
 import { useUrgencyLevels } from './ServiceScheduler/useUrgencyLevels';
 import { generateCalendar, navigateMonth, isToday, isSameMonth, getMonthTranslationKey, getMonthShortTranslationKey, getDayTranslationKey } from './ServiceScheduler/calendarUtils';
 import {
@@ -54,21 +56,8 @@ const ServiceScheduler: React.FC = () => {
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFileInfo[]>([]);
   const [calendarView, setCalendarView] = useState<'year' | 'month' | 'week' | 'today'>('month');
   const [showTimeSlotScheduler, setShowTimeSlotScheduler] = useState(false);
-  const [costBreakdown, setCostBreakdown] = useState<{
-    total: number;
-    subtotal?: number;
-    firstHourDiscount?: number;
-    firstHourCompBreakdown?: {
-      tierName: string;
-      multiplier: number;
-      hours: number;
-      discount: number;
-    }[];
-    baseHourlyRate: number;
-    rateCategoryName?: string;
-    breakdown: { tierName: string; multiplier: number; hours: number; cost: number; }[];
-    isFirstTimer?: boolean;
-  } | null>(null);
+  // Server-computed estimate for the selected slot (see EngagementEstimateSummary)
+  const [costBreakdown, setCostBreakdown] = useState<EngagementEstimate | null>(null);
 
   // Data state
   const [locations, setLocations] = useState<ServiceLocation[]>([]);
@@ -610,11 +599,7 @@ const ServiceScheduler: React.FC = () => {
     resourceId: string,
     startTime: Date,
     endTime: Date,
-    costBreakdownData?: {
-      total: number;
-      baseHourlyRate: number;
-      breakdown: { tierName: string; multiplier: number; hours: number; cost: number; }[];
-    }
+    costBreakdownData?: EngagementEstimate
   ) => {
     // Update form state with selected date and time
     setSelectedDate(startTime);
@@ -1019,53 +1004,7 @@ const ServiceScheduler: React.FC = () => {
               {/* Cost Breakdown */}
               {costBreakdown && (
                 <>
-                  <div className="flex flex-col px-4 py-2 bg-green-100 dark:bg-green-900/30 border border-green-300 dark:border-green-600 rounded-md">
-                    {/* Base Rate */}
-                    <div className="text-xs text-green-600 dark:text-green-500 mb-1">
-                      {t('scheduler.baseRate', undefined, 'Base Rate')} ({costBreakdown.rateCategoryName || 'Standard'}): ${costBreakdown.baseHourlyRate}/hr
-                    </div>
-                    {/* Breakdown */}
-                    {costBreakdown.breakdown.map((block, idx) => {
-                      // Translate tier name
-                      const tierKey = `scheduler.tier.${block.tierName.toLowerCase()}`;
-                      const translatedTierName = t(tierKey, block.tierName);
-
-                      return (
-                        <div key={idx} className="text-xs text-green-700 dark:text-green-400">
-                          {block.hours}h {translatedTierName} @ {block.multiplier}x = ${block.cost.toFixed(2)}
-                        </div>
-                      );
-                    })}
-                    {/* First Hour Discount */}
-                    {costBreakdown.firstHourDiscount && costBreakdown.firstHourDiscount > 0 && (
-                      <>
-                        <div className="text-xs text-green-700 dark:text-green-400 mt-1 pt-1 border-t border-green-300 dark:border-green-600">
-                          {t('scheduler.subtotal', undefined, 'Subtotal')}: ${costBreakdown.subtotal?.toFixed(2)}
-                        </div>
-                        <div className="text-xs text-green-700 dark:text-green-400 font-medium mb-1">
-                          🎁 {t('scheduler.firstHourComp', undefined, 'First Hour Comp (New Client)')}:
-                        </div>
-                        {costBreakdown.firstHourCompBreakdown?.map((compBlock, idx) => {
-                          const tierKey = `scheduler.tier.${compBlock.tierName.toLowerCase()}`;
-                          const translatedTierName = t(tierKey, compBlock.tierName);
-                          return (
-                            <div key={idx} className="text-xs text-green-700 dark:text-green-400 ml-4">
-                              • {compBlock.hours}h {translatedTierName} @ {compBlock.multiplier}x = -${compBlock.discount.toFixed(2)}
-                            </div>
-                          );
-                        })}
-                        {costBreakdown.firstHourCompBreakdown && costBreakdown.firstHourCompBreakdown.length > 1 && (
-                          <div className="text-xs text-green-700 dark:text-green-400 font-medium ml-4">
-                            {t('scheduler.totalDiscount', undefined, 'Total Discount')}: -${costBreakdown.firstHourDiscount.toFixed(2)}
-                          </div>
-                        )}
-                      </>
-                    )}
-                    {/* Total */}
-                    <div className="text-sm font-semibold text-green-800 dark:text-green-300 mt-1 pt-1 border-t border-green-300 dark:border-green-600">
-                      {t('scheduler.total', undefined, 'Total')}*: ${costBreakdown.total.toFixed(2)}
-                    </div>
-                  </div>
+                  <EngagementEstimateSummary estimate={costBreakdown} t={t} totalAsterisk />
                   {/* Disclaimer */}
                   <div className="text-xs text-gray-600 dark:text-gray-400 mt-1 italic">
                     * {t('scheduler.costDisclaimer', undefined, 'Actual cost may vary based on time required to complete the service')}

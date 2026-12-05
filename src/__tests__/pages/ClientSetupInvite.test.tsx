@@ -101,4 +101,11 @@ describe('ClientSetupInvite', () => {
     // well under the old 1200ms delay
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1), { timeout: 500 });
   });
+
+  it('offers a way to sign in when the link is invalid or already used', async () => {
+    mockedVerify.mockRejectedValue(Object.assign(new Error('used'), { code: 'USED' }));
+    render(<ClientSetupInvite onSuccess={() => {}} />);
+    expect(await screen.findByText(enTranslations['setupInvite.linkUsed'])).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: enTranslations['setupInvite.goToLogin'] })).toBeInTheDocument();
+  });
 });

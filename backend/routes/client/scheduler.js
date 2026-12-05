@@ -6,8 +6,43 @@ import { getPool } from '../../config/database.js';
 import { generateRequestNumber } from '../../utils/requestNumberGenerator.js';
 import { systemSettingsService } from '../../services/systemSettingsService.js';
 import { timezoneService } from '../../utils/timezoneUtils.js';
+import {
+  computeCostEstimate,
+  getBaseRateForBusiness,
+  getFirstEngagementOffer,
+  isFirstEngagement,
+  loadActiveTiers
+} from '../../services/engagementPricing.js';
 
 const router = express.Router();
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Reference point for the first-engagement check of an estimate.
+ * Without a serviceRequestId (new booking) the reference is "now". With one
+ * (reschedule of an existing request) it must be a request owned by this
+ * client AND business and not soft-deleted, so that request itself is not
+ * counted as a prior engagement (same rule invoicing applies).
+ * Returns {ref} or {status, message}.
+ */
+export async function resolveEstimateReference(q, rawServiceRequestId, user) {
+  if (rawServiceRequestId === undefined || rawServiceRequestId === null || rawServiceRequestId === '') {
+    return { ref: { createdAt: new Date() } };
+  }
+  if (typeof rawServiceRequestId !== 'string' || !UUID_RE.test(rawServiceRequestId)) {
+    return { status: 400, message: 'serviceRequestId must be a UUID' };
+  }
+  const owned = await q(
+    `SELECT id FROM service_requests
+     WHERE id = $1 AND client_id = $2 AND business_id = $3 AND soft_delete = false`,
+    [rawServiceRequestId, user.id, user.businessId]
+  );
+  if (owned.rows.length === 0) {
+    return { status: 404, message: 'Service request not found' };
+  }
+  return { ref: { serviceRequestId: rawServiceRequestId } };
+}
 
 // Apply base middleware to all routes
 router.use(authMiddleware);
@@ -101,29 +136,35 @@ router.get('/rate-tiers', async (req, res) => {
 
 /**
  * GET /api/client/is-first-timer
- * Check if this is the client's first service request (for first hour comp)
+ * Is this the client's first non-cancelled engagement, and what does the
+ * first-engagement offer currently look like (single source of truth:
+ * services/engagementPricing.js, same definition invoicing uses).
  */
 router.get('/is-first-timer', clientContextMiddleware, requireClientAccess(['business', 'location']), async (req, res) => {
   try {
     const clientId = req.user.id;
     const pool = await getPool();
+    const q = (sql, params) => pool.query(sql, params);
 
-    // Count existing service requests for this client
+    const isFirstTimer = await isFirstEngagement(q, clientId, { createdAt: new Date() });
+    const offer = await getFirstEngagementOffer(q);
+
+    // Informational count of existing requests (legacy field)
     const result = await pool.query(`
       SELECT COUNT(*) as request_count
       FROM service_requests
       WHERE created_by_user_id = $1 AND (soft_delete = false OR soft_delete IS NULL)
     `, [clientId]);
-
     const requestCount = parseInt(result.rows[0].request_count);
-    const isFirstTimer = requestCount === 0;
 
     res.json({
       success: true,
       data: {
         isFirstTimer,
         requestCount,
-        firstHourComped: isFirstTimer
+        // Legacy flag: true only when the first hour is actually free
+        firstHourComped: isFirstTimer && offer.enabled && offer.firstHourPrice === 0,
+        firstEngagementOffer: offer
       }
     });
 
@@ -133,6 +174,52 @@ router.get('/is-first-timer', clientContextMiddleware, requireClientAccess(['bus
       success: false,
       message: 'Failed to check first-timer status'
     });
+  }
+});
+
+/**
+ * GET /api/client/scheduler/estimate?start=<ISO instant>&durationMinutes=<n>[&serviceRequestId=<uuid>]
+ * Pre-booking cost estimate from the SAME engine as invoicing, so the
+ * estimate equals the invoice for the same slot and duration.
+ */
+router.get('/scheduler/estimate', clientContextMiddleware, requireClientAccess(['business', 'location']), async (req, res) => {
+  try {
+    const start = new Date(String(req.query.start || ''));
+    const durationMinutes = Number(req.query.durationMinutes);
+    if (Number.isNaN(start.getTime())) {
+      return res.status(400).json({ success: false, message: 'start must be an ISO date-time' });
+    }
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 24 * 60) {
+      return res.status(400).json({ success: false, message: 'durationMinutes must be an integer between 1 and 1440' });
+    }
+
+    const pool = await getPool();
+    const q = (sql, params) => pool.query(sql, params);
+    await timezoneService.init();
+    const rate = await getBaseRateForBusiness(q, req.user.businessId);
+    const tiers = await loadActiveTiers(q);
+    const offer = await getFirstEngagementOffer(q);
+    const reference = await resolveEstimateReference(q, req.query.serviceRequestId, req.user);
+    if (!reference.ref) {
+      return res.status(reference.status).json({ success: false, message: reference.message });
+    }
+    const first = await isFirstEngagement(q, req.user.id, reference.ref);
+
+    res.json({
+      success: true,
+      data: computeCostEstimate({
+        startUtc: start,
+        durationMinutes,
+        tiers,
+        baseRate: rate.baseRate,
+        categoryName: rate.categoryName,
+        isFirstEngagement: first,
+        offer
+      })
+    });
+  } catch (error) {
+    console.error('❌ Error computing scheduler estimate:', error);
+    res.status(500).json({ success: false, message: 'Failed to compute estimate' });
   }
 });
 

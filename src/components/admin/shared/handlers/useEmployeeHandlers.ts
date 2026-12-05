@@ -19,6 +19,19 @@ export function useEmployeeHandlers({
   // Loading state for employee operations
   const [loadingEmployeeOperations, setLoadingEmployeeOperations] = useState<Record<string, boolean>>({});
 
+  // Surface a failure to the user via the shared confirmation dialog (same pattern as AdminViewRouter)
+  const showEmployeeError = (action: string, error: unknown) => {
+    const detail = error instanceof Error && error.message ? error.message : 'Unknown error';
+    setConfirmationDialog({
+      isOpen: true,
+      title: 'Employee Action Failed',
+      message: `Could not ${action} employee: ${detail}`,
+      confirmButtonText: 'OK',
+      iconType: 'warning',
+      onConfirm: () => setConfirmationDialog(prev => ({ ...prev, isOpen: false }))
+    });
+  };
+
   // Wrapper function to update employee (WebSocket will handle real-time updates)
   const handleUpdateEmployee = async (employeeId: string, updates: unknown) => {
     try {
@@ -58,6 +71,7 @@ export function useEmployeeHandlers({
             setConfirmationDialog(prev => ({ ...prev, isOpen: false }));
           } catch (error) {
             console.error('Failed to soft delete employee:', error);
+            showEmployeeError(shouldRestore ? 'restore' : 'soft delete', error);
           } finally {
             // Clear loading state for this specific employee
             setLoadingEmployeeOperations(prev => {
@@ -91,6 +105,7 @@ export function useEmployeeHandlers({
             setConfirmationDialog(prev => ({ ...prev, isOpen: false }));
           } catch (error) {
             console.error('Failed to hard delete employee:', error);
+            showEmployeeError('hard delete', error);
           } finally {
             // Clear loading state for this specific employee
             setLoadingEmployeeOperations(prev => {
@@ -137,6 +152,7 @@ export function useEmployeeHandlers({
             setConfirmationDialog(prev => ({ ...prev, isOpen: false }));
           } catch (error) {
             console.error('Failed to terminate employee:', error);
+            showEmployeeError('terminate', error);
           } finally {
             // Clear loading state for this specific employee
             setLoadingEmployeeOperations(prev => {
@@ -180,6 +196,7 @@ export function useEmployeeHandlers({
             setConfirmationDialog(prev => ({ ...prev, isOpen: false }));
           } catch (error) {
             console.error('Failed to rehire employee:', error);
+            showEmployeeError('rehire', error);
           } finally {
             // Clear loading state for this specific employee
             setLoadingEmployeeOperations(prev => {

@@ -2,11 +2,12 @@ import React from 'react';
 import { XCircle, Download } from 'lucide-react';
 import { useTheme, themeClasses } from '../../../contexts/ThemeContext';
 import { Invoice, CompanyInfo } from './types';
+import { getInvoiceFirstHourCharge, getInvoicePricingOverride } from '../../../utils/engagementEstimate';
 
 interface InvoiceViewerModalProps {
   show: boolean;
   selectedInvoiceId: string | null;
-  invoiceData: { invoice: Invoice; companyInfo: CompanyInfo } | null;
+  invoiceData: { invoice: Invoice; companyInfo: CompanyInfo; actualHoursBreakdown?: any } | null;
   loadingInvoice: boolean;
   formatDate: (isoString: string | null) => string;
   onClose: () => void;
@@ -21,6 +22,10 @@ const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
   onClose
 }) => {
   if (!show || !selectedInvoiceId) return null;
+
+  // Flat first-hour price on a new-model invoice (0 for old/free/not-applied)
+  const firstHourCharge = getInvoiceFirstHourCharge(invoiceData?.actualHoursBreakdown);
+  const pricingOverride = getInvoicePricingOverride(invoiceData?.actualHoursBreakdown);
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -152,8 +157,25 @@ const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
             <div className="mb-6">
               <h3 className={`text-lg font-semibold ${themeClasses.text.primary} mb-3`}>Time & Cost Breakdown</h3>
 
-              {/* First-time Client Discount */}
-              {invoiceData.invoice.is_first_service_request && invoiceData.invoice.waived_hours > 0 && (
+              {/* First hour of first engagement (flat price, not a discount) */}
+              {(firstHourCharge > 0 || pricingOverride) && (
+                <div className={`mb-4 p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg`}>
+                  <div className="flex justify-between items-center">
+                    <span className={`font-medium ${themeClasses.text.primary}`}>
+                      {pricingOverride ? 'First hour (pricing adjusted)' : 'First hour of your first engagement'}
+                    </span>
+                    <span className={`font-semibold text-green-600 dark:text-green-400`}>
+                      {firstHourCharge > 0 ? `$${firstHourCharge.toFixed(2)}` : 'Free'}
+                    </span>
+                  </div>
+                  {pricingOverride?.reason && (
+                    <div className={`text-xs mt-1 ${themeClasses.text.muted}`}>Reason: {pricingOverride.reason}</div>
+                  )}
+                </div>
+              )}
+
+              {/* First-time Client Discount (stored pre-change invoices and free first hour) */}
+              {firstHourCharge === 0 && !pricingOverride && invoiceData.invoice.is_first_service_request && invoiceData.invoice.waived_hours > 0 && (
                 <div className={`mb-4 p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg`}>
                   <div className="flex justify-between items-center">
                     <span className={`font-medium ${themeClasses.text.primary}`}>
@@ -186,6 +208,20 @@ const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className={`divide-y ${themeClasses.border}`}>
+                    {/* First hour of first engagement (flat price) */}
+                    {(firstHourCharge > 0 || pricingOverride) && (
+                      <tr>
+                        <td className={`px-4 py-3 text-sm ${themeClasses.text.primary}`}>
+                          {pricingOverride ? 'First hour (pricing adjusted)' : 'First hour of your first engagement'}
+                        </td>
+                        <td className={`px-4 py-3 text-sm text-right ${themeClasses.text.primary}`}>1.00</td>
+                        <td className={`px-4 py-3 text-sm text-right ${themeClasses.text.primary}`}>Flat</td>
+                        <td className={`px-4 py-3 text-sm text-right font-semibold ${themeClasses.text.primary}`}>
+                          {firstHourCharge > 0 ? `$${firstHourCharge.toFixed(2)}` : 'Free'}
+                        </td>
+                      </tr>
+                    )}
+
                     {/* Standard Hours */}
                     {invoiceData.invoice.standard_hours > 0 && (
                       <tr>

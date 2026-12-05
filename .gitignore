@@ -81,3 +81,5 @@ outreach/
 # Private Claude journals (repo is public)
 .claude-musings.md
 .claude-musings-essentials.md
+dist.new
+dist.prev

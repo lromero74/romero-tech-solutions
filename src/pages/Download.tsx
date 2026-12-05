@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AGENT_PLATFORMS, detectAgentPlatform, buildAgentDownloadUrl, readBrowserEnv } from '../utils/agentPlatform';
 import { Download as DownloadIcon, Server, Apple, Check, AlertCircle, Shield, Activity, Clock, BarChart, Laptop, Monitor, Wrench } from 'lucide-react';
 
 interface DetectedPlatform {
@@ -6,19 +7,11 @@ interface DetectedPlatform {
   architecture: string;
 }
 
-interface PlatformOption {
-  id: string;
-  name: string;
-  icon: React.ElementType;
-  architectures: ArchOption[];
-}
-
-interface ArchOption {
-  id: string;
-  name: string;
-  bits: string;
-  recommended?: boolean;
-}
+const PLATFORM_ICONS: Record<string, React.ElementType> = {
+  windows: Laptop,
+  macos: Apple,
+  linux: Server,
+};
 
 const Download: React.FC = () => {
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
@@ -32,114 +25,15 @@ const Download: React.FC = () => {
   // Get API base URL from environment
   const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
-  // Platform configurations with architecture options
-  const platforms: PlatformOption[] = [
-    {
-      id: 'windows',
-      name: 'Windows',
-      icon: Laptop,
-      architectures: [
-        { id: 'amd64', name: 'x64 (64-bit)', bits: '64-bit', recommended: true },
-        { id: 'arm64', name: 'ARM64', bits: '64-bit ARM' },
-        { id: '386', name: 'x86 (32-bit)', bits: '32-bit' }
-      ]
-    },
-    {
-      id: 'macos',
-      name: 'macOS',
-      icon: Apple,
-      architectures: [
-        { id: 'arm64', name: 'Apple Silicon (M1/M2/M3)', bits: 'ARM64', recommended: true },
-        { id: 'amd64', name: 'Intel', bits: 'x86_64' }
-      ]
-    },
-    {
-      id: 'linux',
-      name: 'Linux',
-      icon: Server,
-      architectures: [
-        { id: 'amd64', name: 'x64 (64-bit)', bits: '64-bit', recommended: true },
-        { id: 'arm64', name: 'ARM64 (64-bit)', bits: '64-bit ARM' },
-        { id: 'armhf', name: 'ARMv7 (32-bit)', bits: '32-bit ARM' }
-      ]
-    }
-  ];
+  // Platform configurations (shared with the client dashboard) plus page-only icons
+  const platforms = AGENT_PLATFORMS.map(p => ({ ...p, icon: PLATFORM_ICONS[p.id] }));
 
   // Detect platform and architecture on mount (client-side for accuracy)
   useEffect(() => {
     const detectPlatform = () => {
-      const ua = navigator.userAgent.toLowerCase();
-      const platform = navigator.platform?.toLowerCase() || '';
-
-      let detectedOS = 'windows';
-      let detectedArch = 'amd64';
-
-      // Detect OS
-      if (platform.includes('mac') || ua.includes('mac')) {
-        detectedOS = 'macos';
-
-        // Detect macOS architecture
-        // Apple Silicon Macs report as "MacIntel" for compatibility, so we need to check canvas fingerprint
-        // or use maxTouchPoints as a heuristic (Apple Silicon Macs have this, Intel Macs don't in desktop Safari)
-        const isAppleSilicon = (
-          // Check if running on ARM64 via WebGL or other methods
-          navigator.maxTouchPoints > 0 || // Touch support suggests Apple Silicon
-          (window.screen && window.screen.height === 1117) || // Common M1/M2 resolution
-          // Try to detect via canvas fingerprint
-          (() => {
-            try {
-              const canvas = document.createElement('canvas');
-              const gl = canvas.getContext('webgl');
-              if (gl) {
-                const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
-                if (debugInfo) {
-                  const renderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
-                  return renderer.toLowerCase().includes('apple');
-                }
-              }
-            } catch (e) {
-              // Ignore errors
-            }
-            return false;
-          })()
-        );
-
-        detectedArch = isAppleSilicon ? 'arm64' : 'amd64';
-      } else if (platform.includes('linux') || ua.includes('linux')) {
-        detectedOS = 'linux';
-
-        // Detect Linux architecture
-        if (platform.includes('arm') || platform.includes('aarch64')) {
-          detectedArch = 'arm64';
-        } else if (platform.includes('armv7')) {
-          detectedArch = 'armhf';
-        } else {
-          detectedArch = 'amd64';
-        }
-
-        // Detect Linux distribution and set package format
-        let detectedDistro = 'deb'; // Default to .deb
-        if (ua.includes('fedora') || ua.includes('redhat') || ua.includes('red hat') ||
-            ua.includes('rhel') || ua.includes('centos') || ua.includes('rocky') ||
-            ua.includes('alma')) {
-          detectedDistro = 'rpm';
-        } else if (ua.includes('arch') || ua.includes('manjaro')) {
-          detectedDistro = 'pkg.tar.zst';
-        } else if (ua.includes('ubuntu') || ua.includes('debian') || ua.includes('mint')) {
-          detectedDistro = 'deb';
-        }
-        setSelectedLinuxDistro(detectedDistro);
-      } else if (platform.includes('win') || ua.includes('windows')) {
-        detectedOS = 'windows';
-
-        // Detect Windows architecture
-        if (ua.includes('win64') || ua.includes('wow64') || platform.includes('win64')) {
-          detectedArch = 'amd64';
-        } else if (ua.includes('arm64') || platform.includes('arm')) {
-          detectedArch = 'arm64';
-        } else {
-          detectedArch = '386';
-        }
+      const { os: detectedOS, arch: detectedArch, linuxFormat } = detectAgentPlatform(readBrowserEnv());
+      if (detectedOS === 'linux') {
+        setSelectedLinuxDistro(linuxFormat);
       }
 
       setDetectedPlatform({ platform: detectedOS, architecture: detectedArch });
@@ -224,14 +118,8 @@ const Download: React.FC = () => {
     }
   ];
 
-  const getDownloadUrl = () => {
-    if (!selectedPlatform || !selectedArch) return null;
-    let url = `${apiBaseUrl}/agent/download/${selectedPlatform}?arch=${selectedArch}`;
-    if (selectedPlatform === 'linux' && selectedLinuxDistro) {
-      url += `&format=${selectedLinuxDistro}`;
-    }
-    return url;
-  };
+  const getDownloadUrl = () =>
+    buildAgentDownloadUrl(apiBaseUrl, selectedPlatform, selectedArch, selectedLinuxDistro);
 
   const getFilename = () => {
     if (!selectedPlatform || !selectedArch || !agentVersion) return 'agent-installer';

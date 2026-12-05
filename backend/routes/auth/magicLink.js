@@ -122,7 +122,7 @@ router.post('/trusted-device-login', async (req, res) => {
     }
 
     // Verify device is actually trusted
-    const { checkTrustedDevice } = await import('../utils/trustedDeviceUtils.js');
+    const { checkTrustedDevice } = await import('../../utils/trustedDeviceUtils.js');
     const trustedDevice = await checkTrustedDevice(user.id, user.user_type, deviceFingerprint);
 
     if (!trustedDevice) {
