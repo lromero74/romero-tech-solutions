@@ -6,6 +6,8 @@ import { buildUserListQuery } from '../../services/userQueryService.js';
 import { mapUsersArray, createUpdateResponseData, createNewUserResponseData } from '../../utils/userMappers.js';
 import { validateUserUpdateData, validateNewUserData, validateEmail, validatePhone, checkUserExists } from '../../utils/userValidation.js';
 import { requirePermission, requireLastRecordProtection, requirePermissionOrSelf } from '../../middleware/permissionMiddleware.js';
+import { mintSetupInviteToken, storeSetupInviteToken } from '../../utils/mfaUtils.js';
+import { emailService } from '../../services/emailService.js';
 import {
   formatDateForUI,
   generateEmployeeNumber,
@@ -525,9 +527,89 @@ router.delete('/users/:id',
       }
     } else {
       if (hardDelete === 'true') {
-        // Delete related records first to avoid foreign key constraints
+        // Permanent client deletion: clean up every row referencing users(id)
+        // so the final DELETE never hits a foreign key violation. Businesses,
+        // service locations, agent devices, and business files are NEVER touched.
 
-        // 1. Delete service requests where user is the client
+        // 0a. Block when the client uploaded files: uploader is non-nullable
+        // (t_client_files_uploader_check) and business files must not be deleted
+        // as a side effect. An admin must delete or reassign them first.
+        const uploadedFiles = await query(`
+          SELECT COUNT(*)::int AS count
+          FROM t_client_files
+          WHERE uploaded_by_user_id = $1
+        `, [id]);
+
+        if (uploadedFiles.rows[0].count > 0) {
+          return res.status(400).json({
+            success: false,
+            message: `Client uploaded ${uploadedFiles.rows[0].count} file(s); delete or reassign them before permanent deletion`
+          });
+        }
+
+        // 0b. Block when the client created requests owned by someone else:
+        // created_by_user_id is NOT NULL, so it cannot be nullified, and
+        // another client's requests must not be deleted as a side effect.
+        const foreignCreatedRequests = await query(`
+          SELECT COUNT(*)::int AS count
+          FROM service_requests
+          WHERE created_by_user_id = $1 AND client_id <> $1
+        `, [id]);
+
+        if (foreignCreatedRequests.rows[0].count > 0) {
+          return res.status(400).json({
+            success: false,
+            message: `Client created ${foreignCreatedRequests.rows[0].count} service request(s) owned by other clients; reassign them before permanent deletion`
+          });
+        }
+
+        // Detach alert history pointing at the client's requests (NO ACTION FK,
+        // nullable) before deleting those requests.
+        await query(`
+          UPDATE agent_alert_history
+          SET service_request_created = NULL
+          WHERE service_request_created IN (
+            SELECT id FROM service_requests WHERE client_id = $1
+          )
+        `, [id]);
+
+        // 1. Delete rows authored or owned solely by the user. Tables with
+        // ON DELETE CASCADE would clean themselves up, but explicit deletes
+        // keep the cleanup deterministic.
+        await query(`DELETE FROM service_request_comments WHERE author_user_id = $1 OR deleted_by_user_id = $1`, [id]);
+        await query(`DELETE FROM service_request_files WHERE attached_by_user_id = $1`, [id]);
+        await query(`DELETE FROM service_request_history WHERE changed_by_user_id = $1`, [id]);
+        await query(`DELETE FROM service_request_time_entries WHERE created_by_user_id = $1`, [id]);
+        await query(`DELETE FROM service_ratings WHERE client_id = $1`, [id]);
+        await query(`DELETE FROM service_testimonials WHERE client_id = $1`, [id]);
+        await query(`DELETE FROM push_subscriptions WHERE user_id = $1`, [id]);
+        await query(`DELETE FROM push_notification_preferences WHERE user_id = $1`, [id]);
+        await query(`DELETE FROM t_user_language_preferences WHERE user_id = $1`, [id]);
+        await query(`DELETE FROM client_alert_subscriptions WHERE user_id = $1`, [id]);
+        await query(`DELETE FROM password_history WHERE user_id = $1`, [id]);
+        await query(`DELETE FROM mfa_verification_codes WHERE user_id = $1`, [id]);
+        await query(`DELETE FROM location_contacts WHERE user_id = $1`, [id]);
+        await query(`DELETE FROM subscription_checkouts WHERE user_id = $1`, [id]);
+        await query(`DELETE FROM t_client_storage_quotas WHERE user_id = $1`, [id]);
+        await query(`
+          DELETE FROM t_client_file_access_log
+          WHERE accessed_by_user_id = $1
+            OR client_file_id IN (SELECT id FROM t_client_files WHERE uploaded_by_user_id = $1)
+        `, [id]);
+        await query(`
+          DELETE FROM t_file_virus_scan_log
+          WHERE client_file_id IN (SELECT id FROM t_client_files WHERE uploaded_by_user_id = $1)
+        `, [id]);
+        // ZenithGrid activations reference licenses with NO ACTION, so delete
+        // activations first, then the user-scoped licenses (user_id NOT NULL).
+        await query(`
+          DELETE FROM zenithgrid_license_activations
+          WHERE license_id IN (SELECT id FROM zenithgrid_licenses WHERE user_id = $1)
+        `, [id]);
+        await query(`DELETE FROM zenithgrid_licenses WHERE user_id = $1`, [id]);
+
+        // 2. Delete service requests where user is the client (request children
+        // are ON DELETE CASCADE; t_client_files.service_request_id is SET NULL).
         const serviceRequestsDeleted = await query(`
           DELETE FROM service_requests
           WHERE client_id = $1
@@ -538,18 +620,21 @@ router.delete('/users/:id',
           console.log(`Deleted ${serviceRequestsDeleted.rows.length} service request(s) for client ${id}`);
         }
 
-        // 2. Delete file access log entries
-        const fileAccessDeleted = await query(`
-          DELETE FROM t_client_file_access_log
-          WHERE accessed_by_user_id = $1
-          RETURNING id
-        `, [id]);
+        // 3. Nullify nullable attribution columns. No statements are needed for
+        // t_client_folders (created_by/deleted_by) or asset_licenses.assigned_to:
+        // both are ON DELETE SET NULL and detach automatically.
+        // trial_users.converted_to is nullified rather than deleted: deleting
+        // trial rows could strand agent_devices.trial_user_id (NO ACTION), and
+        // agent devices must never be touched.
+        await query(`UPDATE service_requests SET deleted_by_user_id = NULL WHERE deleted_by_user_id = $1`, [id]);
+        await query(`UPDATE service_types SET created_by = NULL WHERE created_by = $1`, [id]);
+        await query(`UPDATE service_types SET updated_by = NULL WHERE updated_by = $1`, [id]);
+        await query(`UPDATE password_complexity_requirements SET created_by = NULL WHERE created_by = $1`, [id]);
+        await query(`UPDATE password_complexity_requirements SET updated_by = NULL WHERE updated_by = $1`, [id]);
+        await query(`UPDATE t_client_files SET last_downloaded_by_user_id = NULL WHERE last_downloaded_by_user_id = $1`, [id]);
+        await query(`UPDATE trial_users SET converted_to_user_id = NULL WHERE converted_to_user_id = $1`, [id]);
 
-        if (fileAccessDeleted.rows.length > 0) {
-          console.log(`Deleted ${fileAccessDeleted.rows.length} file access log(s) for user ${id}`);
-        }
-
-        // 3. Delete or nullify storage quota admin references
+        // 4. Nullify storage quota admin references
         const storageQuotasUpdated = await query(`
           UPDATE t_client_storage_quotas
           SET set_by_admin_id = NULL
@@ -561,7 +646,7 @@ router.delete('/users/:id',
           console.log(`Nullified set_by_admin_id in ${storageQuotasUpdated.rows.length} storage quota(s)`);
         }
 
-        // 4. Hard delete client from database
+        // 5. Hard delete client from database
         deleteResult = await query(`
           DELETE FROM users
           WHERE id = $1
@@ -1038,6 +1123,49 @@ router.post('/users/individual',
     res.status(500).json({
       success: false,
       message: 'Failed to create individual client',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+});
+
+// POST /users/:id/setup-invite - Mint a 7-day single-use setup invitation for a
+// client and email it. Same permission keys as the individual-create flow.
+// Minting invalidates prior unused invites for that user (see storeSetupInviteToken).
+router.post('/users/:id/setup-invite',
+  requirePermission('add.users.enable'),
+  requirePermission('add.businesses.enable'),
+  async (req, res) => {
+  try {
+    const userId = String(req.params.id || '').slice(0, 64);
+    if (!userId) {
+      return res.status(400).json({ success: false, message: 'User ID is required' });
+    }
+
+    const userResult = await query(`
+      SELECT id, email, first_name, last_name FROM users WHERE id = $1
+    `, [userId]);
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Client user not found' });
+    }
+    const user = userResult.rows[0];
+
+    const inviteToken = mintSetupInviteToken(user.id, user.email);
+    await storeSetupInviteToken(user.id, user.email, inviteToken);
+
+    const setupUrl = `https://romerotechsolutions.com/clogin/setup?token=${encodeURIComponent(inviteToken)}`;
+    await emailService.sendClientSetupInviteEmail(user.email, user.first_name, setupUrl);
+
+    res.status(200).json({
+      success: true,
+      message: 'Setup invitation sent. It expires in 7 days.',
+      data: { email: user.email, expiresIn: '7 days' }
+    });
+  } catch (error) {
+    console.error('❌ Error sending setup invitation:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to send setup invitation',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
   }

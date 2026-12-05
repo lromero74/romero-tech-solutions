@@ -22,6 +22,7 @@ const DashboardFallback = () => (
 import { ClientThemeProvider } from './contexts/ClientThemeContext';
 import { ClientLanguageProvider } from './contexts/ClientLanguageContext';
 import ClientLogin from './pages/ClientLogin';
+import ClientSetupInvite from './pages/ClientSetupInvite';
 import Home from './pages/Home';
 import Services from './pages/Services';
 import Pricing from './pages/Pricing';
@@ -204,6 +205,13 @@ function AppContent() {
               </NotificationProvider>
             </ClientThemeProvider>
           </ClientLanguageProvider>
+        );
+      }
+      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/clogin/setup')) {
+        return (
+          <ClientThemeProvider>
+            <ClientSetupInvite onSuccess={() => setCurrentPage('dashboard')} />
+          </ClientThemeProvider>
         );
       }
       return (

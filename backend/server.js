@@ -365,6 +365,8 @@ const conditionalCsrfProtection = (req, res, next) => {
     '/agent-magic-login',
     '/forgot-password', // bare fetch in authService (no CSRF token); pre-auth by design
     '/reset-password', // bare fetch in authService (no CSRF token); pre-auth by design
+    '/verify-setup-invite', // bare fetch in authService (no CSRF token); pre-auth by design
+    '/claim-setup-invite', // bare fetch in authService (no CSRF token); pre-auth by design
     '/heartbeat',  // Session heartbeat - already secured by session token validation
     '/validate-session',  // Session validation - already secured by session token validation
     '/extend-session'  // Session extension - already secured by session token validation

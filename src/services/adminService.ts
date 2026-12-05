@@ -697,6 +697,31 @@ export class AdminService {
     }
   }
 
+  // Send (or resend) a 7-day single-use setup invitation to a client by user ID.
+  // Minting invalidates prior unused invites for that user.
+  async sendSetupInvite(userId: string): Promise<{ email: string; expiresIn: string }> {
+    try {
+      const apiService = await this.getApiService();
+      const result = await apiService.post(`/admin/users/${encodeURIComponent(userId)}/setup-invite`, {});
+      return result.data;
+    } catch (error) {
+      console.error('Error sending setup invitation:', error);
+      throw error;
+    }
+  }
+
+  // Resend a setup invitation when only the email is known: resolve the user
+  // ID via the admin user search, then mint via the same endpoint.
+  async sendSetupInviteByEmail(email: string): Promise<{ email: string; expiresIn: string }> {
+    const normalized = email.trim().toLowerCase().slice(0, 254);
+    const { users } = await this.getUsers({ search: normalized, limit: 1 });
+    const match = users.find((u) => u.email.toLowerCase() === normalized);
+    if (!match) {
+      throw new Error('No client account found for that email address.');
+    }
+    return this.sendSetupInvite(match.id);
+  }
+
   // Create new business
   async createBusiness(data: {
     businessName: string;

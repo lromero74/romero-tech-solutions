@@ -14,8 +14,9 @@ import {
 } from 'lucide-react';
 import { themeClasses } from '../../contexts/ThemeContext';
 import { usePermission } from '../../hooks/usePermission';
-import { authService } from '../../services/authService';
+import { adminService } from '../../services/adminService';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
+import ConfirmationDialog from '../common/ConfirmationDialog';
 
 interface Client {
   id: string;
@@ -151,6 +152,30 @@ const AdminClients: React.FC<AdminClientsProps> = ({
     text: string;
   } | null>(null);
 
+  // Pending permanent-delete target; confirmed through the shared ConfirmationDialog
+  const [pendingHardDelete, setPendingHardDelete] = useState<Client | null>(null);
+
+  const handleHardDeleteClick = (client: Client) => {
+    setSetupEmailNotice(null);
+    setPendingHardDelete(client);
+  };
+
+  const handleConfirmHardDelete = async () => {
+    if (!pendingHardDelete) return;
+    const target = pendingHardDelete;
+    setPendingHardDelete(null);
+    setSetupEmailNotice(null);
+    try {
+      await onDeleteClient?.(target);
+      setSetupEmailNotice({ type: 'success', text: `Client ${target.email} permanently deleted.` });
+    } catch (err) {
+      const message = err instanceof Error && err.message
+        ? err.message
+        : 'Failed to permanently delete client.';
+      setSetupEmailNotice({ type: 'error', text: message });
+    }
+  };
+
   const handleSendSetupEmail = async (client: Client) => {
     const normalized = client.email.trim().toLowerCase().slice(0, 254);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
@@ -160,10 +185,10 @@ const AdminClients: React.FC<AdminClientsProps> = ({
     setSendingSetupEmail(prev => ({ ...prev, [client.id]: true }));
     setSetupEmailNotice(null);
     try {
-      await authService.forgotPassword(normalized);
-      setSetupEmailNotice({ type: 'success', text: `Password-setup email sent to ${normalized}.` });
+      await adminService.sendSetupInvite(client.id);
+      setSetupEmailNotice({ type: 'success', text: `Setup invitation sent to ${normalized}. It expires in 7 days.` });
     } catch {
-      setSetupEmailNotice({ type: 'error', text: `Failed to send setup email to ${normalized}.` });
+      setSetupEmailNotice({ type: 'error', text: `Failed to send setup invitation to ${normalized}.` });
     } finally {
       setSendingSetupEmail(prev => ({ ...prev, [client.id]: false }));
     }
@@ -724,7 +749,7 @@ const AdminClients: React.FC<AdminClientsProps> = ({
                           {/* Hard Delete Button */}
                           {canHardDelete && (
                             <button
-                              onClick={() => onDeleteClient?.(client)}
+                              onClick={() => handleHardDeleteClick(client)}
                               disabled={loadingClientOperations[client.id]}
                               className={`text-red-600 hover:text-red-900 ${loadingClientOperations[client.id] ? 'opacity-50 cursor-not-allowed' : ''}`}
                               title="Permanently delete client"
@@ -984,7 +1009,7 @@ const AdminClients: React.FC<AdminClientsProps> = ({
                 {/* Hard Delete Button */}
                 {canHardDelete && (
                   <button
-                    onClick={() => onDeleteClient?.(client)}
+                    onClick={() => handleHardDeleteClick(client)}
                     disabled={loadingClientOperations[client.id]}
                     className={`p-2 text-red-600 hover:text-red-900 dark:text-red-400 ${loadingClientOperations[client.id] ? 'opacity-50 cursor-not-allowed' : ''}`}
                     title="Permanently delete client"
@@ -1008,6 +1033,18 @@ const AdminClients: React.FC<AdminClientsProps> = ({
           </div>
         )}
       </div>
+
+      {/* Permanent-delete confirmation (shared ConfirmationDialog pattern) */}
+      <ConfirmationDialog
+        isOpen={pendingHardDelete !== null}
+        onClose={() => setPendingHardDelete(null)}
+        onConfirm={handleConfirmHardDelete}
+        title="Confirm Permanent Client Deletion"
+        message={pendingHardDelete ? `Are you sure you want to permanently delete "${pendingHardDelete.name || pendingHardDelete.email}"? This action cannot be undone and will remove all of the client's records.` : ''}
+        confirmButtonText="Delete Permanently"
+        confirmButtonColor="red"
+        iconType="warning"
+      />
 
       {/* Permission Denied Modal */}
       <PermissionDeniedModal

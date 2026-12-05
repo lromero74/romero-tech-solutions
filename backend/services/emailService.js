@@ -505,6 +505,137 @@ Serving Escondido, CA and surrounding areas.
   }
 
   /**
+   * Send client setup-invitation email with a 7-day single-use setup link.
+   * This is an invitation to officially register — NOT a password reset — so
+   * it carries its own premium visual identity (welcome hero, CTA button,
+   * benefits) rather than the reset-code template.
+   */
+  async sendClientSetupInviteEmail(toEmail, firstName, setupUrl) {
+    try {
+      console.log(`✉️ Sending client setup invitation to: ${toEmail}`);
+      const userName = (firstName || 'there').toString().slice(0, 100);
+      const subject = 'Welcome — Set Up Your Romero Tech Solutions Client Login';
+
+      const html = `
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>${subject}</title>
+            <style>
+              body { font-family: Arial, sans-serif; color: #333; line-height: 1.6; margin: 0; padding: 0; background: #eef2ff; }
+              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+              .hero { text-align: center; background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 60%, #7c3aed 100%); color: white; padding: 44px 24px 36px; border-radius: 12px; }
+              .badge { display: inline-block; background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.35); border-radius: 999px; padding: 6px 16px; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 14px; }
+              .hero h1 { margin: 0 0 8px 0; font-size: 28px; }
+              .hero p { margin: 0; font-size: 15px; opacity: 0.92; }
+              .card { background: #ffffff; border-radius: 12px; padding: 28px; margin: 20px 0; box-shadow: 0 4px 16px rgba(15,23,42,0.08); }
+              .cta { text-align: center; margin: 26px 0 8px; }
+              .cta a { display: inline-block; background: linear-gradient(135deg, #1d4ed8, #7c3aed); color: #ffffff !important; text-decoration: none; font-weight: bold; font-size: 17px; padding: 15px 42px; border-radius: 999px; }
+              .expiry { text-align: center; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px 14px; font-size: 13px; margin: 14px 0 0; }
+              .benefits { margin: 22px 0 0; padding: 0; list-style: none; }
+              .benefits li { padding: 9px 0 9px 4px; font-size: 14px; color: #1e293b; border-bottom: 1px solid #f1f5f9; }
+              .benefits li:last-child { border-bottom: none; }
+              .benefits b { color: #1d4ed8; }
+              .fallback { font-size: 12px; color: #64748b; word-break: break-all; }
+              .footer { text-align: center; margin-top: 24px; padding-top: 18px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 12px; }
+            </style>
+          </head>
+          <body>
+            <div class="container">
+              <div class="hero">
+                <div style="text-align: center; margin-bottom: 12px;">
+                  <img src="https://romerotechsolutions.com/D629A5B3-F368-455F-9D3E-4EBDC4222F46.png" alt="Romero Tech Solutions Logo" style="max-width: 150px; height: auto;" />
+                </div>
+                <div class="badge">✨ You're invited</div>
+                <h1>Welcome, ${userName}!</h1>
+                <p>Your client account is ready. Set up your login to get started.</p>
+              </div>
+
+              <div class="card">
+                <p style="margin-top: 0;">Hello ${userName},</p>
+                <p>An account has been created for you at <strong>Romero Tech Solutions</strong>.
+                Click the button below to choose your password and officially register your client login:</p>
+
+                <div class="cta">
+                  <a href="${setupUrl}">Set Up My Login →</a>
+                </div>
+                <div class="expiry">⏳ This invitation link expires in <strong>7 days</strong> and can only be used once.</div>
+
+                <h3 style="color: #0f172a; margin: 24px 0 6px;">What you can do once you're in:</h3>
+                <ul class="benefits">
+                  <li>📅 <b>Schedule service visits</b> online at a time that suits you</li>
+                  <li>🧾 <b>Track your service requests</b> and follow every update</li>
+                  <li>🕘 <b>View your service history</b> across all past visits</li>
+                  <li>💳 <b>Review your invoices</b> in one place</li>
+                  <li>📁 <b>Share files</b> securely with your technicians</li>
+                </ul>
+
+                <p class="fallback" style="margin-top: 22px;">If the button doesn't work, copy and paste this link into your browser:<br>${setupUrl}</p>
+              </div>
+
+              <div class="footer">
+                <p><strong>Questions? Contact us:</strong></p>
+                <p>📞 (734) 255-7060 | ✉️ info@romerotechsolutions.com</p>
+                <p style="margin-top: 12px;">© 2025 Romero Tech Solutions. All rights reserved.<br>Serving Escondido, CA and surrounding areas.</p>
+              </div>
+            </div>
+          </body>
+        </html>
+      `;
+
+      const text = `
+You're invited — Set Up Your Romero Tech Solutions Client Login
+
+Hello ${userName},
+
+An account has been created for you at Romero Tech Solutions.
+Open the link below to choose your password and officially register your client login:
+
+${setupUrl}
+
+This invitation link expires in 7 days and can only be used once.
+
+What you can do once you're in:
+- Schedule service visits online at a time that suits you
+- Track your service requests and follow every update
+- View your service history across all past visits
+- Review your invoices in one place
+- Share files securely with your technicians
+
+If you didn't expect this invitation, please contact us immediately:
+Phone: (734) 255-7060
+Email: info@romerotechsolutions.com
+
+© 2025 Romero Tech Solutions. All rights reserved.
+Serving Escondido, CA and surrounding areas.
+      `;
+
+      const mailOptions = {
+        from: `"${process.env.SES_FROM_NAME}" <${process.env.SES_FROM_EMAIL}>`,
+        to: toEmail,
+        subject,
+        text,
+        html
+      };
+
+      console.log('📨 Attempting to send client setup invitation...');
+      const result = await transporter.sendMail(mailOptions);
+      console.log('✅ Client setup invitation sent successfully:', result.messageId);
+
+      return {
+        success: true,
+        messageId: result.messageId,
+        message: 'Client setup invitation sent successfully'
+      };
+    } catch (error) {
+      console.error('❌ Error sending client setup invitation:', error);
+      throw new Error(`Failed to send client setup invitation: ${error.message}`);
+    }
+  }
+
+  /**
    * Send admin login MFA email with code
    */
   async sendAdminLoginMfaEmail(toEmail, userName, mfaCode) {
@@ -2438,6 +2569,7 @@ export const sendNoteAdditionNotification = (params) => emailService.sendNoteAdd
 export const sendEmployeeNoteNotificationToClient = (params) => emailService.sendEmployeeNoteNotificationToClient(params);
 export const sendLateCancellationNotification = (params) => emailService.sendLateCancellationNotification(params);
 export const sendPasswordResetEmail = (toEmail, userName, resetCode, userType, isAccountLocked) => emailService.sendPasswordResetEmail(toEmail, userName, resetCode, userType, isAccountLocked);
+export const sendClientSetupInviteEmail = (toEmail, firstName, setupUrl) => emailService.sendClientSetupInviteEmail(toEmail, firstName, setupUrl);
 export const sendServiceRequestRatingEmail = (params) => emailService.sendServiceRequestRatingEmail(params);
 export const sendTestimonialApprovedEmail = (params) => emailService.sendTestimonialApprovedEmail(params);
 

@@ -1,6 +1,75 @@
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import { query } from '../config/database.js';
 import { emailService } from '../services/emailService.js';
+
+/**
+ * Client setup-invite token helpers.
+ *
+ * Invite links let a newly created individual client set their own password.
+ * They reuse the password_reset_tokens table (same columns as the
+ * forgot-password flow): the signed JWT goes in reset_token and
+ * SETUP_INVITE_MARKER goes in reset_code so invite rows are distinguishable
+ * from 6-digit reset-code rows. Single-use: claiming marks the row used, and
+ * minting a fresh invite marks prior unused invite rows for that user used.
+ * NOTE: unlike storePasswordResetToken below, these helpers never DROP the
+ * table — that legacy behavior belongs to the reset-code flow only.
+ */
+export const SETUP_INVITE_MARKER = 'CLIENT_SETUP_INVITE';
+const SETUP_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+export function mintSetupInviteToken(userId, email) {
+  return jwt.sign(
+    { type: 'client_setup_invite', userId, email },
+    process.env.JWT_SECRET,
+    { expiresIn: '7d' }
+  );
+}
+
+export async function storeSetupInviteToken(userId, email, inviteToken) {
+  const expiresAt = new Date(Date.now() + SETUP_INVITE_TTL_MS);
+  await query(
+    `UPDATE password_reset_tokens SET used = TRUE
+     WHERE user_id = $1 AND reset_code = $2 AND used = FALSE`,
+    [userId, SETUP_INVITE_MARKER]
+  );
+  await query(
+    `INSERT INTO password_reset_tokens (user_id, user_type, email, reset_token, reset_code, expires_at)
+     VALUES ($1, 'client', $2, $3, $4, $5)
+     ON CONFLICT (email) DO UPDATE SET
+       user_id = $1, user_type = 'client', reset_token = $3,
+       reset_code = $4, expires_at = $5, used = FALSE,
+       created_at = CURRENT_TIMESTAMP`,
+    [userId, email, inviteToken, SETUP_INVITE_MARKER, expiresAt]
+  );
+}
+
+export async function validateSetupInviteToken(inviteToken) {
+  const result = await query(
+    `SELECT user_id, email, expires_at, used FROM password_reset_tokens
+     WHERE reset_token = $1 AND reset_code = $2`,
+    [inviteToken, SETUP_INVITE_MARKER]
+  );
+  if (result.rows.length === 0) {
+    return { error: 'This invitation link is invalid or has been replaced by a newer one.' };
+  }
+  const row = result.rows[0];
+  if (row.used) {
+    return { error: 'This invitation link has already been used.' };
+  }
+  if (new Date() > new Date(row.expires_at)) {
+    return { error: 'This invitation link has expired. Please ask your administrator for a new one.' };
+  }
+  return { user_id: row.user_id, email: row.email };
+}
+
+export async function markSetupInviteTokenAsUsed(inviteToken) {
+  await query(
+    `UPDATE password_reset_tokens SET used = TRUE
+     WHERE reset_token = $1 AND reset_code = $2`,
+    [inviteToken, SETUP_INVITE_MARKER]
+  );
+}
 import { smsService } from '../services/smsService.js';
 import twilioSmsService from '../services/twilioSmsService.js';
 // NOTE: pushRoutes is imported lazily inside sendMfaPush (never statically:

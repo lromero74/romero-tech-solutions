@@ -1,8 +1,12 @@
 import express from 'express';
+import jwt from 'jsonwebtoken';
 import { logger } from '../../utils/logger.js';
 import { query } from '../../config/database.js';
+import { ALLOWED_USER_TABLES, SECURITY_MESSAGES } from '../../config/security.js';
+import { sessionService } from '../../services/sessionService.js';
 import {
   validatePasswordComplexity,
+  hashPassword,
   addPasswordToHistory,
   checkPasswordHistory,
   updatePasswordChangeTimestamp,
@@ -14,7 +18,9 @@ import {
   storePasswordResetToken,
   validatePasswordResetToken,
   markResetTokenAsUsed,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
+  validateSetupInviteToken,
+  markSetupInviteTokenAsUsed
 } from '../../utils/mfaUtils.js';
 
 const router = express.Router();
@@ -191,6 +197,236 @@ router.post('/reset-password', async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to reset password',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+});
+
+// POST /api/auth/verify-setup-invite - Check a client setup-invitation link
+// without claiming it (used by the setup page on load for invalid/expired/used UX)
+router.post('/verify-setup-invite', async (req, res) => {
+  try {
+    const { token } = req.body;
+
+    if (!token || typeof token !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Invitation token is required',
+        code: 'INVALID'
+      });
+    }
+    const inviteToken = token.trim().slice(0, 4096);
+    if (!inviteToken) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invitation token is required',
+        code: 'INVALID'
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(inviteToken, process.env.JWT_SECRET);
+    } catch (error) {
+      const expired = error && error.name === 'TokenExpiredError';
+      return res.status(401).json({
+        success: false,
+        message: expired
+          ? 'This invitation link has expired. Please ask your administrator for a new one.'
+          : 'This invitation link is invalid.',
+        code: expired ? 'EXPIRED' : 'INVALID'
+      });
+    }
+
+    if (!decoded || decoded.type !== 'client_setup_invite') {
+      return res.status(401).json({
+        success: false,
+        message: 'This invitation link is invalid.',
+        code: 'INVALID'
+      });
+    }
+
+    const tokenData = await validateSetupInviteToken(inviteToken);
+    if (tokenData.error) {
+      const used = /already been used/i.test(tokenData.error);
+      const expired = /expired/i.test(tokenData.error);
+      return res.status(400).json({
+        success: false,
+        message: tokenData.error,
+        code: used ? 'USED' : expired ? 'EXPIRED' : 'INVALID'
+      });
+    }
+
+    const userResult = await query(`
+      SELECT email, first_name, last_name FROM users WHERE id = $1
+    `, [tokenData.user_id]);
+
+    res.status(200).json({
+      success: true,
+      email: userResult.rows[0]?.email || tokenData.email,
+      firstName: userResult.rows[0]?.first_name || ''
+    });
+  } catch (error) {
+    logger.error('Verify setup invite error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to verify invitation link',
+      code: 'INVALID',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+});
+
+// POST /api/auth/claim-setup-invite - Set the client's password from an
+// invitation link, then auto-login with a regular client session (same shape
+// as POST /api/auth/client-login in magicLink.js)
+router.post('/claim-setup-invite', async (req, res) => {
+  try {
+    const { token, newPassword } = req.body;
+
+    if (!token || typeof token !== 'string' || !newPassword || typeof newPassword !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Invitation token and new password are required'
+      });
+    }
+    const inviteToken = token.trim().slice(0, 4096);
+    const password = newPassword.slice(0, 256);
+    if (!inviteToken || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invitation token and new password are required'
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(inviteToken, process.env.JWT_SECRET);
+    } catch (error) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid or expired invitation link',
+        code: 'INVALID_TOKEN'
+      });
+    }
+
+    if (!decoded || decoded.type !== 'client_setup_invite') {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid token type',
+        code: 'INVALID_TOKEN_TYPE'
+      });
+    }
+
+    const tokenData = await validateSetupInviteToken(inviteToken);
+    if (tokenData.error) {
+      return res.status(400).json({
+        success: false,
+        message: tokenData.error
+      });
+    }
+
+    // Defense in depth: the JWT identity must match the stored invite row
+    if (String(decoded.userId) !== String(tokenData.user_id)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid invitation link',
+        code: 'INVALID_TOKEN'
+      });
+    }
+
+    const userResult = await query(`
+      SELECT u.id, u.email, u.first_name, u.last_name, u.role,
+             u.email_verified, u.time_format_preference, u.subscription_tier,
+             u.devices_allowed, u.profile_completed,
+             u.is_trial, u.subscription_expires_at, u.is_test_account,
+             b.business_name, b.id as business_id
+      FROM users u
+      LEFT JOIN businesses b ON u.business_id = b.id
+      WHERE u.id = $1
+    `, [tokenData.user_id]);
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Account not found for this invitation link'
+      });
+    }
+    const user = userResult.rows[0];
+
+    const validation = await validatePasswordComplexity(password, {
+      name: `${user.first_name} ${user.last_name}`,
+      email: user.email,
+      firstName: user.first_name,
+      lastName: user.last_name
+    });
+    if (!validation.isValid) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password does not meet complexity requirements',
+        feedback: validation.feedback
+      });
+    }
+
+    const passwordHash = await hashPassword(password);
+    await query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [passwordHash, user.id]);
+    await markSetupInviteTokenAsUsed(inviteToken);
+    await addPasswordToHistory(user.id, passwordHash);
+    await updatePasswordChangeTimestamp(user.id, 'client');
+
+    // Create a regular client session — same cookie + response shape as client-login
+    const userAgent = req.get('User-Agent');
+    const ipAddress = req.ip || req.connection.remoteAddress || req.socket.remoteAddress ||
+                     (req.connection.socket ? req.connection.socket.remoteAddress : null);
+
+    const session = await sessionService.createSession(
+      user.id,
+      user.email,
+      userAgent,
+      ipAddress
+    );
+
+    const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
+    res.cookie('sessionToken', session.sessionToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
+      maxAge: sessionTimeoutMs,
+      path: '/'
+    });
+
+    const userData = {
+      id: user.id,
+      email: user.email,
+      role: user.role || 'client',
+      name: `${user.first_name} ${user.last_name}`.trim() || user.email,
+      businessName: user.business_name,
+      businessId: user.business_id,
+      timeFormatPreference: user.time_format_preference || '12h',
+      isFirstAdmin: false,
+      isTrial: user.is_trial || false,
+      trialExpiresAt: user.subscription_expires_at,
+      subscriptionTier: user.subscription_tier || 'free',
+      devicesAllowed: user.devices_allowed || 2,
+      profileCompleted: user.profile_completed || false
+    };
+
+    logger.debug(`✅ Client setup invitation claimed: ${user.email}`);
+
+    res.status(200).json({
+      success: true,
+      message: 'Your login is ready — welcome!',
+      user: userData,
+      session: {
+        sessionToken: session.sessionToken,
+        expiresAt: session.expiresAt
+      }
+    });
+  } catch (error) {
+    logger.error('Claim setup invite error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to set up your login',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
   }

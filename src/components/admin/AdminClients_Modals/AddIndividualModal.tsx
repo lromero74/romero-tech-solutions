@@ -171,7 +171,7 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
       setCreatedEmail(email);
       setEmailSentNotice(!result || result.emailSent !== false);
       if (result && result.emailSent === false && sendSetupEmail) {
-        setFormError('Individual client created, but the password-setup email could not be sent. Use Resend to retry.');
+        setFormError('Individual client created, but the setup invitation could not be sent. Use Resend to retry.');
       } else {
         setFormError('');
       }
@@ -202,7 +202,7 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
       setEmailSentNotice(true);
       setFormError('');
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Failed to resend setup email.');
+      setFormError(error instanceof Error ? error.message : 'Failed to resend setup invitation.');
     } finally {
       setIsResending(false);
     }
@@ -211,7 +211,7 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
   const inputClass = `w-full px-3 py-2 border ${themeClasses.border.primary} rounded-md ${themeClasses.bg.primary} ${themeClasses.text.primary} focus:ring-2 focus:ring-blue-500 focus:border-blue-500`;
   const labelClass = `block text-sm font-medium ${themeClasses.text.secondary} mb-2`;
 
-  // Skipped (not failed): the setup email was never attempted. emailSentNotice is
+  // Skipped (not failed): the setup invitation was never attempted. emailSentNotice is
   // false here because nothing was sent, and sendSetupEmail still holds the
   // submit-time opt-in value.
   const setupSkipped = !emailSentNotice && !sendSetupEmail;
@@ -235,14 +235,14 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
               <div className="flex items-center p-4 rounded-md bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 mb-4">
                 <CheckCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 mr-3 flex-shrink-0" />
                 <p className="text-sm text-blue-800 dark:text-blue-200">
-                  Individual client added. No password-setup email was sent.
+                  Individual client added. No setup invitation was sent.
                 </p>
               </div>
             ) : (
               <div className="flex items-center p-4 rounded-md bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 mb-4">
                 <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400 mr-3 flex-shrink-0" />
                 <p className="text-sm text-green-800 dark:text-green-200">
-                  Individual client created. A password-setup email was sent to the address below.
+                  Individual client created. A setup invitation was sent to the address below — it expires in 7 days.
                 </p>
               </div>
             )}
@@ -266,7 +266,7 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
             {emailSentNotice && (
               <div className="flex items-center mt-3 text-sm text-green-700 dark:text-green-300">
                 <Mail className="w-4 h-4 mr-2" />
-                Password-setup email sent. It contains the code to set their password at /auth/reset-password.
+                Setup invitation sent. It contains their /clogin/setup link and expires in 7 days.
               </div>
             )}
             {formError && (
@@ -279,7 +279,7 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
                 disabled={isResending}
                 className={`px-4 py-2 border ${themeClasses.border.primary} rounded-md text-sm font-medium ${themeClasses.text.secondary} ${themeClasses.bg.primary} ${themeClasses.bg.hover} disabled:opacity-50`}
               >
-                {isResending ? 'Resending...' : (setupSkipped ? 'Send setup email' : 'Resend setup email')}
+                {isResending ? 'Resending...' : (setupSkipped ? 'Send setup invitation' : 'Resend setup invitation')}
               </button>
               <button
                 type="button"
@@ -452,9 +452,9 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
                 className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
               />
               <label htmlFor="send-setup-email" className={`text-sm ${themeClasses.text.secondary}`}>
-                Send password-setup email
+                Send setup invitation
                 <span className={`block text-xs ${themeClasses.text.muted}`}>
-                  Off by default — leave unchecked to just add the client to your records. You can send it later from the client list.
+                  Off by default — leave unchecked to just add the client to your records. You can send it later from the client list. The invitation expires in 7 days.
                 </span>
               </label>
             </div>

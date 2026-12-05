@@ -370,6 +370,24 @@ export const esTranslations = {
   'login.mfa.codeSentSuccess': 'Código de verificación enviado exitosamente',
   'login.mfa.codeResendFailed': 'Falló el reenvío del código de verificación',
 
+  // Client setup invitation (/clogin/setup)
+  'setupInvite.title': 'Configura Tu Acceso',
+  'setupInvite.subtitle': '¡Bienvenido! Elige una contraseña para activar tu cuenta de cliente.',
+  'setupInvite.verifying': 'Verificando tu enlace de invitación...',
+  'setupInvite.newPassword': 'Nueva Contraseña',
+  'setupInvite.newPasswordPlaceholder': 'Elige una contraseña segura',
+  'setupInvite.confirmPassword': 'Confirmar Contraseña',
+  'setupInvite.confirmPasswordPlaceholder': 'Repite tu nueva contraseña',
+  'setupInvite.passwordMismatch': 'Las contraseñas no coinciden.',
+  'setupInvite.submit': 'Guardar Contraseña e Iniciar Sesión',
+  'setupInvite.submitting': 'Configurando tu acceso...',
+  'setupInvite.success': 'Tu acceso está listo — iniciando sesión...',
+  'setupInvite.linkInvalid': 'Este enlace de invitación no es válido. Pide a tu administrador una nueva invitación.',
+  'setupInvite.linkExpired': 'Este enlace de invitación ha expirado. Pide a tu administrador una nueva invitación.',
+  'setupInvite.linkUsed': 'Este enlace de invitación ya fue utilizado. Inicia sesión o pide a tu administrador una nueva invitación.',
+  'setupInvite.missingToken': 'No se proporcionó un enlace de invitación. Abre el enlace de tu correo de invitación.',
+  'setupInvite.requirementsHint': 'Tu contraseña debe cumplir todos los requisitos siguientes.',
+
   // SMS MFA specific
   'login.mfa.sms.codeSentToPhone': 'Código de verificación enviado a su teléfono',
   'login.mfa.sms.deliveryMethod': 'Método de Entrega',

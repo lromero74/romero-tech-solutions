@@ -48,6 +48,9 @@ export const getPageFromPath = (path: string): AppPage => {
   if (path === '/clogin' || path === '/clogin/') {
     return 'clogin';
   }
+  if (path === '/clogin/setup' || path.startsWith('/clogin/setup?') || path.startsWith('/clogin/setup/')) {
+    return 'clogin';
+  }
   if (path === '/dashboard' || path === '/dashboard/') {
     return 'dashboard';
   }

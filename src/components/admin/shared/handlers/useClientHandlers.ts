@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Client } from '../../../../contexts/AdminDataContext';
 import { adminService } from '../../../../services/adminService';
-import { authService } from '../../../../services/authService';
 import { UserCreationContext } from '../AdminViewRouter.types';
 import type { IndividualClientData } from '../../AdminClients_Modals/AddIndividualModal';
 
@@ -51,11 +50,11 @@ export function useClientHandlers({
     setShowAddIndividualModal(false);
   };
 
-  // Create an individual client (business + HQ location + user). The password-setup
-  // email is opt-in: only sent when sendSetupEmail is true (records-first is the
-  // default). Returns the created email plus whether the setup email was sent
-  // (emailSent=false when skipped OR when the send failed) so the modal can show
-  // the success panel. NOTE: modal stays open; the list refreshes via
+  // Create an individual client (business + HQ location + user). The setup
+  // invitation is opt-in: only sent when sendSetupEmail is true (records-first
+  // is the default). Returns the created email plus whether the invitation was
+  // sent (emailSent=false when skipped OR when the send failed) so the modal
+  // can show the success panel. NOTE: modal stays open; the list refreshes via
   // the websocket 'created' broadcast. The modal's Done button closes it.
   const handleCreateIndividual = async (individualData: IndividualClientData, sendSetupEmail = false) => {
     try {
@@ -65,9 +64,9 @@ export function useClientHandlers({
       }
       let emailSent = true;
       try {
-        await authService.forgotPassword(result.user.email);
+        await adminService.sendSetupInvite(result.user.id);
       } catch (emailError) {
-        console.error('Individual created but setup email failed:', emailError);
+        console.error('Individual created but setup invitation failed:', emailError);
         emailSent = false;
       }
       return { email: result.user.email, emailSent };
@@ -84,7 +83,7 @@ export function useClientHandlers({
     if (!isValidEmail(normalized)) {
       throw new Error('Invalid email address.');
     }
-    await authService.forgotPassword(normalized);
+    await adminService.sendSetupInviteByEmail(normalized);
   };
 
   const handleCreateClient = async (clientData: unknown) => {

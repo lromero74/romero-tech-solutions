@@ -604,6 +604,55 @@ export class AuthService {
     }
   }
 
+  // Verify a client setup-invitation link (pre-auth, bare fetch like forgotPassword)
+  async verifySetupInvite(token: string): Promise<{ success: boolean; email?: string; firstName?: string; message?: string; code?: string }> {
+    try {
+      const clean = token.trim().slice(0, 4096);
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/auth/verify-setup-invite`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ token: clean })
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        const error = new Error(data.message || 'Invalid invitation link') as Error & { code?: string };
+        error.code = data.code;
+        throw error;
+      }
+
+      return data;
+    } catch (error) {
+      console.error('Error verifying setup invitation:', error);
+      throw error;
+    }
+  }
+
+  // Claim a client setup-invitation: set password + auto-login session (pre-auth, bare fetch)
+  async claimSetupInvite(token: string, newPassword: string): Promise<{ success: boolean; user?: unknown; session?: { sessionToken: string; expiresAt: string }; message?: string }> {
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/auth/claim-setup-invite`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ token: token.trim().slice(0, 4096), newPassword: newPassword.slice(0, 256) })
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to set up your login');
+      }
+
+      return data;
+    } catch (error) {
+      console.error('Error claiming setup invitation:', error);
+      throw error;
+    }
+  }
+
   // Change password for authenticated user
   async changePassword(currentPassword: string, newPassword: string): Promise<{ success: boolean; message?: string }> {
     try {
