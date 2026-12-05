@@ -216,7 +216,15 @@ function AppContent() {
       if (isSetupInviteVisit) {
         return (
           <ClientThemeProvider>
-            <ClientSetupInvite onSuccess={() => { setIsSetupInviteVisit(false); setCurrentPage('dashboard'); }} />
+            <ClientSetupInvite
+              onSuccess={() => {
+                // Credentials are already stored. A full page load boots the auth
+                // context and dashboard from storage exactly like a refresh does;
+                // switching in place left the dashboard blank until a hard refresh.
+                setIsSetupInviteVisit(false);
+                window.location.replace('/clogin');
+              }}
+            />
           </ClientThemeProvider>
         );
       }

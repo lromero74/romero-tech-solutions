@@ -87,4 +87,18 @@ describe('ClientSetupInvite', () => {
     expect(screen.getByText(err.feedback[1])).toBeInTheDocument();
     await waitFor(() => expect(document.querySelector('b')).toBeNull());
   });
+
+  it('hands off to onSuccess right after a successful claim (no delayed half-initialised dashboard)', async () => {
+    mockedClaim.mockResolvedValue({ success: true, user: { id: 'u1', role: 'client' }, session: { sessionToken: 't' } });
+    const onSuccess = jest.fn();
+    render(<ClientSetupInvite onSuccess={onSuccess} />);
+    await screen.findByLabelText(enTranslations['setupInvite.newPassword']);
+    await screen.findByText('At least 6 characters');
+    fireEvent.change(screen.getByLabelText(enTranslations['setupInvite.newPassword']), { target: { value: 'abcdef12' } });
+    fireEvent.change(screen.getByLabelText(enTranslations['setupInvite.confirmPassword']), { target: { value: 'abcdef12' } });
+    fireEvent.click(screen.getByRole('button', { name: enTranslations['setupInvite.submit'] }));
+
+    // well under the old 1200ms delay
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1), { timeout: 500 });
+  });
 });

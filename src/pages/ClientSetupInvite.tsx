@@ -118,9 +118,9 @@ const ClientSetupInvite: React.FC<ClientSetupInviteProps> = ({ onSuccess }) => {
       setClaimed(true);
       const user = result.user as Parameters<typeof setUserFromTrustedDevice>[0];
       await setUserFromTrustedDevice(user, result.session?.sessionToken);
-      setTimeout(() => {
-        onSuccess();
-      }, 1200);
+      // Hand off immediately: the auth state flip above already mounts the
+      // dashboard, so any delay just shows a half-initialised page.
+      onSuccess();
     } catch (error: unknown) {
       setFormError(error instanceof Error ? error.message : t('setupInvite.linkInvalid'));
       const feedback = (error as Error & { feedback?: unknown }).feedback;
