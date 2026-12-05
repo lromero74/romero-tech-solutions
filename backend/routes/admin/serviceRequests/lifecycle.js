@@ -201,6 +201,28 @@ export async function verifyClientLocationTenancy(q, { businessId, clientId, ser
 }
 
 /**
+ * urgency_level_id and priority_level_id are NOT NULL on service_requests. The employee form
+ * does not ask for them, so default to Normal urgency / Medium priority (the client create
+ * flow's defaults) unless the caller supplied ids. Returns {urgencyLevelId, priorityLevelId}
+ * or {error}.
+ */
+export async function resolveCreateDefaults(q, { urgencyLevelId, priorityLevelId }) {
+  let urgency = urgencyLevelId;
+  if (!urgency) {
+    const r = await q(`SELECT id FROM urgency_levels WHERE name = 'Normal' ORDER BY created_at ASC LIMIT 1`);
+    if (r.rows.length === 0) return { error: 'No default urgency level found.' };
+    urgency = r.rows[0].id;
+  }
+  let priority = priorityLevelId;
+  if (!priority) {
+    const r = await q(`SELECT id FROM priority_levels WHERE name = 'Medium' ORDER BY created_at ASC LIMIT 1`);
+    if (r.rows.length === 0) return { error: 'No default priority level found.' };
+    priority = r.rows[0].id;
+  }
+  return { urgencyLevelId: urgency, priorityLevelId: priority };
+}
+
+/**
  * POST /api/admin/service-requests
  * Create a service request as an employee on behalf of a client (admin
  * supplies business/client/location; numbering and Submitted default mirror
@@ -236,16 +258,11 @@ router.post('/service-requests', requirePermission('add.service_requests.enable'
       return res.status(500).json({ success: false, message: 'No default service request status found.' });
     }
 
-    let finalPriorityLevelId = priorityLevelId;
-    if (!finalPriorityLevelId) {
-      const priorityResult = await pool.query(`
-        SELECT id FROM priority_levels WHERE name = 'Medium' ORDER BY created_at ASC LIMIT 1
-      `);
-      if (priorityResult.rows.length === 0) {
-        return res.status(500).json({ success: false, message: 'No default priority level found.' });
-      }
-      finalPriorityLevelId = priorityResult.rows[0].id;
+    const levels = await resolveCreateDefaults(q, { urgencyLevelId, priorityLevelId });
+    if (levels.error) {
+      return res.status(500).json({ success: false, message: levels.error });
     }
+    const { urgencyLevelId: finalUrgencyLevelId, priorityLevelId: finalPriorityLevelId } = levels;
 
     // created_by_user_id is NOT NULL REFERENCES users(id) and employees are not
     // users rows, so the on-behalf-of client is recorded as creator.
@@ -261,7 +278,7 @@ router.post('/service-requests', requirePermission('add.service_requests.enable'
     `, [
       requestNumber, title, description, clientId, businessId,
       serviceLocationId, clientId, requestedDatetime,
-      requestedDuration, urgencyLevelId, finalPriorityLevelId,
+      requestedDuration, finalUrgencyLevelId, finalPriorityLevelId,
       statusResult.rows[0].id, primaryContactName,
       primaryContactPhone, primaryContactEmail,
       serviceTypeId

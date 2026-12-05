@@ -110,3 +110,33 @@ test('matching client + location passes', async () => {
   const q = qWith([{ id: 'c' }], [{ id: 'l' }]);
   assert.deepEqual(await verifyClientLocationTenancy(q, { businessId: U(1), clientId: U(2), serviceLocationId: U(3) }), { ok: true });
 });
+
+// Regression (v1.114.0 prod): service_requests.urgency_level_id is NOT NULL, the employee form
+// sends no urgency, and the route had no default for it -> every create returned 500.
+test('resolveCreateDefaults fills BOTH urgency (Normal) and priority (Medium) when omitted', async () => {
+  const { resolveCreateDefaults } = await import('./lifecycle.js');
+  const calls = [];
+  const q = async (sql) => {
+    calls.push(sql);
+    if (/urgency_levels/.test(sql)) return { rows: [{ id: 'urg-normal' }] };
+    if (/priority_levels/.test(sql)) return { rows: [{ id: 'pri-medium' }] };
+    return { rows: [] };
+  };
+  const r = await resolveCreateDefaults(q, { urgencyLevelId: null, priorityLevelId: null });
+  assert.deepEqual(r, { urgencyLevelId: 'urg-normal', priorityLevelId: 'pri-medium' });
+  assert.ok(calls.some(s => /name = 'Normal'/.test(s)) && calls.some(s => /name = 'Medium'/.test(s)));
+});
+
+test('resolveCreateDefaults keeps caller-supplied ids and queries nothing', async () => {
+  const { resolveCreateDefaults } = await import('./lifecycle.js');
+  let n = 0;
+  const r = await resolveCreateDefaults(async () => { n++; return { rows: [] }; }, { urgencyLevelId: 'u1', priorityLevelId: 'p1' });
+  assert.deepEqual(r, { urgencyLevelId: 'u1', priorityLevelId: 'p1' });
+  assert.equal(n, 0);
+});
+
+test('resolveCreateDefaults reports a missing default level instead of returning null', async () => {
+  const { resolveCreateDefaults } = await import('./lifecycle.js');
+  const r = await resolveCreateDefaults(async () => ({ rows: [] }), { urgencyLevelId: null, priorityLevelId: 'p1' });
+  assert.match(r.error, /urgency/i);
+});
