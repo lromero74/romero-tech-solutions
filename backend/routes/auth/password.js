@@ -368,9 +368,18 @@ router.post('/claim-setup-invite', async (req, res) => {
       });
     }
 
+    // Atomic claim BEFORE any password write: only one concurrent request can
+    // flip the invite from unused to used; the loser must not change the password.
+    const claimed = await markSetupInviteTokenAsUsed(inviteToken);
+    if (!claimed) {
+      return res.status(400).json({
+        success: false,
+        message: 'This invitation link has already been used.'
+      });
+    }
+
     const passwordHash = await hashPassword(password);
     await query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [passwordHash, user.id]);
-    await markSetupInviteTokenAsUsed(inviteToken);
     await addPasswordToHistory(user.id, passwordHash);
     await updatePasswordChangeTimestamp(user.id, 'client');
 

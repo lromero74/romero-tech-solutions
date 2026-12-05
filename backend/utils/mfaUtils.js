@@ -2,6 +2,11 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { query } from '../config/database.js';
 import { emailService } from '../services/emailService.js';
+import { smsService } from '../services/smsService.js';
+import twilioSmsService from '../services/twilioSmsService.js';
+// NOTE: pushRoutes is imported lazily inside sendMfaPush (never statically:
+// utils must not load routes at import time — it crashes test/CLI loads that
+// lack web-push env and inverts the services → routes dependency direction).
 
 /**
  * Client setup-invite token helpers.
@@ -64,17 +69,14 @@ export async function validateSetupInviteToken(inviteToken) {
 }
 
 export async function markSetupInviteTokenAsUsed(inviteToken) {
-  await query(
+  const result = await query(
     `UPDATE password_reset_tokens SET used = TRUE
-     WHERE reset_token = $1 AND reset_code = $2`,
+     WHERE reset_token = $1 AND reset_code = $2 AND used = FALSE`,
     [inviteToken, SETUP_INVITE_MARKER]
   );
+  // true only for the caller that actually flipped used FALSE -> TRUE (atomic claim)
+  return result.rowCount > 0;
 }
-import { smsService } from '../services/smsService.js';
-import twilioSmsService from '../services/twilioSmsService.js';
-// NOTE: pushRoutes is imported lazily inside sendMfaPush (never statically:
-// utils must not load routes at import time — it crashes test/CLI loads that
-// lack web-push env and inverts the services → routes dependency direction.
 
 /**
  * MFA (Multi-Factor Authentication) Utilities

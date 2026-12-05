@@ -45,6 +45,10 @@ import {
   upsertEmployeePhoto
 } from '../../utils/adminHelpers.js';
 
+// Thrown inside the permanent-client-delete transaction to abort (rollback) and
+// answer 400 when a guard finds data that must be handled by an admin first.
+class PermanentDeleteBlockedError extends Error {}
+
 const router = express.Router();
 
 // GET /users - Get all users and employees with pagination and filtering
@@ -590,127 +594,140 @@ router.delete('/users/:id',
         // so the final DELETE never hits a foreign key violation. Businesses,
         // service locations, agent devices, and business files are NEVER touched.
 
-        // 0a. Block when the client uploaded files: uploader is non-nullable
-        // (t_client_files_uploader_check) and business files must not be deleted
-        // as a side effect. An admin must delete or reassign them first.
-        const uploadedFiles = await query(`
-          SELECT COUNT(*)::int AS count
-          FROM t_client_files
-          WHERE uploaded_by_user_id = $1
-        `, [id]);
+        // Everything below runs in ONE transaction: a failure on any statement
+        // rolls the whole cleanup back (no half-deleted client). The two guards
+        // throw PermanentDeleteBlockedError, which also rolls back and maps to 400.
+        try {
+          deleteResult = await transaction(async (client) => {
+            // 0a. Block when the client uploaded files: uploader is non-nullable
+            // (t_client_files_uploader_check) and business files must not be deleted
+            // as a side effect. An admin must delete or reassign them first.
+            const uploadedFiles = await client.query(`
+              SELECT COUNT(*)::int AS count
+              FROM t_client_files
+              WHERE uploaded_by_user_id = $1
+            `, [id]);
 
-        if (uploadedFiles.rows[0].count > 0) {
-          return res.status(400).json({
-            success: false,
-            message: `Client uploaded ${uploadedFiles.rows[0].count} file(s); delete or reassign them before permanent deletion`
+            if (uploadedFiles.rows[0].count > 0) {
+              throw new PermanentDeleteBlockedError(
+                `Client uploaded ${uploadedFiles.rows[0].count} file(s); delete or reassign them before permanent deletion`
+              );
+            }
+
+            // 0b. Block when the client created requests owned by someone else:
+            // created_by_user_id is NOT NULL, so it cannot be nullified, and
+            // another client's requests must not be deleted as a side effect.
+            const foreignCreatedRequests = await client.query(`
+              SELECT COUNT(*)::int AS count
+              FROM service_requests
+              WHERE created_by_user_id = $1 AND client_id <> $1
+            `, [id]);
+
+            if (foreignCreatedRequests.rows[0].count > 0) {
+              throw new PermanentDeleteBlockedError(
+                `Client created ${foreignCreatedRequests.rows[0].count} service request(s) owned by other clients; reassign them before permanent deletion`
+              );
+            }
+
+            // Detach alert history pointing at the client's requests (NO ACTION FK,
+            // nullable) before deleting those requests.
+            await client.query(`
+              UPDATE agent_alert_history
+              SET service_request_created = NULL
+              WHERE service_request_created IN (
+                SELECT id FROM service_requests WHERE client_id = $1
+              )
+            `, [id]);
+
+            // 1. Delete rows authored or owned solely by the user. Tables with
+            // ON DELETE CASCADE would clean themselves up, but explicit deletes
+            // keep the cleanup deterministic.
+            await client.query(`DELETE FROM service_request_comments WHERE author_user_id = $1 OR deleted_by_user_id = $1`, [id]);
+            await client.query(`DELETE FROM service_request_files WHERE attached_by_user_id = $1`, [id]);
+            await client.query(`DELETE FROM service_request_history WHERE changed_by_user_id = $1`, [id]);
+            await client.query(`DELETE FROM service_request_time_entries WHERE created_by_user_id = $1`, [id]);
+            await client.query(`DELETE FROM service_ratings WHERE client_id = $1`, [id]);
+            await client.query(`DELETE FROM service_testimonials WHERE client_id = $1`, [id]);
+            await client.query(`DELETE FROM push_subscriptions WHERE user_id = $1`, [id]);
+            await client.query(`DELETE FROM push_notification_preferences WHERE user_id = $1`, [id]);
+            await client.query(`DELETE FROM t_user_language_preferences WHERE user_id = $1`, [id]);
+            await client.query(`DELETE FROM client_alert_subscriptions WHERE user_id = $1`, [id]);
+            await client.query(`DELETE FROM password_history WHERE user_id = $1`, [id]);
+            await client.query(`DELETE FROM mfa_verification_codes WHERE user_id = $1`, [id]);
+            await client.query(`DELETE FROM location_contacts WHERE user_id = $1`, [id]);
+            await client.query(`DELETE FROM subscription_checkouts WHERE user_id = $1`, [id]);
+            await client.query(`DELETE FROM t_client_storage_quotas WHERE user_id = $1`, [id]);
+            await client.query(`
+              DELETE FROM t_client_file_access_log
+              WHERE accessed_by_user_id = $1
+                OR client_file_id IN (SELECT id FROM t_client_files WHERE uploaded_by_user_id = $1)
+            `, [id]);
+            await client.query(`
+              DELETE FROM t_file_virus_scan_log
+              WHERE client_file_id IN (SELECT id FROM t_client_files WHERE uploaded_by_user_id = $1)
+            `, [id]);
+            // ZenithGrid activations reference licenses with NO ACTION, so delete
+            // activations first, then the user-scoped licenses (user_id NOT NULL).
+            await client.query(`
+              DELETE FROM zenithgrid_license_activations
+              WHERE license_id IN (SELECT id FROM zenithgrid_licenses WHERE user_id = $1)
+            `, [id]);
+            await client.query(`DELETE FROM zenithgrid_licenses WHERE user_id = $1`, [id]);
+
+            // 2. Delete service requests where user is the client (request children
+            // are ON DELETE CASCADE; t_client_files.service_request_id is SET NULL).
+            const serviceRequestsDeleted = await client.query(`
+              DELETE FROM service_requests
+              WHERE client_id = $1
+              RETURNING id
+            `, [id]);
+
+            if (serviceRequestsDeleted.rows.length > 0) {
+              console.log(`Deleted ${serviceRequestsDeleted.rows.length} service request(s) for client ${id}`);
+            }
+
+            // 3. Nullify nullable attribution columns. No statements are needed for
+            // t_client_folders (created_by/deleted_by) or asset_licenses.assigned_to:
+            // both are ON DELETE SET NULL and detach automatically.
+            // trial_users.converted_to is nullified rather than deleted: deleting
+            // trial rows could strand agent_devices.trial_user_id (NO ACTION), and
+            // agent devices must never be touched.
+            await client.query(`UPDATE service_requests SET deleted_by_user_id = NULL WHERE deleted_by_user_id = $1`, [id]);
+            await client.query(`UPDATE service_types SET created_by = NULL WHERE created_by = $1`, [id]);
+            await client.query(`UPDATE service_types SET updated_by = NULL WHERE updated_by = $1`, [id]);
+            await client.query(`UPDATE password_complexity_requirements SET created_by = NULL WHERE created_by = $1`, [id]);
+            await client.query(`UPDATE password_complexity_requirements SET updated_by = NULL WHERE updated_by = $1`, [id]);
+            await client.query(`UPDATE t_client_files SET last_downloaded_by_user_id = NULL WHERE last_downloaded_by_user_id = $1`, [id]);
+            await client.query(`UPDATE trial_users SET converted_to_user_id = NULL WHERE converted_to_user_id = $1`, [id]);
+
+            // 4. Nullify storage quota admin references
+            const storageQuotasUpdated = await client.query(`
+              UPDATE t_client_storage_quotas
+              SET set_by_admin_id = NULL
+              WHERE set_by_admin_id = $1
+              RETURNING id
+            `, [id]);
+
+            if (storageQuotasUpdated.rows.length > 0) {
+              console.log(`Nullified set_by_admin_id in ${storageQuotasUpdated.rows.length} storage quota(s)`);
+            }
+
+            // 5. Hard delete client from database
+            return client.query(`
+              DELETE FROM users
+              WHERE id = $1
+              RETURNING id, email
+            `, [id]);
           });
+        } catch (txError) {
+          if (txError instanceof PermanentDeleteBlockedError) {
+            return res.status(400).json({
+              success: false,
+              message: txError.message
+            });
+          }
+          throw txError;
         }
-
-        // 0b. Block when the client created requests owned by someone else:
-        // created_by_user_id is NOT NULL, so it cannot be nullified, and
-        // another client's requests must not be deleted as a side effect.
-        const foreignCreatedRequests = await query(`
-          SELECT COUNT(*)::int AS count
-          FROM service_requests
-          WHERE created_by_user_id = $1 AND client_id <> $1
-        `, [id]);
-
-        if (foreignCreatedRequests.rows[0].count > 0) {
-          return res.status(400).json({
-            success: false,
-            message: `Client created ${foreignCreatedRequests.rows[0].count} service request(s) owned by other clients; reassign them before permanent deletion`
-          });
-        }
-
-        // Detach alert history pointing at the client's requests (NO ACTION FK,
-        // nullable) before deleting those requests.
-        await query(`
-          UPDATE agent_alert_history
-          SET service_request_created = NULL
-          WHERE service_request_created IN (
-            SELECT id FROM service_requests WHERE client_id = $1
-          )
-        `, [id]);
-
-        // 1. Delete rows authored or owned solely by the user. Tables with
-        // ON DELETE CASCADE would clean themselves up, but explicit deletes
-        // keep the cleanup deterministic.
-        await query(`DELETE FROM service_request_comments WHERE author_user_id = $1 OR deleted_by_user_id = $1`, [id]);
-        await query(`DELETE FROM service_request_files WHERE attached_by_user_id = $1`, [id]);
-        await query(`DELETE FROM service_request_history WHERE changed_by_user_id = $1`, [id]);
-        await query(`DELETE FROM service_request_time_entries WHERE created_by_user_id = $1`, [id]);
-        await query(`DELETE FROM service_ratings WHERE client_id = $1`, [id]);
-        await query(`DELETE FROM service_testimonials WHERE client_id = $1`, [id]);
-        await query(`DELETE FROM push_subscriptions WHERE user_id = $1`, [id]);
-        await query(`DELETE FROM push_notification_preferences WHERE user_id = $1`, [id]);
-        await query(`DELETE FROM t_user_language_preferences WHERE user_id = $1`, [id]);
-        await query(`DELETE FROM client_alert_subscriptions WHERE user_id = $1`, [id]);
-        await query(`DELETE FROM password_history WHERE user_id = $1`, [id]);
-        await query(`DELETE FROM mfa_verification_codes WHERE user_id = $1`, [id]);
-        await query(`DELETE FROM location_contacts WHERE user_id = $1`, [id]);
-        await query(`DELETE FROM subscription_checkouts WHERE user_id = $1`, [id]);
-        await query(`DELETE FROM t_client_storage_quotas WHERE user_id = $1`, [id]);
-        await query(`
-          DELETE FROM t_client_file_access_log
-          WHERE accessed_by_user_id = $1
-            OR client_file_id IN (SELECT id FROM t_client_files WHERE uploaded_by_user_id = $1)
-        `, [id]);
-        await query(`
-          DELETE FROM t_file_virus_scan_log
-          WHERE client_file_id IN (SELECT id FROM t_client_files WHERE uploaded_by_user_id = $1)
-        `, [id]);
-        // ZenithGrid activations reference licenses with NO ACTION, so delete
-        // activations first, then the user-scoped licenses (user_id NOT NULL).
-        await query(`
-          DELETE FROM zenithgrid_license_activations
-          WHERE license_id IN (SELECT id FROM zenithgrid_licenses WHERE user_id = $1)
-        `, [id]);
-        await query(`DELETE FROM zenithgrid_licenses WHERE user_id = $1`, [id]);
-
-        // 2. Delete service requests where user is the client (request children
-        // are ON DELETE CASCADE; t_client_files.service_request_id is SET NULL).
-        const serviceRequestsDeleted = await query(`
-          DELETE FROM service_requests
-          WHERE client_id = $1
-          RETURNING id
-        `, [id]);
-
-        if (serviceRequestsDeleted.rows.length > 0) {
-          console.log(`Deleted ${serviceRequestsDeleted.rows.length} service request(s) for client ${id}`);
-        }
-
-        // 3. Nullify nullable attribution columns. No statements are needed for
-        // t_client_folders (created_by/deleted_by) or asset_licenses.assigned_to:
-        // both are ON DELETE SET NULL and detach automatically.
-        // trial_users.converted_to is nullified rather than deleted: deleting
-        // trial rows could strand agent_devices.trial_user_id (NO ACTION), and
-        // agent devices must never be touched.
-        await query(`UPDATE service_requests SET deleted_by_user_id = NULL WHERE deleted_by_user_id = $1`, [id]);
-        await query(`UPDATE service_types SET created_by = NULL WHERE created_by = $1`, [id]);
-        await query(`UPDATE service_types SET updated_by = NULL WHERE updated_by = $1`, [id]);
-        await query(`UPDATE password_complexity_requirements SET created_by = NULL WHERE created_by = $1`, [id]);
-        await query(`UPDATE password_complexity_requirements SET updated_by = NULL WHERE updated_by = $1`, [id]);
-        await query(`UPDATE t_client_files SET last_downloaded_by_user_id = NULL WHERE last_downloaded_by_user_id = $1`, [id]);
-        await query(`UPDATE trial_users SET converted_to_user_id = NULL WHERE converted_to_user_id = $1`, [id]);
-
-        // 4. Nullify storage quota admin references
-        const storageQuotasUpdated = await query(`
-          UPDATE t_client_storage_quotas
-          SET set_by_admin_id = NULL
-          WHERE set_by_admin_id = $1
-          RETURNING id
-        `, [id]);
-
-        if (storageQuotasUpdated.rows.length > 0) {
-          console.log(`Nullified set_by_admin_id in ${storageQuotasUpdated.rows.length} storage quota(s)`);
-        }
-
-        // 5. Hard delete client from database
-        deleteResult = await query(`
-          DELETE FROM users
-          WHERE id = $1
-          RETURNING id, email
-        `, [id]);
       } else {
         // Soft delete client by setting is_active to false
         deleteResult = await query(`
@@ -1000,8 +1017,10 @@ router.post('/users', requirePermission('add.users.enable'), async (req, res) =>
 // NO authorized domains), an HQ service_locations row, and a users row (role 'client')
 // in one transaction. Mirrors the register-client transaction in
 // backend/routes/emailVerification.js. The client sets their password afterwards via
-// the standard forgot-password code flow (POST /api/auth/forgot-password) — this
-// route never mints reset tokens itself.
+// either the standard forgot-password code flow (POST /api/auth/forgot-password)
+// or a setup invitation minted separately via POST /users/:id/setup-invite
+// (a 7-day single-use link). This create route itself never mints any token or
+// sends any email.
 router.post('/users/individual',
   requirePermission('add.users.enable'),
   requirePermission('add.businesses.enable'),
@@ -1090,7 +1109,7 @@ router.post('/users/individual',
       ]);
       const newBusinessId = businessResult.rows[0].id;
 
-      // Create user record (no password yet — set via forgot-password code flow)
+      // Create user record (no password yet — set via forgot-password or a setup invite from POST /users/:id/setup-invite)
       const userResult = await client.query(`
         INSERT INTO users (
           email,
