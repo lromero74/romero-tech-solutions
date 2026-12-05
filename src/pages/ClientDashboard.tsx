@@ -20,8 +20,8 @@ import DeviceSettingsModal from '../components/client/DeviceSettingsModal';
 import AgentDetails from '../components/admin/AgentDetails';
 import AgentSelector from '../components/trial/AgentSelector';
 import { agentService, AgentDevice } from '../services/agentService';
-import {
 import { resolveSelectedAgentId } from '../utils/agentSelection';
+import {
   Building2,
   MapPin,
   Calendar,

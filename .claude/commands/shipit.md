@@ -9,7 +9,7 @@ Follow every step exactly:
    git fetch --all --tags
    git status
    git diff --stat
-   npx tsc --noEmit     # type check
+   npm run build        # REAL gate (root `tsc --noEmit` checks nothing: tsconfig.json has files:[]; tsconfig.app.json has ~1500 pre-existing errors)
    ```
    - STOP if `origin/main` moved past your local base (other agents and a cloud Muse agent push here). Note the base SHA.
    - Run the tests for what you changed (`cd backend && node --test <files>`; `npx jest <files>`) with zero failures AND zero warnings.
