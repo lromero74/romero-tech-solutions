@@ -414,7 +414,7 @@ export class AuthService {
         try {
           const parsedUser = JSON.parse(storedUser);
           currentRole = parsedUser.role;
-        } catch (e) {
+        } catch {
           // Ignore parsing errors
         }
       }
@@ -493,7 +493,7 @@ export class AuthService {
         try {
           const parsedUser = JSON.parse(storedUser);
           this.clearRoleStorage(parsedUser.role);
-        } catch (e) {
+        } catch {
           // If we can't parse, just clear without role
         }
       }
@@ -643,7 +643,11 @@ export class AuthService {
 
       const data = await response.json();
       if (!response.ok || !data.success) {
-        throw new Error(data.message || 'Failed to set up your login');
+        const error = new Error(data.message || 'Failed to set up your login') as Error & { feedback?: string[] };
+        if (Array.isArray(data.feedback)) {
+          error.feedback = data.feedback.filter((f: unknown): f is string => typeof f === 'string');
+        }
+        throw error;
       }
 
       return data;

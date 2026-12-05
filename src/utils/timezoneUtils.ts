@@ -5,6 +5,7 @@
 
 import { RoleBasedStorage } from './roleBasedStorage';
 import api from '../services/apiService';
+import { logger } from './logger';
 
 /**
  * Common timezones grouped by region for timezone selector
@@ -159,10 +160,10 @@ export function formatTimeOnly(date: Date | string, timezone?: string): string {
   const userTimezone = timezone || getUserTimezone();
   const timeFormat = getUserTimeFormat();
 
-  console.log('⏰ formatTimeOnly - input date:', date);
-  console.log('⏰ formatTimeOnly - dateObj:', dateObj);
-  console.log('⏰ formatTimeOnly - userTimezone:', userTimezone);
-  console.log('⏰ formatTimeOnly - timeFormat:', timeFormat);
+  logger.trace('⏰ formatTimeOnly - input date:', date);
+  logger.trace('⏰ formatTimeOnly - dateObj:', dateObj);
+  logger.trace('⏰ formatTimeOnly - userTimezone:', userTimezone);
+  logger.trace('⏰ formatTimeOnly - timeFormat:', timeFormat);
 
   const formatted = dateObj.toLocaleTimeString('en-US', {
     timeZone: userTimezone,
@@ -171,7 +172,7 @@ export function formatTimeOnly(date: Date | string, timezone?: string): string {
     hour12: timeFormat === '12h',
   });
 
-  console.log('⏰ formatTimeOnly - formatted result:', formatted);
+  logger.trace('⏰ formatTimeOnly - formatted result:', formatted);
 
   return formatted;
 }
@@ -268,7 +269,7 @@ export async function saveUserTimezone(timezone: string, userType: 'employee' | 
     const response = await api.post(endpoint, { timezone });
 
     if (response.data.success) {
-      console.log(`✅ Timezone preference saved to backend: ${timezone}`);
+      logger.debug(`✅ Timezone preference saved to backend: ${timezone}`);
 
       // Update the auth user in storage
       try {
@@ -277,7 +278,7 @@ export async function saveUserTimezone(timezone: string, userType: 'employee' | 
           const user = JSON.parse(authUser);
           user.timezonePreference = timezone;
           RoleBasedStorage.setItem('authUser', JSON.stringify(user));
-          console.log('✅ Updated timezone in auth storage');
+          logger.debug('✅ Updated timezone in auth storage');
         }
       } catch (storageError) {
         console.warn('Failed to update timezone in storage:', storageError);
@@ -308,7 +309,7 @@ export async function fetchUserTimezone(userType: 'employee' | 'client' = 'emplo
 
     if (response.data.success && response.data.timezone) {
       const timezone = response.data.timezone;
-      console.log(`📍 Fetched timezone from backend: ${timezone}`);
+      logger.debug(`📍 Fetched timezone from backend: ${timezone}`);
 
       // Update the auth user in storage
       try {
@@ -350,7 +351,7 @@ export async function initializeUserTimezone(userType: 'employee' | 'client' = '
       if (authUser) {
         const user = JSON.parse(authUser);
         if (user.timezonePreference && user.timezonePreference === existingTimezone) {
-          console.log(`📍 Using existing timezone preference: ${existingTimezone}`);
+          logger.debug(`📍 Using existing timezone preference: ${existingTimezone}`);
           return existingTimezone;
         }
       }
@@ -360,14 +361,14 @@ export async function initializeUserTimezone(userType: 'employee' | 'client' = '
 
     // No preference set or matches default - detect browser timezone and save it
     const browserTimezone = detectUserTimezone();
-    console.log(`📍 Detected browser timezone: ${browserTimezone}`);
+    logger.debug(`📍 Detected browser timezone: ${browserTimezone}`);
 
     // Only save if different from the backend default (America/Los_Angeles)
     if (browserTimezone !== 'America/Los_Angeles' || existingTimezone !== browserTimezone) {
       const saved = await saveUserTimezone(browserTimezone, userType);
 
       if (saved) {
-        console.log(`📍 Initialized timezone preference: ${browserTimezone}`);
+        logger.debug(`📍 Initialized timezone preference: ${browserTimezone}`);
         return browserTimezone;
       }
     }

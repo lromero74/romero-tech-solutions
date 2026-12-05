@@ -1,4 +1,5 @@
 import { UserRole } from '../types/database';
+import { logger } from './logger';
 
 /**
  * Role-based localStorage utility to prevent session conflicts between different user roles
@@ -33,7 +34,7 @@ export class RoleBasedStorage {
       try {
         const parsed = JSON.parse(legacyUser);
         if (parsed.role) {
-          console.log('🔑 [RoleBasedStorage] Found role from legacy authUser:', parsed.role);
+          logger.debug('🔑 [RoleBasedStorage] Found role from legacy authUser:', parsed.role);
           return parsed.role;
         }
       } catch (e) {
@@ -44,14 +45,14 @@ export class RoleBasedStorage {
     // LAST RESORT: Try to determine from URL path (only if no session found)
     const currentPath = window.location.pathname;
     if (currentPath.includes('/employee') || currentPath.includes('/technician') || currentPath.includes('/admin')) {
-      console.log('🔑 [RoleBasedStorage] Determined role from URL path:', 'employee');
+      logger.debug('🔑 [RoleBasedStorage] Determined role from URL path:', 'employee');
       return 'employee';
     } else if (currentPath.includes('/client') || currentPath.includes('/clogin')) {
-      console.log('🔑 [RoleBasedStorage] Determined role from URL path:', 'client');
+      logger.debug('🔑 [RoleBasedStorage] Determined role from URL path:', 'client');
       return 'client';
     }
 
-    console.log('⚠️ [RoleBasedStorage] Could not determine role from storage or URL path');
+    logger.warn('⚠️ [RoleBasedStorage] Could not determine role from storage or URL path');
     return undefined;
   }
 
@@ -116,7 +117,7 @@ export class RoleBasedStorage {
             }
           });
 
-          console.log(`✅ Migrated legacy session data to ${role}-based storage`);
+          logger.info(`✅ Migrated legacy session data to ${role}-based storage`);
         }
       } catch (e) {
         console.warn('Could not migrate legacy session data:', e);

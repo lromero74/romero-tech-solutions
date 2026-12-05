@@ -36,6 +36,7 @@ describe('authService.signUpAdmin', () => {
   });
 
   it('surfaces bootstrap failures instead of fake success', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: false,
       status: 403,
@@ -44,5 +45,9 @@ describe('authService.signUpAdmin', () => {
     await expect(
       authService.signUpAdmin({ name: 'X', email: 'x@example.com', password: 'Str0ng!Passw0rd' })
     ).rejects.toThrow(/already exists/);
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Error signing up admin:',
+      expect.objectContaining({ message: 'An admin already exists' })
+    );
   });
 });

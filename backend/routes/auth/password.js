@@ -105,6 +105,7 @@ router.post('/reset-password', async (req, res) => {
     // Get user info for validation
     let userInfo = {};
     try {
+      let userType = 'employee';
       let userResult = await query(`
         SELECT email, first_name, last_name FROM employees WHERE id = (
           SELECT user_id FROM password_reset_tokens WHERE email = $1 AND reset_code = $2
@@ -112,6 +113,7 @@ router.post('/reset-password', async (req, res) => {
       `, [email, resetCode]);
 
       if (userResult.rows.length === 0) {
+        userType = 'client';
         userResult = await query(`
           SELECT email, first_name, last_name FROM users WHERE id = (
             SELECT user_id FROM password_reset_tokens WHERE email = $1 AND reset_code = $2
@@ -125,7 +127,8 @@ router.post('/reset-password', async (req, res) => {
           name: `${user.first_name} ${user.last_name}`,
           email: user.email,
           firstName: user.first_name,
-          lastName: user.last_name
+          lastName: user.last_name,
+          userType
         };
       }
     } catch (error) {
@@ -358,7 +361,8 @@ router.post('/claim-setup-invite', async (req, res) => {
       name: `${user.first_name} ${user.last_name}`,
       email: user.email,
       firstName: user.first_name,
-      lastName: user.last_name
+      lastName: user.last_name,
+      userType: 'client'
     });
     if (!validation.isValid) {
       return res.status(400).json({
@@ -614,7 +618,8 @@ router.post('/change-password', async (req, res) => {
       name: `${user.first_name} ${user.last_name}`,
       email: user.email,
       firstName: user.first_name,
-      lastName: user.last_name
+      lastName: user.last_name,
+      userType: user.user_type
     });
 
     if (!validation.isValid) {

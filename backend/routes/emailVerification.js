@@ -527,7 +527,9 @@ router.get('/client-password-requirements', async (req, res) => {
         requireLowercase: requirements.requireLowercase,
         requireNumbers: requirements.requireNumbers,
         requireSpecialCharacters: requirements.requireSpecialCharacters,
-        specialCharacterSet: requirements.specialCharacterSet
+        specialCharacterSet: requirements.specialCharacterSet,
+        preventCommonPasswords: requirements.preventCommonPasswords,
+        preventUserInfoInPassword: requirements.preventUserInfoInPassword
       }
     });
 

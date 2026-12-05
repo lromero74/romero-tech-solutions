@@ -47,6 +47,8 @@ const SELF_RECORD = {
 
 describe('EmployeeSelfProfileModal (T4)', () => {
   beforeEach(() => {
+    // Realistic URL context so RoleBasedStorage can determine the role (no 'could not determine role' warning).
+    window.history.pushState({}, '', '/employee');
     jest.clearAllMocks();
     mockedGetUsers.mockResolvedValue({ users: [SELF_RECORD], pagination: {} } as never);
     mockedUpdateUser.mockResolvedValue({ id: 'emp-self-1' } as never);

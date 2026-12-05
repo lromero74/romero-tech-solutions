@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useEnhancedAuth } from '../contexts/EnhancedAuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { Lock, Eye, EyeOff, CheckCircle, AlertCircle, Check, X } from 'lucide-react';
+import { Lock, Eye, EyeOff, CheckCircle, AlertCircle, Check, X, Info } from 'lucide-react';
 import { authService } from '../services/authService';
 import {
   DEFAULT_PASSWORD_REQUIREMENTS,
@@ -27,6 +27,7 @@ const ClientSetupInvite: React.FC<ClientSetupInviteProps> = ({ onSuccess }) => {
   const [showConfirm, setShowConfirm] = useState(false);
   const [requirements, setRequirements] = useState<PasswordComplexityRequirements>(DEFAULT_PASSWORD_REQUIREMENTS);
   const [formError, setFormError] = useState('');
+  const [formFeedback, setFormFeedback] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [claimed, setClaimed] = useState(false);
   const { setUserFromTrustedDevice } = useEnhancedAuth();
@@ -77,15 +78,26 @@ const ClientSetupInvite: React.FC<ClientSetupInviteProps> = ({ onSuccess }) => {
   }, []);
 
   const strength = evaluatePasswordStrength(newPassword, requirements, { email });
+  // Mirrors the server rule: name/email fields of 3+ characters, case-insensitive substring.
+  const lowerPassword = newPassword.toLowerCase();
+  const containsPersonalInfo = [firstName, email].some(
+    (v) => v.trim().length >= 3 && lowerPassword.includes(v.trim().toLowerCase())
+  );
+  // Only enforced client-side when the active policy turns the rule on (server is authoritative).
+  const noPersonalInfo = !requirements.preventUserInfoInPassword
+    || (strength.meets.noUserInfo !== false && !containsPersonalInfo);
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
-  const canSubmit = verifyState === 'ready' && strength.isValid && passwordsMatch && !isSubmitting;
+  const canSubmit = verifyState === 'ready' && strength.isValid && noPersonalInfo && passwordsMatch && !isSubmitting;
 
-  const checklist: Array<{ label: string; met: boolean }> = [
+  const checklist: Array<{ label: string; met: boolean; info?: boolean }> = [
     { label: `At least ${requirements.minLength} characters`, met: strength.meets.minLength },
     ...(requirements.requireUppercase ? [{ label: 'One uppercase letter (A-Z)', met: strength.meets.hasUppercase }] : []),
     ...(requirements.requireLowercase ? [{ label: 'One lowercase letter (a-z)', met: strength.meets.hasLowercase }] : []),
     ...(requirements.requireNumbers ? [{ label: 'One number (0-9)', met: strength.meets.hasNumber }] : []),
     ...(requirements.requireSpecialCharacters ? [{ label: 'One special character', met: strength.meets.hasSpecialChar }] : []),
+    ...(requirements.preventUserInfoInPassword ? [{ label: t('setupInvite.rule.noPersonalInfo'), met: newPassword.length > 0 && noPersonalInfo }] : []),
+    // Common passwords are only known server-side: informational, never shown as pass/fail.
+    ...(requirements.preventCommonPasswords ? [{ label: t('setupInvite.rule.notCommon'), met: false, info: true }] : []),
   ];
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -100,6 +112,7 @@ const ClientSetupInvite: React.FC<ClientSetupInviteProps> = ({ onSuccess }) => {
     }
     setIsSubmitting(true);
     setFormError('');
+    setFormFeedback([]);
     try {
       const result = await authService.claimSetupInvite(token, newPassword.slice(0, 256));
       setClaimed(true);
@@ -110,6 +123,8 @@ const ClientSetupInvite: React.FC<ClientSetupInviteProps> = ({ onSuccess }) => {
       }, 1200);
     } catch (error: unknown) {
       setFormError(error instanceof Error ? error.message : t('setupInvite.linkInvalid'));
+      const feedback = (error as Error & { feedback?: unknown }).feedback;
+      setFormFeedback(Array.isArray(feedback) ? feedback.filter((f): f is string => typeof f === 'string') : []);
       setIsSubmitting(false);
     }
   };
@@ -152,6 +167,13 @@ const ClientSetupInvite: React.FC<ClientSetupInviteProps> = ({ onSuccess }) => {
         {formError && (
           <div className="rounded-md bg-red-500/15 border border-red-400/30 p-4">
             <p className="text-sm text-red-100">{formError}</p>
+            {formFeedback.length > 0 && (
+              <ul className="mt-2 list-disc list-inside space-y-1">
+                {formFeedback.map((line, i) => (
+                  <li key={i} className="text-xs text-red-100">{line}</li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
 
@@ -221,7 +243,9 @@ const ClientSetupInvite: React.FC<ClientSetupInviteProps> = ({ onSuccess }) => {
           <ul className="space-y-1">
             {checklist.map((item) => (
               <li key={item.label} className="flex items-center text-xs">
-                {item.met
+                {item.info
+                  ? <Info className="h-4 w-4 text-blue-300 mr-2 flex-shrink-0" />
+                  : item.met
                   ? <Check className="h-4 w-4 text-green-400 mr-2 flex-shrink-0" />
                   : <X className="h-4 w-4 text-gray-400 mr-2 flex-shrink-0" />}
                 <span className={item.met ? 'text-green-200' : 'text-gray-300'}>{item.label}</span>

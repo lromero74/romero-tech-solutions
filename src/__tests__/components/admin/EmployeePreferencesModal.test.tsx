@@ -37,6 +37,8 @@ function renderWithTheme() {
 
 describe('EmployeePreferencesModal (T5)', () => {
   beforeEach(() => {
+    // Realistic URL context so RoleBasedStorage can determine the role (no 'could not determine role' warning).
+    window.history.pushState({}, '', '/employee');
     jest.clearAllMocks();
     localStorage.clear();
     document.documentElement.classList.remove('dark');

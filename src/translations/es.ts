@@ -387,6 +387,8 @@ export const esTranslations = {
   'setupInvite.linkUsed': 'Este enlace de invitación ya fue utilizado. Inicia sesión o pide a tu administrador una nueva invitación.',
   'setupInvite.missingToken': 'No se proporcionó un enlace de invitación. Abre el enlace de tu correo de invitación.',
   'setupInvite.requirementsHint': 'Tu contraseña debe cumplir todos los requisitos siguientes.',
+  'setupInvite.rule.noPersonalInfo': 'No contiene tu nombre ni tu correo electrónico',
+  'setupInvite.rule.notCommon': 'No es una contraseña de uso común (se comprueba al enviar)',
 
   // SMS MFA specific
   'login.mfa.sms.codeSentToPhone': 'Código de verificación enviado a su teléfono',

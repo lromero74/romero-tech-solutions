@@ -37,6 +37,7 @@ export async function createBootstrapAdmin({ name, email, password }) {
   // Authoritative server-side complexity policy (same as password reset).
   const passwordCheck = await validatePasswordComplexity(password || '', {
     email: cleanEmail,
+    userType: 'employee',
   });
   if (!passwordCheck.isValid) {
     const err = new Error('Password does not meet complexity requirements');

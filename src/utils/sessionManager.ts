@@ -1,3 +1,5 @@
+import { logger } from './logger';
+
 interface SessionConfig {
   timeout: number; // in minutes
   warningTime: number; // in minutes before timeout to show warning
@@ -84,7 +86,7 @@ class SessionManager {
 
   initSession(config: SessionConfig) {
     const now = Date.now();
-    console.log(`🚀 Initializing session with config:`, config);
+    logger.debug(`🚀 Initializing session with config:`, config);
     this.sessionData = {
       lastActivity: now,
       config,
@@ -96,7 +98,7 @@ class SessionManager {
 
     // Log the time until expiry after initialization
     const timeUntilExpiry = this.getTimeUntilExpiry();
-    console.log(`🕒 Session initialized - expires in ${timeUntilExpiry} minutes`);
+    logger.debug(`🕒 Session initialized - expires in ${timeUntilExpiry} minutes`);
   }
 
   updateActivity() {
@@ -128,7 +130,7 @@ class SessionManager {
     // Check if we're close to session expiration (less than 2 minutes left)
     const timeUntilExpirySeconds = this.getTimeUntilExpiryInSeconds();
     if (timeUntilExpirySeconds < 120) { // Less than 2 minutes
-      console.log('🔄 Close to session expiration - forcing immediate server sync');
+      logger.debug('🔄 Close to session expiration - forcing immediate server sync');
       this.firstDebouncedCall = 0;
       if (this.debounceTimeoutId) {
         clearTimeout(this.debounceTimeoutId);
@@ -145,7 +147,7 @@ class SessionManager {
 
     // If we've been debouncing for too long, force a sync immediately
     if (now - this.firstDebouncedCall >= this.MAX_DEBOUNCE_WAIT) {
-      console.log('🔄 Max debounce wait reached - forcing server sync');
+      logger.debug('🔄 Max debounce wait reached - forcing server sync');
       this.firstDebouncedCall = 0; // Reset
       if (this.debounceTimeoutId) {
         clearTimeout(this.debounceTimeoutId);
@@ -186,7 +188,7 @@ class SessionManager {
         if (this.onSessionWarning) {
           // Fix: timeLeft should be the remaining time until session expires (warningTime minutes)
           const timeLeft = warningTime; // This is the time left when warning shows
-          console.log(`⚠️ Session warning triggered - ${timeLeft} minutes remaining`);
+          logger.warn(`⚠️ Session warning triggered - ${timeLeft} minutes remaining`);
           this.onSessionWarning(timeLeft);
         }
       }, timeoutMs - warningMs);
@@ -194,22 +196,22 @@ class SessionManager {
 
     // Schedule timeout
     this.timeoutId = setTimeout(() => {
-      console.log(`🔴 Session timeout triggered - expiring session`);
+      logger.info(`🔴 Session timeout triggered - expiring session`);
       this.expireSession();
     }, timeoutMs);
   }
 
   private async expireSession() {
-    console.log(`🔴 EXPIRE SESSION: Starting session expiration process`);
+    logger.info(`🔴 EXPIRE SESSION: Starting session expiration process`);
 
     // Before expiring locally, check with server to confirm session is actually expired
     try {
-      console.log(`🔴 EXPIRE SESSION: Verifying session status with server...`);
+      logger.debug(`🔴 EXPIRE SESSION: Verifying session status with server...`);
       const { authService } = await import('../services/authService');
       const result = await authService.sessionHeartbeat();
 
       if (result.success && result.session?.isActive) {
-        console.log(`🔄 EXPIRE SESSION: Server says session is still active! Synchronizing...`);
+        logger.debug(`🔄 EXPIRE SESSION: Server says session is still active! Synchronizing...`);
         if (isValidServerSession(result.session)) {
           this.updateFromServerSession(result.session);
           return; // Don't expire the session, it's still valid on server
@@ -218,22 +220,22 @@ class SessionManager {
         }
       }
 
-      console.log(`🔴 EXPIRE SESSION: Server confirms session is expired`);
+      logger.debug(`🔴 EXPIRE SESSION: Server confirms session is expired`);
     } catch (error) {
       console.warn(`⚠️ EXPIRE SESSION: Could not verify with server, proceeding with local expiry:`, error);
     }
 
     if (this.sessionData) {
-      console.log(`🔴 EXPIRE SESSION: Setting session to inactive`);
+      logger.debug(`🔴 EXPIRE SESSION: Setting session to inactive`);
       this.sessionData.isActive = false;
       this.saveSession();
     }
 
-    console.log(`🔴 EXPIRE SESSION: Calling onSessionExpired callback`);
+    logger.debug(`🔴 EXPIRE SESSION: Calling onSessionExpired callback`);
     if (this.onSessionExpired) {
       this.onSessionExpired();
     } else {
-      console.log(`🔴 EXPIRE SESSION: No onSessionExpired callback set!`);
+      logger.debug(`🔴 EXPIRE SESSION: No onSessionExpired callback set!`);
     }
   }
 
@@ -253,7 +255,7 @@ class SessionManager {
   updateConfig(config: Partial<SessionConfig>) {
     if (!this.sessionData) return;
 
-    console.log(`⚙️ Updating session config:`, {
+    logger.debug(`⚙️ Updating session config:`, {
       old: this.sessionData.config,
       new: { ...this.sessionData.config, ...config }
     });
@@ -386,22 +388,22 @@ class SessionManager {
     // Reduced server sync logging to prevent spam
     const difference = Math.abs(serverExpiresAt - clientExpiresAt) / 1000;
     if (difference > 30) { // Only log significant differences
-      console.log('🔄 Server session sync - significant difference:', difference + 's');
+      logger.debug('🔄 Server session sync - significant difference:', difference + 's');
     }
 
     // Synchronize client session with server session state
     // If there's a significant difference, trust the server's session state
     if (Math.abs(serverExpiresAt - clientExpiresAt) > 30000) { // 30 second tolerance
-      console.log('🔄 Adjusting client session based on server state');
-      console.log(`🔄 Server expires at: ${new Date(serverExpiresAt).toLocaleTimeString()}`);
-      console.log(`🔄 Client expires at: ${new Date(clientExpiresAt).toLocaleTimeString()}`);
+      logger.debug('🔄 Adjusting client session based on server state');
+      logger.debug(`🔄 Server expires at: ${new Date(serverExpiresAt).toLocaleTimeString()}`);
+      logger.debug(`🔄 Client expires at: ${new Date(clientExpiresAt).toLocaleTimeString()}`);
 
       // Adjust the last activity time to match server expectations
       this.sessionData.lastActivity = serverExpiresAt - (this.sessionData.config.timeout * 60 * 1000);
       this.saveSession();
       this.scheduleTimeout(); // Re-schedule with adjusted time
 
-      console.log('🔄 Client session synchronized with server');
+      logger.debug('🔄 Client session synchronized with server');
     }
   }
 

@@ -1,10 +1,19 @@
 import '@testing-library/jest-dom';
 
 // Mock environment variables
+process.env.MODE = 'test'; // read by utils/logger (import.meta.env.MODE) to quiet routine logs
 process.env.VITE_API_BASE_URL = 'http://localhost:3001/api';
 process.env.VITE_AWS_REGION = 'us-east-1';
 process.env.VITE_AWS_USER_POOL_ID = 'test-pool-id';
 process.env.VITE_AWS_USER_POOL_CLIENT_ID = 'test-client-id';
+
+// jsdom has no fetch; ApiService's constructor calls it. A plain function (not
+// jest.fn) so restoreMocks/clearMocks cannot reset it. Tests that set
+// global.fetch themselves simply replace it.
+if (typeof globalThis.fetch === 'undefined') {
+  globalThis.fetch = (() =>
+    Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true, csrfToken: 'test-csrf-token' }) })) as unknown as typeof fetch;
+}
 
 // Mock window.matchMedia
 Object.defineProperty(window, 'matchMedia', {

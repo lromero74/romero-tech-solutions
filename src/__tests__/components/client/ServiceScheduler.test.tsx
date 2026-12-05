@@ -39,6 +39,8 @@ const ACTIVE_CLASS = 'bg-blue-600';
 
 describe('ServiceScheduler - calendar view toggle', () => {
   beforeEach(() => {
+    // Realistic URL context so RoleBasedStorage can determine the role (no 'could not determine role' warning).
+    window.history.pushState({}, '', '/clogin');
     jest.clearAllMocks();
     (global.fetch as jest.Mock).mockResolvedValue({
       ok: true,

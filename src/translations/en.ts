@@ -387,6 +387,8 @@ export const enTranslations = {
   'setupInvite.linkUsed': 'This invitation link has already been used. Please sign in, or ask your administrator for a new invitation.',
   'setupInvite.missingToken': 'No invitation link was provided. Please open the link from your invitation email.',
   'setupInvite.requirementsHint': 'Your password must meet all the requirements below.',
+  'setupInvite.rule.noPersonalInfo': "Doesn't contain your name or email",
+  'setupInvite.rule.notCommon': 'Not a commonly used password (checked when you submit)',
 
   // SMS MFA specific
   'login.mfa.sms.codeSentToPhone': 'Verification code sent to your phone',

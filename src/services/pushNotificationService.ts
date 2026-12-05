@@ -3,6 +3,8 @@
  * Handles PWA push notification permissions and subscriptions
  */
 
+import { logger } from '../utils/logger';
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
 // Convert base64 to Uint8Array for the VAPID public key
@@ -46,7 +48,7 @@ class PushNotificationService {
       // If we're in a PWA with Service Worker and Push Manager, assume iOS 16.4+
       // (older iOS versions wouldn't have these APIs in PWA mode)
       if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) {
-        console.log('📱 iOS PWA with push support detected');
+        logger.debug('📱 iOS PWA with push support detected');
         return true;
       }
       // Fallback: try to check iOS version
@@ -97,7 +99,7 @@ class PushNotificationService {
    */
   async registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
     if (!('serviceWorker' in navigator)) {
-      console.log('Service workers are not supported');
+      logger.debug('Service workers are not supported');
       return null;
     }
 
@@ -106,16 +108,16 @@ class PushNotificationService {
       const existingRegistration = await navigator.serviceWorker.getRegistration();
       if (existingRegistration) {
         this.registration = existingRegistration;
-        console.log('Service worker already registered');
+        logger.debug('Service worker already registered');
         // For iOS PWAs, ensure the service worker is active
         if (this.isIOSPWA() && existingRegistration.active) {
-          console.log('📱 iOS PWA: Service worker is active');
+          logger.debug('📱 iOS PWA: Service worker is active');
         }
         return existingRegistration;
       }
 
       // Register new service worker
-      console.log('Registering new service worker...');
+      logger.debug('Registering new service worker...');
       const registration = await navigator.serviceWorker.register('/sw.js', {
         scope: '/'
       });
@@ -124,14 +126,14 @@ class PushNotificationService {
       await navigator.serviceWorker.ready;
 
       this.registration = registration;
-      console.log('Service worker registered successfully');
+      logger.debug('Service worker registered successfully');
 
       // Log additional info for debugging
       if (this.isIOSPWA()) {
-        console.log('📱 iOS PWA detected:');
-        console.log('- iOS Version:', this.getIOSVersion());
-        console.log('- PushManager available:', 'PushManager' in window);
-        console.log('- Registration pushManager:', !!registration.pushManager);
+        logger.debug('📱 iOS PWA detected:');
+        logger.debug('- iOS Version:', this.getIOSVersion());
+        logger.debug('- PushManager available:', 'PushManager' in window);
+        logger.debug('- Registration pushManager:', !!registration.pushManager);
       }
 
       return registration;
@@ -159,7 +161,7 @@ class PushNotificationService {
     // On iOS, we need to check if we're in a PWA
     if (this.isIOSPWA() || window.location.protocol === 'https:') {
       const permission = await Notification.requestPermission();
-      console.log('Notification permission:', permission);
+      logger.debug('Notification permission:', permission);
       return permission;
     } else {
       throw new Error('Push notifications require HTTPS or PWA installation');
@@ -172,7 +174,7 @@ class PushNotificationService {
   async subscribe(): Promise<void> {
     // Special handling for iOS PWAs
     if (this.isIOSPWA()) {
-      console.log('📱 Detected iOS PWA, using iOS-specific subscription flow');
+      logger.debug('📱 Detected iOS PWA, using iOS-specific subscription flow');
 
       // Register service worker first (required for iOS)
       const registration = await this.registerServiceWorker();
@@ -222,7 +224,7 @@ class PushNotificationService {
       });
 
       this.subscription = subscription;
-      console.log('Push subscription created:', subscription);
+      logger.debug('Push subscription created:', subscription);
 
       // Send subscription to server
       await this.sendSubscriptionToServer(subscription);
@@ -262,7 +264,7 @@ class PushNotificationService {
       throw new Error(error.error || 'Failed to register subscription');
     }
 
-    console.log('Subscription sent to server successfully');
+    logger.debug('Subscription sent to server successfully');
   }
 
   /**
@@ -297,7 +299,7 @@ class PushNotificationService {
               endpoint: this.subscription.endpoint
             })
           });
-          console.log('Unsubscribed from push notifications');
+          logger.debug('Unsubscribed from push notifications');
         } catch (error) {
           console.error('Failed to notify server of unsubscription:', error);
         }
@@ -328,26 +330,26 @@ class PushNotificationService {
    * Get session token from AWS Amplify or localStorage
    */
   private async getSessionToken(): Promise<string | null> {
-    console.log('🔍 Getting session token...');
+    logger.debug('🔍 Getting session token...');
 
     // Check for AWS Amplify authentication (employee login)
     try {
-      console.log('📱 Attempting to get AWS Amplify session...');
+      logger.debug('📱 Attempting to get AWS Amplify session...');
       const { fetchAuthSession } = await import('aws-amplify/auth');
       const session = await fetchAuthSession();
-      console.log('📱 AWS Amplify session:', session);
+      logger.debug('📱 AWS Amplify session:', session);
 
       if (session?.tokens?.idToken) {
-        console.log('✅ Found AWS Amplify idToken');
+        logger.debug('✅ Found AWS Amplify idToken');
         return session.tokens.idToken.toString();
       } else if (session?.tokens?.accessToken) {
-        console.log('✅ Found AWS Amplify accessToken (using as fallback)');
+        logger.debug('✅ Found AWS Amplify accessToken (using as fallback)');
         return session.tokens.accessToken.toString();
       } else {
-        console.log('❌ AWS Amplify session exists but no tokens found');
+        logger.debug('❌ AWS Amplify session exists but no tokens found');
       }
     } catch (e) {
-      console.log('❌ AWS Amplify error:', e);
+      logger.debug('❌ AWS Amplify error:', e);
     }
 
     // Fallback to traditional session tokens
@@ -356,7 +358,7 @@ class PushNotificationService {
     for (const role of possibleRoles) {
       const roleToken = localStorage.getItem(`${role}_sessionToken`);
       if (roleToken) {
-        console.log(`✅ Found ${role} session token`);
+        logger.debug(`✅ Found ${role} session token`);
         return roleToken;
       }
     }
@@ -364,12 +366,12 @@ class PushNotificationService {
     // Check non-prefixed tokens
     const plainToken = localStorage.getItem('sessionToken');
     if (plainToken) {
-      console.log('✅ Found plain session token');
+      logger.debug('✅ Found plain session token');
       return plainToken;
     }
 
-    console.log('❌ No session token found in any location');
-    console.log('Checked localStorage keys:', Object.keys(localStorage).filter(k => k.includes('Token')));
+    logger.debug('❌ No session token found in any location');
+    logger.debug('Checked localStorage keys:', Object.keys(localStorage).filter(k => k.includes('Token')));
     return null;
   }
 
@@ -426,7 +428,7 @@ class PushNotificationService {
    * Send test notification (admin only)
    */
   async sendTestNotification(): Promise<void> {
-    console.log('📮 Sending test notification...');
+    logger.debug('📮 Sending test notification...');
     const sessionToken = await this.getSessionToken();
 
     if (!sessionToken) {
@@ -434,8 +436,8 @@ class PushNotificationService {
       throw new Error('No session token found. Please log in.');
     }
 
-    console.log('📤 Sending request to:', `${API_BASE_URL}/push/test`);
-    console.log('🔑 Using token:', sessionToken.substring(0, 20) + '...');
+    logger.debug('📤 Sending request to:', `${API_BASE_URL}/push/test`);
+    logger.debug('🔑 Using token:', sessionToken.substring(0, 20) + '...');
 
     const response = await fetch(`${API_BASE_URL}/push/test`, {
       method: 'POST',
@@ -445,7 +447,7 @@ class PushNotificationService {
       credentials: 'include'
     });
 
-    console.log('📥 Response status:', response.status);
+    logger.debug('📥 Response status:', response.status);
 
     if (!response.ok) {
       const error = await response.json();
@@ -453,7 +455,7 @@ class PushNotificationService {
       throw new Error(error.error || 'Failed to send test notification');
     }
 
-    console.log('✅ Test notification sent successfully');
+    logger.debug('✅ Test notification sent successfully');
   }
 
   /**

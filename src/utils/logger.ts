@@ -5,6 +5,8 @@
 
 const isDevelopment = import.meta.env.DEV || import.meta.env.MODE === 'development';
 const isProduction = import.meta.env.PROD || import.meta.env.MODE === 'production';
+// Jest sets MODE=test (src/test-utils/setup.ts); Vite/Vitest set it natively.
+const isTest = import.meta.env.MODE === 'test';
 
 /**
  * Log levels for controlling verbosity
@@ -17,8 +19,13 @@ export enum LogLevel {
   TRACE = 4,    // Very verbose (all operations, emoji logs)
 }
 
-// Set default log level based on environment
-const currentLogLevel: LogLevel = isProduction ? LogLevel.INFO : LogLevel.TRACE;
+// Set default log level based on environment.
+// Tests keep WARN/ERROR visible but silence routine info/debug/trace chatter.
+const currentLogLevel: LogLevel = isProduction
+  ? LogLevel.INFO
+  : isTest
+    ? LogLevel.WARN
+    : LogLevel.TRACE;
 
 /**
  * Conditional logger that respects environment and log levels

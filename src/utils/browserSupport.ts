@@ -1,5 +1,7 @@
 // Browser support utilities to handle Firefox compatibility issues
 
+import { logger } from './logger';
+
 export const detectBrowser = () => {
   const userAgent = navigator.userAgent.toLowerCase();
 
@@ -74,7 +76,7 @@ export const createFallbackIcon = (iconName: string) => {
 export const firefoxDebugLog = (message: string, data?: unknown) => {
   const browser = detectBrowser();
   if (browser.isFirefox) {
-    console.log(`🦊 Firefox Debug: ${message}`, data || '');
+    logger.debug(`🦊 Firefox Debug: ${message}`, data || '');
   }
 };
 

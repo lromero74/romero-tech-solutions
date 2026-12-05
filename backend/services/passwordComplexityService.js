@@ -245,11 +245,13 @@ export class PasswordComplexityService {
   }
 
   /**
-   * Validate password against current requirements
+   * Validate password against the active requirements for userInfo.userType
+   * ('client' or 'employee'; anything else, or omitted, means 'employee').
    */
   async validatePassword(password, userInfo = {}) {
     try {
-      const requirements = await this.getPasswordComplexityRequirements();
+      const userType = userInfo && userInfo.userType === 'client' ? 'client' : 'employee';
+      const requirements = await this.getPasswordComplexityRequirements(userType);
       const feedback = [];
       let score = 0;
 
