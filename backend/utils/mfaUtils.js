@@ -281,16 +281,16 @@ export async function storePasswordResetToken(userId, userType, email, resetToke
   try {
     const expiresAt = new Date(Date.now() + expirationMinutes * 60 * 1000);
 
-    // Create or update password reset token table (drop and recreate to fix schema)
+    // Ensure the table exists (non-destructive: never drop, existing rows are kept).
+    // Column types match migrations/20261204_widen_password_reset_token_columns.sql.
     await query(`
-      DROP TABLE IF EXISTS password_reset_tokens;
-      CREATE TABLE password_reset_tokens (
+      CREATE TABLE IF NOT EXISTS password_reset_tokens (
         id SERIAL PRIMARY KEY,
         user_id VARCHAR(255) NOT NULL,
         user_type VARCHAR(20) NOT NULL,
         email VARCHAR(255) NOT NULL,
-        reset_token VARCHAR(255) NOT NULL,
-        reset_code VARCHAR(10) NOT NULL,
+        reset_token TEXT NOT NULL,
+        reset_code VARCHAR(32) NOT NULL,
         expires_at TIMESTAMP NOT NULL,
         used BOOLEAN DEFAULT FALSE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
