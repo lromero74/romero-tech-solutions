@@ -9,7 +9,6 @@ const { TsJestTransformer } = require('ts-jest');
 
 const baseTransformer = new TsJestTransformer({
   tsconfig: '<rootDir>/tsconfig.test.json',
-  isolatedModules: true,
   diagnostics: {
     ignoreCodes: [
       1343, 151001, 2339, 2322, 2345, 7006, 18046, 2532, 2367, 6133, 6196,

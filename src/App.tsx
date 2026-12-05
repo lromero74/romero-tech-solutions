@@ -53,6 +53,12 @@ function AppContent() {
     return initialPage;
   });
 
+  // Decide once, from the landing URL, whether this is a setup-invite visit so
+  // later URL rewrites/re-renders can't flip ClientSetupInvite to ClientLogin.
+  const [isSetupInviteVisit, setIsSetupInviteVisit] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.location.pathname.startsWith('/clogin/setup')
+  );
+
   const { isLoading, isAuthenticated, isAdmin, isTechnician, isExecutive, isSales, isClient, isSigningOut, authUser } = useEnhancedAuth();
 
   // Log whenever currentPage changes to track navigation
@@ -207,10 +213,10 @@ function AppContent() {
           </ClientLanguageProvider>
         );
       }
-      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/clogin/setup')) {
+      if (isSetupInviteVisit) {
         return (
           <ClientThemeProvider>
-            <ClientSetupInvite onSuccess={() => setCurrentPage('dashboard')} />
+            <ClientSetupInvite onSuccess={() => { setIsSetupInviteVisit(false); setCurrentPage('dashboard'); }} />
           </ClientThemeProvider>
         );
       }

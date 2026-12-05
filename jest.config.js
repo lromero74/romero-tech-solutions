@@ -13,6 +13,11 @@ const config = {
     '\\.(gif|ttf|eot|svg|png|jpg|jpeg)$': '<rootDir>/src/__mocks__/fileMock.js'
   },
 
+  // Ignore git worktrees under .claude/ (duplicate manual mocks / duplicate tests)
+  modulePathIgnorePatterns: ['<rootDir>/.claude/'],
+  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/.claude/'],
+  watchPathIgnorePatterns: ['<rootDir>/.claude/'],
+
   // File extensions
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json'],
 

@@ -53,8 +53,15 @@ describe('browserSupport', () => {
         throw new Error('blocked by CSP');
       });
 
+    // The probe failure is logged by design; assert it instead of leaking it into test output.
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
     expect(browserSupport.isFirefoxWithModuleIssues()).toBe(true);
     expect(createElementSpy).toHaveBeenCalledWith('script');
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Firefox dynamic import issues detected'),
+      expect.any(Error)
+    );
   });
 
   test('checkFirefoxCompatibility returns a structured result', () => {

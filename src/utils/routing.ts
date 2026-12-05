@@ -125,6 +125,19 @@ export const updateUrlForPage = (page: AppPage): void => {
   }
 
   const currentPath = window.location.pathname;
+
+  // The setup-invite link (/clogin/setup?token=...) maps to the 'clogin'
+  // page but must keep its path and query string; rewriting to /clogin
+  // would drop the token and flip the UI to the normal login form.
+  if (
+    page === 'clogin' &&
+    (currentPath === '/clogin/setup' ||
+      currentPath.startsWith('/clogin/setup?') ||
+      currentPath.startsWith('/clogin/setup/'))
+  ) {
+    return;
+  }
+
   const expectedPath = getPathFromPage(page);
 
   if (currentPath !== expectedPath) {
