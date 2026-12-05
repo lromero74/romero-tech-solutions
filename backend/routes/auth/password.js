@@ -33,7 +33,7 @@ router.post('/forgot-password', async (req, res) => {
 
     // First check employees table for admin/sales/technician users
     let userResult = await query(`
-      SELECT id, email, first_name, last_name, role, 'employee' as user_type
+      SELECT id, email, first_name, last_name, 'employee' as user_type
       FROM employees
       WHERE email = $1 AND employee_status != 'terminated'
     `, [email]);
