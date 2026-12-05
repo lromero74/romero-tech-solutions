@@ -7,16 +7,26 @@ import { generateEmployeeNumber, updateEmployeeRoles } from '../../utils/adminHe
 // admin role — the old Cognito-only signup produced accounts that could
 // never sign in. Single-use by construction: refused once any admin exists.
 
-export async function hasAnyAdmin(queryFn = query) {
+// Roles that make a deployment "already bootstrapped". Executive counts: the
+// owner may legitimately hold only an executive login (no 'admin' role holder),
+// and a zero-'admin' state must never reopen first-admin signup.
+export const BOOTSTRAP_GATE_ROLES = ['admin', 'executive'];
+
+export async function countPrivilegedEmployees(queryFn = query) {
   const result = await queryFn(
     `SELECT COUNT(DISTINCT e.id) as admin_count
      FROM employees e
      JOIN employee_roles er ON e.id = er.employee_id
      JOIN roles r ON er.role_id = r.id
-     WHERE r.name = $1 AND r.is_active = true`,
-    ['admin']
+     WHERE r.name = ANY($1) AND r.is_active = true
+       AND e.is_active = true AND e.soft_delete = false`,
+    [BOOTSTRAP_GATE_ROLES]
   );
-  return parseInt(result.rows[0].admin_count) > 0;
+  return parseInt(result.rows[0].admin_count);
+}
+
+export async function hasAnyAdmin(queryFn = query) {
+  return (await countPrivilegedEmployees(queryFn)) > 0;
 }
 
 function splitName(name) {

@@ -32,7 +32,7 @@ import {
   clearFailedAttempts,
   checkFailedAttempts
 } from './attemptTracker.js';
-import { hasAnyAdmin, createBootstrapAdmin } from './bootstrap.js';
+import { hasAnyAdmin, countPrivilegedEmployees, createBootstrapAdmin } from './bootstrap.js';
 
 const router = express.Router();
 
@@ -535,16 +535,8 @@ router.post('/bootstrap-admin', employeeLoginLimiter, async (req, res) => {
 // GET /api/auth/check-admin - Check if admin users exist
 router.get('/check-admin', async (req, res) => {
   try {
-    // Check if any admin users exist in the employees table using normalized roles
-    const adminResult = await query(`
-      SELECT COUNT(DISTINCT e.id) as admin_count
-      FROM employees e
-      JOIN employee_roles er ON e.id = er.employee_id
-      JOIN roles r ON er.role_id = r.id
-      WHERE r.name = $1 AND r.is_active = true
-    `, ['admin']);
-
-    const adminCount = parseInt(adminResult.rows[0].admin_count);
+    // Same predicate as the bootstrap-admin gate (admin OR executive, active, not deleted)
+    const adminCount = await countPrivilegedEmployees();
     const hasAdmins = adminCount > 0;
 
     res.status(200).json({
