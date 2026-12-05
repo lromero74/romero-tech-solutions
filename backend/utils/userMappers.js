@@ -41,6 +41,8 @@ export function mapDatabaseToResponseUser(user) {
     isOutSick: user.is_out_sick || false,
     isOnOtherLeave: user.is_on_other_leave || false,
     softDelete: user.soft_delete || false,
+    // Boolean derived from `password_hash IS NULL` — never exposes the hash itself.
+    needsSetup: user.needs_setup === true,
     userType: user.user_type,
     createdAt: user.created_at,
     lastLogin: user.last_login,
@@ -193,6 +195,7 @@ export function formatUserForUI(user) {
   formatted.isOutSick = Boolean(formatted.isOutSick);
   formatted.isOnOtherLeave = Boolean(formatted.isOnOtherLeave);
   formatted.softDelete = Boolean(formatted.softDelete);
+  formatted.needsSetup = formatted.needsSetup === true;
   formatted.isAvailableForWork = Boolean(formatted.isAvailableForWork);
 
   return formatted;

@@ -9,10 +9,12 @@ import {
   Loader2,
   ChevronUp,
   ChevronDown,
-  MapPin
+  MapPin,
+  Mail
 } from 'lucide-react';
 import { themeClasses } from '../../contexts/ThemeContext';
 import { usePermission } from '../../hooks/usePermission';
+import { authService } from '../../services/authService';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
 
 interface Client {
@@ -29,6 +31,7 @@ interface Client {
   };
   isActive: boolean;
   emailVerified: boolean;
+  needsSetup?: boolean;
   createdAt: string;
   role: string;
   photo?: string;
@@ -136,6 +139,35 @@ const AdminClients: React.FC<AdminClientsProps> = ({
   const canHardDelete = checkPermission('hardDelete.users.enable');
   const canViewSoftDeleted = checkPermission('view.soft_deleted_users.enable');
   const canViewStats = checkPermission('view.user_stats.enable');
+  // No narrower row-action key exists for sending setup emails, so reuse the
+  // Add Individual keys (add.users.enable + add.businesses.enable): whoever may
+  // create individual clients may also send their setup email.
+  const canSendSetupEmail = canAddIndividual;
+
+  // Per-row setup-email send state + list-level notice
+  const [sendingSetupEmail, setSendingSetupEmail] = useState<Record<string, boolean>>({});
+  const [setupEmailNotice, setSetupEmailNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const handleSendSetupEmail = async (client: Client) => {
+    const normalized = client.email.trim().toLowerCase().slice(0, 254);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+      setSetupEmailNotice({ type: 'error', text: 'Invalid email address — setup email not sent.' });
+      return;
+    }
+    setSendingSetupEmail(prev => ({ ...prev, [client.id]: true }));
+    setSetupEmailNotice(null);
+    try {
+      await authService.forgotPassword(normalized);
+      setSetupEmailNotice({ type: 'success', text: `Password-setup email sent to ${normalized}.` });
+    } catch {
+      setSetupEmailNotice({ type: 'error', text: `Failed to send setup email to ${normalized}.` });
+    } finally {
+      setSendingSetupEmail(prev => ({ ...prev, [client.id]: false }));
+    }
+  };
 
   // Permission denied modal state
   const [permissionDenied, setPermissionDenied] = useState<{
@@ -287,6 +319,16 @@ const AdminClients: React.FC<AdminClientsProps> = ({
           )}
         </div>
       </div>
+
+      {setupEmailNotice && (
+        <div className={`p-3 rounded-md border text-sm ${
+          setupEmailNotice.type === 'success'
+            ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-800 dark:text-green-200'
+            : 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
+        }`}>
+          {setupEmailNotice.text}
+        </div>
+      )}
 
       {/* Summary Stats */}
       {canViewStats && (
@@ -604,7 +646,7 @@ const AdminClients: React.FC<AdminClientsProps> = ({
                     </td>
                     <td className={`px-2 py-3 text-sm font-medium border-r ${themeClasses.border.primary}`}>
                       {/* Show actions based on permissions */}
-                      {(canModify || canSoftDelete || canHardDelete) ? (
+                      {(canModify || canSoftDelete || canHardDelete || canSendSetupEmail) ? (
                         <div className="flex items-center space-x-2">
                           {/* Edit Button */}
                           {canModify && (
@@ -614,6 +656,22 @@ const AdminClients: React.FC<AdminClientsProps> = ({
                               title="Edit client"
                             >
                               <Edit className="w-4 h-4" />
+                            </button>
+                          )}
+
+                          {/* Send Setup Email Button (only for clients who haven't set up login) */}
+                          {canSendSetupEmail && client.needsSetup && (
+                            <button
+                              onClick={() => handleSendSetupEmail(client)}
+                              disabled={sendingSetupEmail[client.id]}
+                              className={`text-purple-600 hover:text-purple-900 ${sendingSetupEmail[client.id] ? 'opacity-50 cursor-not-allowed' : ''}`}
+                              title="Send password-setup email"
+                            >
+                              {sendingSetupEmail[client.id] ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Mail className="w-4 h-4" />
+                              )}
                             </button>
                           )}
 
@@ -848,7 +906,7 @@ const AdminClients: React.FC<AdminClientsProps> = ({
             </div>
 
             {/* Action buttons */}
-            {(canModify || canSoftDelete || canHardDelete) && (
+            {(canModify || canSoftDelete || canHardDelete || canSendSetupEmail) && (
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-200 dark:border-gray-700">
                 {/* Edit Button */}
                 {canModify && (
@@ -858,6 +916,22 @@ const AdminClients: React.FC<AdminClientsProps> = ({
                     title="Edit client"
                   >
                     <Edit className="w-5 h-5" />
+                  </button>
+                )}
+
+                {/* Send Setup Email Button (only for clients who haven't set up login) */}
+                {canSendSetupEmail && client.needsSetup && (
+                  <button
+                    onClick={() => handleSendSetupEmail(client)}
+                    disabled={sendingSetupEmail[client.id]}
+                    className={`p-2 text-purple-600 hover:text-purple-900 dark:text-purple-400 ${sendingSetupEmail[client.id] ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    title="Send password-setup email"
+                  >
+                    {sendingSetupEmail[client.id] ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <Mail className="w-5 h-5" />
+                    )}
                   </button>
                 )}
 

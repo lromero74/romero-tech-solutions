@@ -34,7 +34,7 @@ export function buildEmployeeQuery() {
            ec.email as emergency_contact_email,
            ep.file_url as profile_photo_url, ep.position_x as photo_position_x,
            ep.position_y as photo_position_y, ep.scale_factor as photo_scale, null as photo_background_color,
-           null as business_name, null as business_id, 'employee' as user_type
+           null as business_name, null as business_id, 'employee' as user_type, false as needs_setup
     FROM employees e
     LEFT JOIN employee_addresses a ON e.id = a.employee_id AND a.is_primary = true
     LEFT JOIN employee_emergency_contacts ec ON e.id = ec.employee_id AND ec.is_primary = true
@@ -73,7 +73,8 @@ export function buildClientQuery() {
            null as emergency_contact_first_name, null as emergency_contact_last_name, null as emergency_contact_relationship,
            null as emergency_contact_phone, null as emergency_contact_email, u.profile_photo_url,
            u.photo_position_x, u.photo_position_y, u.photo_scale, u.photo_background_color,
-           b.business_name as businessName, b.id as business_id, 'client' as user_type
+           b.business_name as businessName, b.id as business_id, 'client' as user_type,
+           (u.password_hash IS NULL) as needs_setup
     FROM users u
     LEFT JOIN businesses b ON u.business_id = b.id
   `;

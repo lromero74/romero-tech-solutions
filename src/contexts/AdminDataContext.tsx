@@ -30,6 +30,7 @@ export interface Client {
   businessName: string;
   isActive: boolean;
   softDelete: boolean;
+  needsSetup?: boolean;
   createdAt: string;
   updatedAt: string;
   serviceLocationAddress?: {

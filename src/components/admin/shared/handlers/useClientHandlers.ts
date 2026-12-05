@@ -51,14 +51,18 @@ export function useClientHandlers({
     setShowAddIndividualModal(false);
   };
 
-  // Create an individual client (business + HQ location + user), then trigger the
-  // standard forgot-password code email so the client can set their password.
-  // Returns the created email (plus whether the setup email sent) so the modal
-  // can show the success panel. NOTE: modal stays open; the list refreshes via
+  // Create an individual client (business + HQ location + user). The password-setup
+  // email is opt-in: only sent when sendSetupEmail is true (records-first is the
+  // default). Returns the created email plus whether the setup email was sent
+  // (emailSent=false when skipped OR when the send failed) so the modal can show
+  // the success panel. NOTE: modal stays open; the list refreshes via
   // the websocket 'created' broadcast. The modal's Done button closes it.
-  const handleCreateIndividual = async (individualData: IndividualClientData) => {
+  const handleCreateIndividual = async (individualData: IndividualClientData, sendSetupEmail = false) => {
     try {
       const result = await adminService.createIndividual(individualData);
+      if (!sendSetupEmail) {
+        return { email: result.user.email, emailSent: false };
+      }
       let emailSent = true;
       try {
         await authService.forgotPassword(result.user.email);
@@ -73,8 +77,14 @@ export function useClientHandlers({
     }
   };
 
+  const isValidEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
   const handleResendIndividualSetupEmail = async (email: string) => {
-    await authService.forgotPassword(email);
+    const normalized = email.trim().toLowerCase().slice(0, 254);
+    if (!isValidEmail(normalized)) {
+      throw new Error('Invalid email address.');
+    }
+    await authService.forgotPassword(normalized);
   };
 
   const handleCreateClient = async (clientData: unknown) => {

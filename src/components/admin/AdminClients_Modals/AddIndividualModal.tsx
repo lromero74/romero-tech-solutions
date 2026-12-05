@@ -19,7 +19,7 @@ export interface IndividualClientData {
 interface AddIndividualModalProps {
   showModal: boolean;
   onClose: () => void;
-  onSubmit: (data: IndividualClientData) => Promise<{ email: string; emailSent: boolean } | void>;
+  onSubmit: (data: IndividualClientData, sendSetupEmail: boolean) => Promise<{ email: string; emailSent: boolean } | void>;
   onResendSetupEmail: (email: string) => Promise<void>;
 }
 
@@ -46,6 +46,7 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
   onResendSetupEmail
 }) => {
   const [formData, setFormData] = useState<IndividualClientData>(emptyForm);
+  const [sendSetupEmail, setSendSetupEmail] = useState(false);
   const [serviceAreaValid, setServiceAreaValid] = useState(false);
   const [triggerValidation, setTriggerValidation] = useState<number>(0);
   const [formError, setFormError] = useState('');
@@ -60,6 +61,7 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
   useEffect(() => {
     if (!showModal) {
       setFormData(emptyForm);
+      setSendSetupEmail(false);
       setServiceAreaValid(false);
       setFormError('');
       setIsSubmitting(false);
@@ -78,6 +80,7 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
 
   const resetAndClose = useCallback(() => {
     setFormData(emptyForm);
+    setSendSetupEmail(false);
     setServiceAreaValid(false);
     setFormError('');
     setIsSubmitting(false);
@@ -89,8 +92,8 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
   }, [onClose]);
 
   const hasChanges = useCallback(() => {
-    return Object.values(formData).some(v => v !== '') || createdEmail !== null;
-  }, [formData, createdEmail]);
+    return Object.values(formData).some(v => v !== '') || createdEmail !== null || sendSetupEmail;
+  }, [formData, createdEmail, sendSetupEmail]);
 
   const handleClose = useCallback(() => {
     if (hasChanges()) {
@@ -163,12 +166,14 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      const result = await onSubmit(data);
+      const result = await onSubmit(data, sendSetupEmail);
       const email = (result && result.email) || data.email;
       setCreatedEmail(email);
       setEmailSentNotice(!result || result.emailSent !== false);
-      if (result && result.emailSent === false) {
+      if (result && result.emailSent === false && sendSetupEmail) {
         setFormError('Individual client created, but the password-setup email could not be sent. Use Resend to retry.');
+      } else {
+        setFormError('');
       }
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Failed to create individual client.');
@@ -206,6 +211,11 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
   const inputClass = `w-full px-3 py-2 border ${themeClasses.border.primary} rounded-md ${themeClasses.bg.primary} ${themeClasses.text.primary} focus:ring-2 focus:ring-blue-500 focus:border-blue-500`;
   const labelClass = `block text-sm font-medium ${themeClasses.text.secondary} mb-2`;
 
+  // Skipped (not failed): the setup email was never attempted. emailSentNotice is
+  // false here because nothing was sent, and sendSetupEmail still holds the
+  // submit-time opt-in value.
+  const setupSkipped = !emailSentNotice && !sendSetupEmail;
+
   return (
     <div className={`fixed inset-0 ${themeClasses.bg.overlay} flex items-center justify-center z-50 p-4`}>
       <div className={`relative w-full max-w-2xl max-h-full ${themeClasses.bg.modal} rounded-lg shadow-2xl border ${themeClasses.border.primary} overflow-hidden flex flex-col`}>
@@ -221,12 +231,21 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
 
         {createdEmail ? (
           <div className="p-6 overflow-y-auto flex-1">
-            <div className="flex items-center p-4 rounded-md bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 mb-4">
-              <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400 mr-3 flex-shrink-0" />
-              <p className="text-sm text-green-800 dark:text-green-200">
-                Individual client created. A password-setup email was sent to the address below.
-              </p>
-            </div>
+            {setupSkipped ? (
+              <div className="flex items-center p-4 rounded-md bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 mb-4">
+                <CheckCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 mr-3 flex-shrink-0" />
+                <p className="text-sm text-blue-800 dark:text-blue-200">
+                  Individual client added. No password-setup email was sent.
+                </p>
+              </div>
+            ) : (
+              <div className="flex items-center p-4 rounded-md bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 mb-4">
+                <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400 mr-3 flex-shrink-0" />
+                <p className="text-sm text-green-800 dark:text-green-200">
+                  Individual client created. A password-setup email was sent to the address below.
+                </p>
+              </div>
+            )}
             <label className={labelClass}>Client login email</label>
             <div className="flex gap-2">
               <input
@@ -260,7 +279,7 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
                 disabled={isResending}
                 className={`px-4 py-2 border ${themeClasses.border.primary} rounded-md text-sm font-medium ${themeClasses.text.secondary} ${themeClasses.bg.primary} ${themeClasses.bg.hover} disabled:opacity-50`}
               >
-                {isResending ? 'Resending...' : 'Resend setup email'}
+                {isResending ? 'Resending...' : (setupSkipped ? 'Send setup email' : 'Resend setup email')}
               </button>
               <button
                 type="button"
@@ -424,6 +443,21 @@ const AddIndividualModal: React.FC<AddIndividualModalProps> = ({
               onValidationChange={(isValid) => setServiceAreaValid(isValid)}
               triggerValidation={triggerValidation}
             />
+            <div className="mt-4 flex items-start gap-3">
+              <input
+                id="send-setup-email"
+                type="checkbox"
+                checked={sendSetupEmail}
+                onChange={(e) => setSendSetupEmail(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+              />
+              <label htmlFor="send-setup-email" className={`text-sm ${themeClasses.text.secondary}`}>
+                Send password-setup email
+                <span className={`block text-xs ${themeClasses.text.muted}`}>
+                  Off by default — leave unchecked to just add the client to your records. You can send it later from the client list.
+                </span>
+              </label>
+            </div>
           </div>
 
           <div className="flex justify-end space-x-3 p-6 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
