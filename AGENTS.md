@@ -23,7 +23,7 @@ proposal gets built, remove it from the doc in the same change.
 
 ## Critical Rules
 
-1. **Request permission before committing or pushing.** Once granted, proceed via `/shipit`. Release flow is GitHub origin → testbot `git pull` — never rsync individual files to prod.
+1. **Request permission before committing or pushing.** Once granted, proceed via `/shipit`. Release flow is GitHub origin → tag → `git pull --ff-only` on fedora.local → build in `rts-box` → restart (see `/shipit` step 8). Never rsync individual files to prod.
 2. **Bump three version files together.** Every user-facing commit:
    - `package.json` `"version"`
    - `public/version.json` `"version"`
@@ -40,15 +40,15 @@ proposal gets built, remove it from the doc in the same change.
 |---|---|
 | Frontend | React 19 + TypeScript + Vite + Tailwind CSS v4 |
 | Backend | Node.js 20+ + Express 5 (ES modules — `.js` with `import`/`export`) |
-| Database | PostgreSQL 15 (local on testbot, post-2026-04-24 cutover; was AWS RDS) |
+| Database | PostgreSQL 16 (dedicated instance in the `rts-box` distrobox on fedora.local, port 5434) |
 | WebSocket | socket.io |
 | Auth | JWT bearer tokens + RBAC + AWS Cognito (some flows) |
 | Payments | Stripe (live mode) |
 | Email | AWS SES (transactional via SMTP) |
 | SMS | Twilio |
 | Push | VAPID web push |
-| Hosting | testbot (single EC2, Amazon Linux 2023) |
-| SSL | Let's Encrypt via certbot |
+| Hosting | fedora.local (`rts-box` distrobox; user units `rts` + `rts-frontend`) |
+| Ingress / SSL | Cloudflare Tunnel; TLS terminates at Cloudflare's edge (no local cert) |
 
 ## Project Structure
 
@@ -56,7 +56,7 @@ proposal gets built, remove it from the doc in the same change.
 backend/
 ├── server.js                # Express app, middleware chain, route mounting
 ├── config/
-│   └── database.js          # Pg pool init, secrets-manager fallback (off in testbot)
+│   └── database.js          # Pg pool init, secrets-manager fallback (off in prod)
 ├── middleware/
 │   ├── authMiddleware.js    # JWT validation → req.session.userId
 │   ├── permissionMiddleware.js  # requirePermission('<key>') factory
@@ -116,7 +116,7 @@ src/
 ```
 
 ```
-service.sh                   # Lifecycle script (start/stop/restart --prod/build/status/logs)
+service.sh                   # LEGACY testbot lifecycle script — do not use on fedora.local
 .Codex/                     # Slash commands + agents (this file's siblings)
 ```
 
@@ -176,21 +176,22 @@ const { dayOfWeek, timeString } = timezoneService.getBusinessDayAndTime(serviceR
 // then query tiers WHERE day_of_week = $1 AND time_start <= $2 AND time_end > $2
 ```
 
-## Service Management (testbot)
+## Service Management (fedora.local)
 
-Always use `./service.sh` from the project root. Never call `systemctl` directly.
+Prod runs on `fedora.local` inside the `rts-box` distrobox as two **user** units (verified 2026-12-05): `rts` (backend, `node server.js`, :3001) and `rts-frontend` (`serve dist`, :3005). `./service.sh` is the legacy testbot script — do NOT use it. Deploy via `/shipit`.
 
 ```bash
-./service.sh status                  # Mode, port-collision check, dist/ size + mtime
-./service.sh start
-./service.sh stop
-./service.sh restart --prod          # Reinstall deps + rebuild dist + restart backend (full deploy)
-./service.sh restart --prod --force  # Bypass foreign-port-holder check
-./service.sh build                   # Reinstall deps + rebuild dist (no backend restart — for frontend-only changes)
-./service.sh logs                    # Recent backend logs
+ssh fedora.local 'systemctl --user is-active rts rts-frontend'
+ssh fedora.local 'systemctl --user restart rts rts-frontend'
+ssh fedora.local 'journalctl --user -u rts --since "10 min ago" --no-pager | tail -50'
+# Orphan check after EVERY restart (old node/serve can survive): from inside the box
+ssh fedora.local 'distrobox enter rts-box -- ps -eo pid,lstart,cmd | grep -E "node server.js|serve"'
 ```
 
-**Sister-project port map** (avoid collisions): 3001=RTS, 3002=funder-finder, 3003=worship-setlist, 3004=tampa-re-investor, 8100=ZenithGrid.
+The prod dir `~/romero-tech-solutions` on fedora.local is a real git checkout (remote `origin`, branch `main`; verified 2026-12-05 at v1.113.0). Deploy with `git pull --ff-only origin main`, then `npm run build` inside `rts-box`. It has untracked extras (e.g. `scripts/backup-fedora.sh`); if the same paths are committed upstream, `git pull` refuses until those untracked copies are removed.
+
+**Host port map** (avoid collisions): 3001=RTS backend, 3005=RTS frontend, 3002=funder-finder, 3003=worship-setlist, 3004=tampa-re-investor (Coastly), 3006=SaltaVidas, 5434=RTS Postgres, 8100=ZenithGrid.
+Canonical host/unit registry: `~/.claude/ref/prod-locations.md`.
 
 ## Local Dev (mac)
 
@@ -203,15 +204,15 @@ npm run dev                          # Vite frontend (HMR)
 cd backend && node server.js         # Backend, requires backend/.env locally
 ```
 
-For DB access, you can `ssh -L 5432:localhost:5432 testbot` to tunnel to testbot's Postgres if you want to read prod data — but **never write from local**.
+For DB access, you can `ssh -L 5434:localhost:5434 fedora.local` to tunnel to prod Postgres (the `rts-box` instance) if you want to read prod data — but **never write from local**. Password is `DB_PASSWORD` in `~/romero-tech-solutions/backend/.env` on fedora.local.
 
 ## Database & Migrations
 
-- **Production DB** (testbot only): `romerotechsolutions` owned by `romero_app` (loopback only, password in testbot's `backend/.env`).
+- **Production DB** (fedora.local, `rts-box`, 127.0.0.1:5434): `romerotechsolutions` owned by `romero_app` (loopback only, password `DB_PASSWORD` in fedora's `backend/.env`).
 - **Migrations**: `backend/migrations/NNN_name.sql`. Sequential numbering. Always include a comment block at the top explaining the change + companion code references.
 - **Always back up before destructive migrations**:
   ```bash
-  ssh testbot 'PGPASSWORD=... pg_dump -h localhost -U romero_app romerotechsolutions > ~/rts-pre-migrate-$(date +%s).sql'
+  ssh fedora.local 'distrobox enter rts-box -- bash -lc "set -a; . ~/romero-tech-solutions/backend/.env; set +a; PGPASSWORD=\$DB_PASSWORD pg_dump -h localhost -p 5434 -U romero_app romerotechsolutions > ~/rts-pre-migrate-\$(date +%s).sql"'
   ```
 - **Schema verification before any query code**: `scripts/table --sql "\d <table>"`.
 
@@ -239,11 +240,9 @@ For DB access, you can `ssh -L 5432:localhost:5432 testbot` to tunnel to testbot
 
 ### Intrusion / Rate-Limiting Layers
 1. App-level rate limiters in middleware (per-IP, per-endpoint)
-2. App writes `[BAN] <ip> reason=<event>` to `/var/log/romerotechsolutions/intrusion.log` on threshold trips
-3. fail2ban jails read that log:
-   - `romerotechsolutions-intrusion-soft` (1h ban, behavior issues)
-   - `romerotechsolutions-intrusion-hard` (2y ban, adversarial events)
-4. Shared OS-wide jails: `nginx-exploit` (2y), `nginx-bad-request` (10min), `sshd` (2y, 1-strike — server is key-only)
+2. The app writes `[BAN] <ip> reason=<event>` to the log file named by `INTRUSION_LOG_PATH` on threshold trips.
+3. fail2ban jails on the host read that log. Current jail names, ban times and verification status are kept in private ops notes, not in this public repo.
+4. RTS traffic does not pass through host nginx (Cloudflare Tunnel → :3001/:3005).
 
 Admin UI: `Security & Permissions → Intrusion Jails`.
 
@@ -257,8 +256,8 @@ The flow:
 3. Commit
 4. Tag `vX.Y.Z`
 5. Push origin main + tag
-6. `ssh testbot 'cd ~/romero-tech-solutions && git pull --ff-only origin main && ./service.sh restart --prod'`
-7. Verify: `curl https://romerotechsolutions.com/version.json`, `./service.sh status`
+6. On fedora.local: confirm the checkout is clean at the previous tag, `git pull --ff-only origin main`, build in `rts-box`, `systemctl --user restart rts rts-frontend`, orphan check
+7. Verify: `curl https://romerotechsolutions.com/version.json`, `/api/health`, `systemctl --user is-active rts rts-frontend`
 
 ## Testing Posture
 
@@ -275,20 +274,19 @@ new Date('2026-07-12T07:30:00Z')  // 12:30 AM Sunday PDT (summer)
 
 | Item | Value |
 |------|-------|
-| Production host | testbot (EC2 Amazon Linux 2023, single instance) |
-| Domain | romerotechsolutions.com (Route 53 zone `Z00658051P4RTWHYNBEOI`) |
+| Production host | fedora.local (`rts-box` distrobox) — testbot, Lightsail and Amplify are all dead |
+| Domain / DNS | romerotechsolutions.com, Cloudflare DNS + Tunnel |
 | Frontend URL | https://romerotechsolutions.com (apex + `www.`) |
 | API URL | https://api.romerotechsolutions.com |
-| Backend port | 3001 |
-| systemd unit | `romero-tech-solutions-backend.service` |
-| nginx config | `/etc/nginx/conf.d/romerotechsolutions.conf` |
-| SSL | Let's Encrypt, auto-renewed by `certbot-renew.timer` |
-| DB host | localhost (loopback) on testbot |
+| Backend / frontend ports | 3001 (`rts`) / 3005 (`rts-frontend`) |
+| systemd units | `rts.service`, `rts-frontend.service` (fedora **user** units; ExecStart enters `rts-box`) |
+| TLS | Terminates at Cloudflare's edge via the Tunnel (no certbot, no local cert) |
+| DB host | 127.0.0.1:5434 inside `rts-box` on fedora.local |
 | DB name / role | `romerotechsolutions` / `romero_app` |
 | Email | AWS SES (`email-smtp.us-east-1.amazonaws.com:587`), `no-reply@romerotechsolutions.com` |
 | AWS CLI creds | `~/.aws/` on mac |
 
-The detailed testbot stack reference (out-of-tree configs, fail2ban filters, sudoers entries) lives in the user's memory file at `~/.Codex/projects/-Users-louis/memory/reference_testbot_romerotechsolutions_stack.md`. Keep it in sync.
+Host/unit registry: `~/.claude/ref/prod-locations.md`; RTS ops notes: `~/.claude/ref/project-rts-production.md`. Current stack + intrusion-layer notes: `~/.claude/projects/-Users-louis/memory/reference_rts_production_stack.md` (replaced the old testbot-era file on 2026-12-05).
 
 ## Workflow Commands
 
@@ -366,9 +364,21 @@ Codebase: `/Users/louis/RomeroTechSolutions/rts-monitoring-agent` (Go, separate 
 - The user experience must be similar across all OS versions
 - Bump the agent version on each rebuild
 
+## Host & Operations Scripts (`scripts/`)
+
+Canonical scripts for host operations, maintenance, and fleet supervision (symlinked in `~/bin/` on `fedora.local`):
+
+- `scripts/fedora-host-update.sh`: Full system update orchestrator with live visual progress bar, box-by-box telemetry, SemVer tracking, and interrupt-safe database/service recovery.
+- `scripts/rts-watchdog.sh`: Watchdog monitoring RTS API services, fail2ban jail state, and agent connectivity.
+- `scripts/rts-agent-test-vms.sh`: Test harness for spinning up and testing RTS monitoring agent binaries in containerized test environments across Linux architectures.
+- `scripts/backup-fedora.sh`: Host backup script capturing Btrfs snapshots, database dumps, and critical configurations (`~/bin/backup` symlink).
+- `scripts/stop-boxes-gracefully.sh`: Graceful shutdown coordinator for all Distrobox containers and user services to prevent database corruption.
+- `scripts/ssd-safety-scan.sh`: NVMe/SSD health inspection and wear monitoring.
+- `scripts/btrfs-step1-summary.sh`: Btrfs filesystem status, subvolume usage, and balance reporting.
+
 ## Continuity Journal
 
-`.Codex-musings.md` is intentionally tracked but constantly modified — Codex's cross-session journal. Don't treat the `M` status as dirt to clean up.
+`.claude-musings.md` and `.claude-musings-essentials.md` are Claude's private cross-session notes. They are git-ignored and intentionally NOT tracked (this repo is public). They live only on Louis's Mac checkout.
 
 ## Key Documents
 
@@ -377,8 +387,8 @@ Codebase: `/Users/louis/RomeroTechSolutions/rts-monitoring-agent` (Go, separate 
 | `AGENTS.md` | This file — start here |
 | `docs/DEFERRED_WORK.md` | Proposals awaiting Louis's go-ahead — read at session start and ask |
 | `.Codex-musings.md` | Continuity journal across sessions |
-| `service.sh` | Production lifecycle script |
+| `service.sh` | LEGACY testbot lifecycle script (do not use on fedora) |
 | `.Codex/commands/*.md` | Slash commands |
 | `.Codex/agents/*.md` | Proactively-called agents |
 | `backend/migrations/` | All schema migrations (sequential) |
-| `~/.Codex/projects/-Users-louis/memory/reference_testbot_romerotechsolutions_stack.md` | Out-of-tree testbot config (fail2ban filters, sudoers, jail.local stanzas) |
+| `~/.claude/ref/prod-locations.md` | Where each app runs (fedora.local registry) |

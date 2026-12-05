@@ -77,3 +77,7 @@ backend/uploads/
 # Local-only working dirs (scratch outputs, outbound campaign drafts)
 outputs/
 outreach/
+
+# Private Claude journals (repo is public)
+.claude-musings.md
+.claude-musings-essentials.md
