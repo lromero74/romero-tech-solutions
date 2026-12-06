@@ -1037,11 +1037,13 @@ export async function checkCloseAllowed(query, id) {
  * PUT /api/admin/service-requests/:id/close
  * Close/complete a service request with closure reason and resolution summary
  */
-router.put('/service-requests/:id/close', async (req, res) => {
+export function makeCloseHandler(getPoolFn, deps = {}) {
+  const notify = deps.notify || notifyClientOfEvent;
+  return async (req, res) => {
   try {
     const { id } = req.params;
     const { closureReasonId, resolutionSummary, actualDurationMinutes, equipmentUsed } = req.body;
-    const pool = await getPool();
+    const pool = await getPoolFn();
 
     // Get employee ID from req.user
     const employeeId = req.user?.id || req.user?.employeeId;
@@ -1160,6 +1162,11 @@ router.put('/service-requests/:id/close', async (req, res) => {
 
     let createdInvoice = null;
 
+    // One lookup for every websocket use below (a second local `const websocketService`
+    // later in this scope shadowed the module import and threw a TDZ ReferenceError
+    // after the invoice INSERT). A missing websocket must never fail the close.
+    const ws = req.app?.get('websocketService');
+
     // Only generate invoice if the request was completed successfully
     if (isCompleted) {
     // Generate invoice
@@ -1209,7 +1216,7 @@ router.put('/service-requests/:id/close', async (req, res) => {
     const pricing = await computeRequestPricing(
       (sql, params) => pool.query(sql, params),
       id,
-      { taxRate }
+      { taxRate, deps: deps.pricingDeps }
     );
     if (!pricing) {
       throw new Error('Service request not found for invoice pricing');
@@ -1361,7 +1368,8 @@ router.put('/service-requests/:id/close', async (req, res) => {
       JSON.stringify(actualHoursBreakdown)      // actual_hours_breakdown
     ]);
 
-    const createdInvoice = invoiceResult.rows[0];
+    // Assign the outer binding (a block-scoped const here hid the invoice from the response/broadcast)
+    createdInvoice = invoiceResult.rows[0];
 
     // Get client ID to notify about new invoice
     const clientQuery = await pool.query(`
@@ -1376,7 +1384,7 @@ router.put('/service-requests/:id/close', async (req, res) => {
       const { client_id } = clientQuery.rows[0];
 
       // Notify the client about the new invoice
-      websocketService.notifyClientOfInvoiceUpdate(client_id, {
+      if (ws) ws.notifyClientOfInvoiceUpdate(client_id, {
         invoiceId: createdInvoice.id,
         invoiceNumber: createdInvoice.invoice_number,
         totalAmount: totalAmount,
@@ -1386,7 +1394,7 @@ router.put('/service-requests/:id/close', async (req, res) => {
     }
 
     // Also notify admins
-    websocketService.broadcastInvoiceUpdateToAdmins({
+    if (ws) ws.broadcastInvoiceUpdateToAdmins({
       invoiceId: createdInvoice.id,
       invoiceNumber: createdInvoice.invoice_number,
       totalAmount: totalAmount,
@@ -1396,11 +1404,10 @@ router.put('/service-requests/:id/close', async (req, res) => {
 
     // Broadcast service request status change to all admins/employees
     logger.debug('🔍 [CLOSE] Attempting to broadcast WebSocket update...');
-    const websocketService = req.app.get('websocketService');
-    logger.debug('🔍 [CLOSE] websocketService exists:', !!websocketService);
-    if (websocketService) {
+    logger.debug('🔍 [CLOSE] websocketService exists:', !!ws);
+    if (ws) {
       logger.debug('🔍 [CLOSE] Calling broadcastServiceRequestUpdate for SR:', id);
-      websocketService.broadcastServiceRequestUpdate(id, 'updated', {
+      ws.broadcastServiceRequestUpdate(id, 'updated', {
         action: 'closed',
         statusChanged: true,
         newStatus: 'Closed',
@@ -1416,7 +1423,7 @@ router.put('/service-requests/:id/close', async (req, res) => {
     }
 
     // Tell the client it is closed (idempotent with the emailed-token path; never throws).
-    notifyClientOfEvent({ event: 'closed', serviceRequestId: id, actorEmployeeId: employeeId, closeReasonId: closureReasonId });
+    notify({ event: 'closed', serviceRequestId: id, actorEmployeeId: employeeId, closeReasonId: closureReasonId });
 
     res.json({
       success: true,
@@ -1442,7 +1449,10 @@ router.put('/service-requests/:id/close', async (req, res) => {
       details: process.env.NODE_ENV === 'development' ? error.stack : undefined
     });
   }
-});
+  };
+}
+
+router.put('/service-requests/:id/close', makeCloseHandler(getPool));
 
 /**
  * POST /api/admin/service-requests/:id/uncancel
