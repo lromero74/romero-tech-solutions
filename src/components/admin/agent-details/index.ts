@@ -16,6 +16,8 @@ export { NetworkConnectivity } from './NetworkConnectivity';
 export { SecurityStatus } from './SecurityStatus';
 export { FailedLoginAttempts } from './FailedLoginAttempts';
 export { ServiceMonitoring } from './ServiceMonitoring';
+export { BackupStatus } from './BackupStatus';
+export { MaintenanceWindow } from './MaintenanceWindow';
 export { OSEndOfLifeStatus } from './OSEndOfLifeStatus';
 export { CommandDetailsDialog } from './CommandDetailsDialog';
 export { default as AlertHistory } from './AlertHistory';

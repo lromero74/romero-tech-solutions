@@ -916,6 +916,15 @@ router.post('/:agent_id/metrics', authenticateAgent, requireAgentMatch, async (r
       })
       .catch(err => logger.error(`❌ anomaly evaluation failed for agent ${agent_id}:`, err));
 
+    // Backup issues (backups_with_issues > 0) -> existing alert pipeline,
+    // deduped + cooldown; fire-and-forget, never blocks the write path.
+    alertEscalationService.processBackupMetricReport({
+      agent_device_id: agent_id,
+      business_id: _agentBusinessId,
+      device_name: _agentDeviceName,
+      metric: latestMetric,
+    }).catch(err => logger.error(`❌ backup alert dispatch failed for agent ${agent_id}:`, err));
+
     // Broadcast metrics update to all connected admin clients via WebSocket
     // Get agent device info for the broadcast
     const agentInfo = await query(

@@ -51,6 +51,8 @@ interface NavigationItem {
   label: string;
   icon: React.ComponentType<any>;
   permission?: string;
+  /** Any-of alternative to `permission`: visible when the user holds at least one. */
+  anyPermission?: string[];
 }
 
 interface NavigationGroup {
@@ -148,7 +150,7 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({
     {
       title: 'Administration',
       items: [
-        { id: 'reports', label: 'Reports', icon: BarChart3, permission: 'view.reports.enable' },
+        { id: 'reports', label: 'Reports', icon: BarChart3, permission: 'view.reports.enable', anyPermission: ['view.fleet_reports.enable'] },
         { id: 'filter-presets', label: 'Filter Presets', icon: Filter, permission: 'view.settings.enable' },
         { id: 'settings', label: 'Settings', icon: Settings, permission: 'view.settings.enable' }
       ]
@@ -161,8 +163,8 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({
     items: group.items.filter(item => {
       // If item has no permission requirement, always show it
       if (!item.permission) return true;
-      // Otherwise, check if user has the required permission
-      return hasPermission(item.permission);
+      // Otherwise, check if user has the required permission (or any listed alternative)
+      return hasPermission(item.permission) || (item.anyPermission ?? []).some((k) => hasPermission(k));
     })
   })).filter(group => group.items.length > 0); // Hide groups with no visible items
 
@@ -209,9 +211,9 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({
               {group.title ? (
                 <button
                   onClick={() => toggleGroup(groupIndex)}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-md transition-colors hover:opacity-80"
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-md transition-colors hover:opacity-80 text-left"
                 >
-                  <h3 className={`text-xs font-semibold uppercase tracking-wider ${themeClasses.text.tertiary}`}>
+                  <h3 className={`text-xs font-semibold uppercase tracking-wider text-left ${themeClasses.text.tertiary}`}>
                     {group.title}
                   </h3>
                   {isGroupExpanded(groupIndex) ? (
@@ -232,14 +234,14 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({
                     <button
                       key={item.id}
                       onClick={() => setCurrentView(item.id as AdminView)}
-                      className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      className={`w-full flex items-center justify-start text-left py-2 pr-3 ${group.title ? 'pl-6' : 'pl-3'} text-sm font-medium rounded-md transition-colors ${
                         currentView === item.id
                           ? `${themeClasses.bg.active} ${themeClasses.text.accent}`
                           : `${themeClasses.text.secondary} ${themeClasses.bg.hover} hover:${themeClasses.text.primary}`
                       }`}
                     >
-                      <item.icon className="w-5 h-5 mr-3" />
-                      {item.label}
+                      <item.icon className="w-5 h-5 mr-3 flex-shrink-0" />
+                      <span className="text-left">{item.label}</span>
                     </button>
                   ))}
                 </div>

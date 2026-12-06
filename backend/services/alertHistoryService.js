@@ -6,6 +6,8 @@
 import { query } from '../config/database.js';
 import { websocketService } from './websocketService.js';
 import { alertNotificationService } from './alertNotificationService.js';
+import { markAlertIfSuppressed } from './maintenanceWindowService.js';
+import { fireIncidentForAlert, fireAlertResolved } from './alertIncidentService.js';
 
 class AlertHistoryService {
   /**
@@ -58,6 +60,15 @@ class AlertHistoryService {
 
       const result = await query(sql, values);
       const savedAlert = result.rows[0];
+
+      // Maintenance window: keep the row (history) but do not notify or route.
+      if (await markAlertIfSuppressed(query, savedAlert.id, agent_id)) {
+        console.log(`🔕 Alert ${savedAlert.id} recorded but suppressed (maintenance window)`);
+        return { ...savedAlert, suppressed_by_maintenance: true };
+      }
+
+      // Internal alert incident (opt-in, fire-and-forget, never throws into this path).
+      fireIncidentForAlert(query, savedAlert.id);
 
       // Get agent name for notification
       const agentResult = await query(
@@ -300,6 +311,9 @@ class AlertHistoryService {
          RETURNING *`,
         [alertId, employeeId, notes]
       );
+
+      // Record the resolution on the alert's incident (note only; incident stays open).
+      if (result.rows[0]) fireAlertResolved(query, alertId);
 
       return result.rows[0];
     } catch (error) {

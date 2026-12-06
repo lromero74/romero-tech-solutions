@@ -3,6 +3,8 @@ import { AlertTriangle, Filter, CheckCircle, XCircle, Clock, TrendingUp, Trendin
 import { themeClasses } from '../../contexts/ThemeContext';
 import api from '../../services/apiService';
 import { formatAlertMetric } from '../../utils/alertMetricLabel';
+import AlertIncidents from './AlertIncidents';
+import AlertRuleSwitches from './AlertRuleSwitches';
 
 interface AlertHistoryDashboardProps {
   onNavigateToAgent?: (context: {
@@ -742,6 +744,9 @@ const AlertHistoryDashboard: React.FC<AlertHistoryDashboardProps> = ({ onNavigat
           ))}
         </div>
       )}
+
+      <AlertRuleSwitches />
+      <AlertIncidents />
     </div>
   );
 };

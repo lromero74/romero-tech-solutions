@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildHandlers, ROUTE_TABLE } from './alertRules.js';
+import * as realSvc from '../../services/alertRuleSettings.js';
+
+const mkRes = () => { const r = { code: 200 }; r.status = (c) => { r.code = c; return r; }; r.json = (b) => { r.body = b; return r; }; return r; };
+const mk = (rows = [], svc = {}) => buildHandlers({ getPool: async () => ({ query: async () => ({ rows }) }), svc: { ...realSvc, ...svc } });
+const quiet = async (fn) => { const o = console.error; console.error = () => {}; try { return await fn(); } finally { console.error = o; } };
+
+test('route table RBAC: view to read, manage.alert_rules.enable to write', () => {
+  assert.deepEqual(ROUTE_TABLE.map(r => r.slice(0, 3)), [
+    ['get', '/settings', 'view.alert_incidents.enable'],
+    ['put', '/settings', 'manage.alert_rules.enable'],
+  ]);
+});
+
+test('GET returns stored settings, defaults when no row', async () => {
+  let res = mkRes(); await mk([]).getSettings({}, res);
+  assert.deepEqual(res.body, { success: true, data: { backupEnabled: true, certificateEnabled: true } });
+  res = mkRes(); await mk([{ setting_value: { backupEnabled: false, certificateEnabled: true } }]).getSettings({}, res);
+  assert.equal(res.body.data.backupEnabled, false);
+});
+
+test('PUT rejects invalid bodies with 400 and never touches the DB', async () => {
+  let queried = 0;
+  const h = buildHandlers({ getPool: async () => ({ query: async () => { queried++; return { rows: [] }; } }), svc: realSvc });
+  for (const body of [undefined, {}, { backupEnabled: 'true', certificateEnabled: true }, { backupEnabled: true, certificateEnabled: true, x: 1 }]) {
+    const res = mkRes(); await h.putSettings({ body }, res);
+    assert.equal(res.code, 400); assert.equal(res.body.code, 'INVALID_SETTINGS');
+  }
+  assert.equal(queried, 0);
+});
+
+test('PUT with valid body saves and returns it; service errors give 500 without leaking', async () => {
+  const body = { backupEnabled: false, certificateEnabled: true };
+  const h = mk([{ setting_value: body }]);
+  let res = mkRes(); await h.putSettings({ body }, res);
+  assert.equal(res.code, 200); assert.deepEqual(res.body.data, body);
+  const boom = mk([], { saveSettings: async () => { throw new Error('secret detail'); } });
+  res = mkRes(); await quiet(() => boom.putSettings({ body }, res));
+  assert.equal(res.code, 500); assert.doesNotMatch(JSON.stringify(res.body), /secret/);
+});

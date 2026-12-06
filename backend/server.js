@@ -6,7 +6,7 @@ import cookieParser from 'cookie-parser';
 import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { doubleCsrf } from 'csrf-csrf';
-import { testConnection } from './config/database.js';
+import { testConnection, getPool } from './config/database.js';
 
 // Import routes
 import clientRegistrationRoutes from './routes/clientRegistration.js';
@@ -30,6 +30,14 @@ import clientPaymentRoutes, { webhookRouter } from './routes/client/payments.js'
 import clientReferralRoutes from './routes/client/referrals.js';
 import publicReferralRoutes from './routes/publicReferrals.js';
 import adminReferralRoutes from './routes/admin/referrals.js';
+import adminMaintenanceWindowRoutes from './routes/admin/maintenanceWindows.js';
+import adminAlertIncidentRoutes from './routes/admin/alertIncidents.js';
+import adminAlertRuleRoutes from './routes/admin/alertRules.js';
+import adminFleetReportRoutes from './routes/admin/fleetReports.js';
+import clientFleetReportRoutes from './routes/client/fleetReports.js';
+import adminMonthlyReportRoutes from './routes/admin/monthlyReports.js';
+import clientMonthlyReportRoutes from './routes/client/monthlyReport.js';
+import { startMonthlyReportScheduler, stopMonthlyReportScheduler } from './services/monthlyReportDelivery.js';
 import clientInvoiceRoutes from './routes/client/invoices.js';
 import clientAlertSubscriptionRoutes from './routes/client/alertSubscriptions.js';
 import clientHealthCheckRoutes from './routes/client/healthChecks.js';
@@ -524,6 +532,11 @@ const authRateLimiter = (req, res, next) => {
 // API Routes with security middleware
 app.use('/api/auth', authRateLimiter, conditionalCsrfProtection, authRoutes); // Conditional rate limiting (heartbeat vs auth) + conditional CSRF
 app.use('/api/admin/referrals', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminReferralRoutes); // Referral program admin (RBAC per route; before the /api/admin aggregate)
+app.use('/api/admin/maintenance-windows', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminMaintenanceWindowRoutes); // Maintenance windows (alert suppression; RBAC per route; before the /api/admin aggregate)
+app.use('/api/admin/alert-incidents', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminAlertIncidentRoutes); // Alert incidents (internal-only; RBAC per route; before the /api/admin aggregate)
+app.use('/api/admin/alert-rules', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminAlertRuleRoutes); // Backup/cert alert on-off switches (RBAC per route; before the /api/admin aggregate)
+app.use('/api/admin/fleet-reports', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminFleetReportRoutes); // Fleet reports (RBAC per route; before the /api/admin aggregate)
+app.use('/api/admin/monthly-reports', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminMonthlyReportRoutes); // Monthly client report controls (RBAC per route; before the /api/admin aggregate)
 app.use('/api/admin', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminRoutes); // Admin rate limiting + IP whitelist + CSRF
 app.use('/api/admin/workflow-configuration', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminWorkflowConfigRoutes); // Workflow configuration (admin only) + CSRF
 app.use('/api/admin', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminInvoiceRoutes); // Invoice routes (admin/executive/client) + CSRF
@@ -546,6 +559,8 @@ app.use('/api/client/files', generalLimiter, doubleCsrfProtection, clientFilesRo
 app.use('/api/client/folders', generalLimiter, doubleCsrfProtection, clientFoldersRoutes); // Client folder management + CSRF
 app.use('/api/client/service-requests', generalLimiter, doubleCsrfProtection, clientServiceRequestRoutes); // Client service request + CSRF
 app.use('/api/client/referrals', generalLimiter, methodBasedCsrfProtection, clientReferralRoutes); // Client referral summary (CSRF skipped for GET; before broad /api/client scheduler mount)
+app.use('/api/client/fleet-reports/monthly', generalLimiter, methodBasedCsrfProtection, clientMonthlyReportRoutes); // Client monthly report (GET only, business from session; before the plain fleet-reports mount)
+app.use('/api/client/fleet-reports', generalLimiter, methodBasedCsrfProtection, clientFleetReportRoutes); // Client device fleet report (GET only, business from session; before broad /api/client scheduler mount)
 app.use('/api/client/agent-registration', generalLimiter, doubleCsrfProtection, clientAgentRegistrationRoutes); // Client self-service agent registration tokens + CSRF (before broad /api/client scheduler mount)
 app.use('/api/client', generalLimiter, doubleCsrfProtection, clientSchedulerRoutes); // Client scheduler + CSRF
 app.use('/api/client/profile', generalLimiter, doubleCsrfProtection, clientProfileRoutes); // Client profile + CSRF
@@ -767,6 +782,9 @@ const startServer = async () => {
     // Schedules a 5-minute boot-delayed initial run + nightly at 03:00 UTC.
     startNightlyTrends();
 
+    // Monthly client health report check (hourly; acts on Pacific days 1-3; only businesses opted in)
+    startMonthlyReportScheduler(getPool);
+
     // Start metrics cleanup service
     metricsCleanupService.start();
 
@@ -830,6 +848,7 @@ process.on('SIGTERM', () => {
   stopSessionCleanup();
   stopAgentMonitoring();
   stopNightlyTrends();
+  stopMonthlyReportScheduler();
   metricsCleanupService.stop();
   auditLogCleanupService.stop();
   alertCleanupService.stop();
@@ -843,6 +862,7 @@ process.on('SIGINT', () => {
   stopSessionCleanup();
   stopAgentMonitoring();
   stopNightlyTrends();
+  stopMonthlyReportScheduler();
   metricsCleanupService.stop();
   auditLogCleanupService.stop();
   alertCleanupService.stop();

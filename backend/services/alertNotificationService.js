@@ -32,6 +32,11 @@ class AlertNotificationService {
         return { success: false, error: 'Alert not found' };
       }
 
+      if (alert.suppressed_by_maintenance) {
+        console.log(`🔕 Alert ${alertHistoryId} suppressed by maintenance window - not routing`);
+        return { success: true, suppressed: true };
+      }
+
       console.log(`📊 Alert details:`, {
         type: alert.alert_type,
         severity: alert.severity,
@@ -99,6 +104,7 @@ class AlertNotificationService {
         ah.triggered_at,
         ah.acknowledged_at,
         ah.resolved_at,
+        ah.suppressed_by_maintenance,
         ad.device_name as agent_name,
         ad.business_id,
         b.business_name,

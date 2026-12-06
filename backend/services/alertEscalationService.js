@@ -8,6 +8,9 @@ import { emailService } from './emailService.js';
 import { twilioService } from './twilioService.js';
 import { websocketService } from './websocketService.js';
 import { alertNotificationService } from './alertNotificationService.js';
+import { processBackupMetric, processCertificatePayload, CERT_CHECK_TYPE } from './backupCertAlerts.js';
+import { markAlertIfSuppressed } from './maintenanceWindowService.js';
+import { fireIncidentForAlert } from './alertIncidentService.js';
 import { buildEmployeeAlertHTML, buildEmployeeAlertText } from '../templates/alertEmailTemplates.js';
 
 // Severity → channel default for health-check alerts. The actual delivery is
@@ -30,6 +33,7 @@ const HEALTH_CHECK_LABELS = Object.freeze({
   update_history_failures: 'OS update failure',
   domain_status: 'Domain join status',
   mapped_drives: 'Mapped drive issue',
+  backup_issues: 'Backup issues detected',
 });
 
 class AlertEscalationService {
@@ -143,6 +147,7 @@ class AlertEscalationService {
         LEFT JOIN agent_devices ad ON ah.agent_id = ad.id
         WHERE ah.acknowledged_at IS NULL
           AND ah.resolved_at IS NULL
+          AND ah.suppressed_by_maintenance = false
           AND ah.severity = ANY($1::text[])
           AND EXTRACT(EPOCH FROM (NOW() - ah.triggered_at)) / 60 >= $2
         ORDER BY ah.triggered_at ASC
@@ -698,13 +703,23 @@ async function _getHealthCheckConfigId() {
 async function processHealthCheckResult(input) {
   const { agent_device_id, business_id, check_type, severity, payload, device_name } = input;
 
+  // certificate_expiry reports are expanded into one alert per certificate per
+  // expiry band (see backupCertAlerts.js) instead of one aggregate alert.
+  if (check_type === CERT_CHECK_TYPE) {
+    const results = await processCertificatePayload(
+      { agent_device_id, business_id, device_name, payload }, _backupCertDeps
+    );
+    const fired = results.filter(r => r && r.fired);
+    return { fired: fired.length > 0, alertHistoryId: fired[0]?.alertHistoryId ?? null, count: fired.length };
+  }
+
   if (!shouldFireHealthCheckAlert(severity)) {
     return { fired: false, alertHistoryId: null, reason: 'severity below threshold' };
   }
 
   // Dedupe: any unresolved health_check alert for the same (agent, check_type, severity)
-  // inside the dedupe window?
-  const dedupe = await query(
+  // inside the dedupe window? (callers that did their own dedupe pass skipDedupe)
+  const dedupe = input.skipDedupe ? { rows: [] } : await query(
     `SELECT id
        FROM alert_history
       WHERE agent_id = $1
@@ -721,10 +736,12 @@ async function processHealthCheckResult(input) {
   }
 
   const configId = await _getHealthCheckConfigId();
-  const label = healthCheckLabel(check_type);
+  const label = input.label || healthCheckLabel(check_type);
   const deviceLabel = device_name || agent_device_id;
   const alertTitle = `${label} — ${severity}`;
-  const alertDescription = `Stage 1 health check "${check_type}" reported severity=${severity} on device ${deviceLabel}.`;
+  const alertDescription = input.description
+    ? `${input.description} Device: ${deviceLabel}.`
+    : `Stage 1 health check "${check_type}" reported severity=${severity} on device ${deviceLabel}.`;
 
   const insert = await query(
     `INSERT INTO alert_history (
@@ -745,6 +762,14 @@ async function processHealthCheckResult(input) {
   );
   const alertHistoryId = insert.rows[0].id;
 
+  // Maintenance window: recorded for history, but never routed.
+  if (await markAlertIfSuppressed(query, alertHistoryId, agent_device_id)) {
+    return { fired: false, alertHistoryId, reason: 'suppressed by maintenance window' };
+  }
+
+  // Internal alert incident (opt-in, fire-and-forget, never throws into this path).
+  fireIncidentForAlert(query, alertHistoryId);
+
   // Fire-and-forget routing — failures inside notification dispatch shouldn't
   // block the original check_result write path. Errors are logged inside the
   // notification service.
@@ -755,9 +780,24 @@ async function processHealthCheckResult(input) {
   return { fired: true, alertHistoryId };
 }
 
+// DB + fire dependencies handed to backupCertAlerts.js (avoids an import cycle).
+const _backupCertDeps = {
+  query: (...a) => query(...a),
+  fire: (i) => processHealthCheckResult({ ...i, skipDedupe: true }),
+};
+
+/**
+ * Raise a backup-issues alert from a metrics report (backups_with_issues > 0).
+ * Deduped: one open alert per severity for 24h + 60 min post-resolve cooldown.
+ */
+async function processBackupMetricReport(input) {
+  return processBackupMetric(input, _backupCertDeps);
+}
+
 // Attach to the singleton AFTER the class is instantiated below, so the method
 // is reachable as alertEscalationService.processHealthCheckResult(...).
 AlertEscalationService.prototype.processHealthCheckResult = processHealthCheckResult;
+AlertEscalationService.prototype.processBackupMetricReport = processBackupMetricReport;
 
 // Export singleton instance
 export const alertEscalationService = new AlertEscalationService();

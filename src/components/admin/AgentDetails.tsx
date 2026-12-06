@@ -14,7 +14,7 @@ import { agentService, AgentDevice, AgentMetric, AgentAlert, AgentCommand, Agent
 import { automationService, AutomationPolicy, AutomationScript, PolicyExecutionHistory } from '../../services/automationService';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
 import MetricsChartECharts from './MetricsChartECharts';
-import { CurrentMetrics, SystemEventLogs, DiskHealthStatus, OSPatchStatus, PackageManagerStatus, HardwareTemperature, NetworkConnectivity, SecurityStatus, FailedLoginAttempts, ServiceMonitoring, OSEndOfLifeStatus, CommandDetailsDialog, HealthChecksTab, TrendsTab } from './agent-details';
+import { CurrentMetrics, SystemEventLogs, DiskHealthStatus, OSPatchStatus, PackageManagerStatus, HardwareTemperature, NetworkConnectivity, SecurityStatus, FailedLoginAttempts, ServiceMonitoring, BackupStatus, MaintenanceWindow, OSEndOfLifeStatus, CommandDetailsDialog, HealthChecksTab, TrendsTab } from './agent-details';
 import AssetInventory from './agent-details/AssetInventory';
 import AlertHistory from './agent-details/AlertHistory';
 import { mergeAgentMetrics, coerceMetricNumerics } from './agent-details/agentMetricMerge';
@@ -1106,6 +1106,11 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
 
       {/* Service Monitoring */}
       <ServiceMonitoring latestMetrics={latestMetrics} />
+
+      {/* Backup Status */}
+      <BackupStatus latestMetrics={latestMetrics} />
+
+      <MaintenanceWindow agentId={agentId} />
 
 
       {/* Service Monitoring - Placeholder */}

@@ -238,6 +238,25 @@ class ApiService {
   }
 
   /**
+   * GET a non-JSON body (e.g. a CSV export) as a Blob. Same auth headers and
+   * credentials as request(); errors are surfaced from the JSON error envelope when present.
+   */
+  async getBlob(endpoint: string, options?: RequestOptions): Promise<Blob> {
+    const { skipAuth = false, params, ...fetchOptions } = (options || {}) as RequestOptions;
+    let url = endpoint.startsWith('http') ? endpoint : `${this.baseUrl}${endpoint}`;
+    if (params && Object.keys(params).length > 0) url += `?${new URLSearchParams(params).toString()}`;
+    const headers: HeadersInit = { ...fetchOptions.headers, ...(skipAuth ? {} : this.getAuthHeaders()) };
+    const response = await fetch(url, { ...fetchOptions, method: 'GET', headers, credentials: 'include' });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      const error = new Error(body?.message || `HTTP ${response.status} ${response.statusText}`) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    return response.blob();
+  }
+
+  /**
    * GET request
    */
   async get<T = unknown>(endpoint: string, options?: RequestOptions): Promise<T> {

@@ -16,6 +16,7 @@ import AddServiceLocationForm from '../components/client/AddServiceLocationForm'
 import EditServiceLocationForm from '../components/client/EditServiceLocationForm';
 import SessionCountdownTimer from '../components/client/SessionCountdownTimer';
 import TrialDevicesManager from '../components/client/TrialDevicesManager';
+import MyDevices from '../components/client/MyDevices';
 import DeviceSettingsModal from '../components/client/DeviceSettingsModal';
 import AgentDetails from '../components/admin/AgentDetails';
 import AgentSelector from '../components/trial/AgentSelector';
@@ -44,7 +45,8 @@ import {
   Edit,
   Trash2,
   DollarSign,
-  ArrowLeft
+  ArrowLeft,
+  Activity
 } from 'lucide-react';
 
 interface User {
@@ -813,6 +815,7 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
               { id: 'schedule', label: t('dashboard.nav.schedule', 'Schedule Service'), icon: Calendar },
               { id: 'requests', label: t('dashboard.nav.requests', 'View Requests'), icon: Clock },
               { id: 'invoices', label: t('dashboard.nav.invoices', 'Invoices'), icon: DollarSign },
+              { id: 'myDevices', label: t('dashboard.nav.myDevices', 'My devices'), icon: Activity },
               { id: 'files', label: t('dashboard.nav.files', 'File Storage'), icon: FileText },
               { id: 'settings', label: t('dashboard.nav.settings', 'Settings'), icon: Settings },
             ].map((item) => {
@@ -871,6 +874,7 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
                   { id: 'schedule', label: t('dashboard.nav.schedule', 'Schedule Service'), icon: Calendar },
                   { id: 'requests', label: t('dashboard.nav.requests', 'View Requests'), icon: Clock },
                   { id: 'invoices', label: t('dashboard.nav.invoices', 'Invoices'), icon: DollarSign },
+              { id: 'myDevices', label: t('dashboard.nav.myDevices', 'My devices'), icon: Activity },
                   { id: 'files', label: t('dashboard.nav.files', 'File Storage'), icon: FileText },
                   { id: 'settings', label: t('dashboard.nav.settings', 'Settings'), icon: Settings },
                 ].map((item) => {
@@ -1294,6 +1298,9 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
               </div>
             )}
 
+            {/* My Devices Tab */}
+            {activeTab === 'myDevices' && <MyDevices />}
+
             {/* Files Tab */}
             {activeTab === 'files' && (
               <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-4 sm:p-6">
@@ -1302,7 +1309,7 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
             )}
 
             {/* Placeholder for other tabs */}
-            {activeTab !== 'dashboard' && activeTab !== 'locations' && activeTab !== 'schedule' && activeTab !== 'settings' && activeTab !== 'requests' && activeTab !== 'invoices' && activeTab !== 'files' && (
+            {activeTab !== 'dashboard' && activeTab !== 'locations' && activeTab !== 'schedule' && activeTab !== 'settings' && activeTab !== 'requests' && activeTab !== 'invoices' && activeTab !== 'myDevices' && activeTab !== 'files' && (
               <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-4 sm:p-6">
                 <h2 className="text-lg sm:text-xl font-semibold text-gray-900 dark:text-white mb-4 capitalize">
                   {activeTab.replace(/([A-Z])/g, ' $1').trim()}
