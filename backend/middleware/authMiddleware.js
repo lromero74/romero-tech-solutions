@@ -42,8 +42,11 @@ export const authMiddleware = async (req, res, next) => {
       [session.userId]
     );
 
+    let userType = 'employee';
+
     if (userDetails.rows.length === 0) {
       // Fall back to users table for client users
+      userType = 'client';
       userDetails = await query(
         `SELECT id, email, role, business_id
          FROM users
@@ -77,7 +80,8 @@ export const authMiddleware = async (req, res, next) => {
       id: session.userId,
       email: session.userEmail,
       role: user.role || 'customer',
-      business_id: user.business_id
+      business_id: user.business_id,
+      userType
     };
 
     console.log(`🔐 Authenticated request from user: ${session.userEmail} (role: ${req.user.role}, business: ${req.user.business_id || 'none'})`);

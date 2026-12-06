@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Loader2, AlertCircle, CheckCircle, ArrowRight } from 'lucide-react';
 import { useEnhancedAuth } from '../contexts/EnhancedAuthContext';
+import { apiService } from '../services/apiService';
 
 const RapidServiceResume: React.FC = () => {
   const { isAuthenticated, isClient, authUser } = useEnhancedAuth();
@@ -29,22 +30,20 @@ const RapidServiceResume: React.FC = () => {
         // Since the user is now logged in, we can use the regular SR creation logic
         // but we need to ensure the guest agent is linked (handled by auth/agent-magic-login).
         
-        const response = await fetch('/api/client/service-requests', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: issueTitle,
-            description: issueDescription,
-            urgencyLevel: urgency || 'Normal',
-            serviceLocationId: null // Backend should default to HQ if null
-          })
+        const result = await apiService.post<{
+          success?: boolean;
+          message?: string;
+          data?: { requestNumber: string };
+        }>('/client/service-requests', {
+          title: issueTitle,
+          description: issueDescription,
+          urgencyLevel: urgency || 'Normal',
+          serviceLocationId: null // Backend should default to HQ if null
         });
-
-        const result = await response.json();
 
         if (result.success) {
           setStatus('success');
-          setTicketResult({ requestNumber: result.data.requestNumber });
+          setTicketResult({ requestNumber: result.data!.requestNumber });
           setMessage('Service request created successfully!');
         } else {
           setStatus('error');
@@ -52,7 +51,13 @@ const RapidServiceResume: React.FC = () => {
         }
       } catch (err) {
         setStatus('error');
-        setError('A network error occurred.');
+        setError(
+          err instanceof SyntaxError
+            ? 'Received an unexpected response from the server. Please try again.'
+            : err instanceof Error && err.message
+              ? err.message
+              : 'A network error occurred.'
+        );
       }
     };
 

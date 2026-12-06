@@ -25,10 +25,12 @@ class AlertHistoryService {
         notify_email,
         notify_dashboard,
         notify_websocket,
+        metric_type,
       } = alertData;
 
-      // Determine metric_type from metric_values
-      const metricType = this._determineMetricType(metric_values);
+      // Explicit metric_type (the metric whose series was analyzed) wins;
+      // fall back to guessing from metric_values for other callers.
+      const metricType = metric_type || this._determineMetricType(metric_values);
 
       const sql = `
         INSERT INTO alert_history (
@@ -48,7 +50,8 @@ class AlertHistoryService {
         severity,
         indicator_count,
         JSON.stringify(contributing_indicators),
-        metric_values.cpu_percent || metric_values.memory_percent || metric_values.disk_percent || 0,
+        (metric_type && metric_values[`${metric_type}_percent`]) ||
+          metric_values.cpu_percent || metric_values.memory_percent || metric_values.disk_percent || 0,
         alert_name,
         this._generateAlertDescription(alert_type, severity, indicator_count, contributing_indicators),
       ];
@@ -352,24 +355,38 @@ class AlertHistoryService {
   }
 
   /**
-   * Check if similar alert exists recently (for debouncing)
+   * Dedupe check. True when a new (agent, metric_type, alert_type, severity) alert
+   * should be suppressed because either:
+   *  - an UNRESOLVED alert with the same key triggered within the last openHours
+   *    (condition persists = one open alert, re-raised at most once per window), or
+   *  - one with the same key was RESOLVED within the last cooldownMinutes.
+   * A different severity is a different key, so escalations still fire.
+   * Fails open (returns false) on DB error, but logs loudly.
+   * @param {object} [deps] - { query } override for tests
    */
-  async hasRecentSimilarAlert(agentId, metricType, alertType, minutesAgo = 15) {
+  async hasRecentSimilarAlert(agentId, metricType, alertType, severity, deps = {}) {
+    const run = deps.query || query;
+    const openHours = deps.openHours ?? 24;
+    const cooldownMinutes = deps.cooldownMinutes ?? 60;
     try {
-      const result = await query(
+      const result = await run(
         `SELECT id FROM alert_history
          WHERE agent_id = $1
            AND metric_type = $2
            AND alert_type = $3
-           AND triggered_at > NOW() - INTERVAL '${minutesAgo} minutes'
-           AND resolved_at IS NULL
+           AND severity = $4
+           AND (
+             (resolved_at IS NULL AND triggered_at > NOW() - make_interval(hours => $5::int))
+             OR
+             (resolved_at IS NOT NULL AND resolved_at > NOW() - make_interval(mins => $6::int))
+           )
          LIMIT 1`,
-        [agentId, metricType, alertType]
+        [agentId, metricType, alertType, severity, openHours, cooldownMinutes]
       );
 
       return result.rows.length > 0;
     } catch (error) {
-      console.error('❌ Error checking for recent similar alert:', error);
+      console.error('🚨 ALERT DEDUPE CHECK FAILED - failing open, duplicate alerts may be created:', error);
       return false; // Assume no recent alert on error
     }
   }

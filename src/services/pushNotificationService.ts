@@ -4,6 +4,7 @@
  */
 
 import { logger } from '../utils/logger';
+import { RoleBasedStorage } from '../utils/roleBasedStorage';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
@@ -354,7 +355,12 @@ class PushNotificationService {
 
     // Fallback to traditional session tokens
     // Check role-based session tokens (RoleBasedStorage pattern)
-    const possibleRoles = ['admin', 'executive', 'employee', 'technician', 'sales', 'client'];
+    // Page context wins: client pages may only use the client token, staff pages never the client one.
+    const pageContext = RoleBasedStorage.getPageContext();
+    const allRoles = ['admin', 'executive', 'employee', 'technician', 'sales', 'client'];
+    const possibleRoles = pageContext === 'client'
+      ? ['client']
+      : pageContext === 'staff' ? allRoles.filter(r => r !== 'client') : allRoles;
     for (const role of possibleRoles) {
       const roleToken = localStorage.getItem(`${role}_sessionToken`);
       if (roleToken) {

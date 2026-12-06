@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { themeClasses } from '../../contexts/ThemeContext';
 import { usePermission } from '../../hooks/usePermission';
-import { RoleBasedStorage } from '../../utils/roleBasedStorage';
+import { apiService } from '../../services/apiService';
 import {
   FileText,
   Download,
@@ -88,22 +88,16 @@ const AdminPermissionAuditLog: React.FC = () => {
       setLoading(true);
       setError(null);
 
-      const response = await fetch('/api/admin/permission-audit-log', {
-        headers: {
-          'Authorization': `Bearer ${RoleBasedStorage.getItem('sessionToken')}`
-        }
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch audit logs');
-      }
-
-      const data = await response.json();
+      const data = await apiService.get<{ auditLogs?: AuditLogEntry[] }>('/admin/permission-audit-log');
       setAuditLogs(data.auditLogs || []);
       setFilteredLogs(data.auditLogs || []);
     } catch (err) {
       console.error('Error fetching audit logs:', err);
-      setError(err instanceof Error ? err.message : 'Failed to load audit logs');
+      setError(
+        err instanceof SyntaxError
+          ? 'Received an unexpected response from the server. Please try again.'
+          : err instanceof Error ? err.message : 'Failed to load audit logs'
+      );
     } finally {
       setLoading(false);
     }

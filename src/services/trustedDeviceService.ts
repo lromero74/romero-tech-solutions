@@ -27,6 +27,12 @@ interface MfaRequirement {
   };
 }
 
+/** 'client' targets the client-session-only mount; 'staff' the original one. */
+export type TrustedDeviceScope = 'client' | 'staff';
+
+const scopeBase = (scope: TrustedDeviceScope): string =>
+  scope === 'client' ? '/client/trusted-devices' : '/trusted-devices';
+
 export class TrustedDeviceService {
   private static instance: TrustedDeviceService;
 
@@ -197,10 +203,10 @@ export class TrustedDeviceService {
    * @param includeRevoked Whether to include revoked devices
    * @returns Promise with list of trusted devices
    */
-  async getTrustedDevices(includeRevoked: boolean = false): Promise<TrustedDeviceResponse> {
+  async getTrustedDevices(includeRevoked: boolean = false, scope: TrustedDeviceScope = 'staff'): Promise<TrustedDeviceResponse> {
     try {
       const queryParam = includeRevoked ? '?includeRevoked=true' : '';
-      const response = await apiService.get(`/trusted-devices${queryParam}`);
+      const response = await apiService.get(`${scopeBase(scope)}${queryParam}`);
 
       return response;
     } catch (error) {
@@ -218,9 +224,9 @@ export class TrustedDeviceService {
    * @param deviceId Device ID to revoke
    * @returns Promise with revocation result
    */
-  async revokeTrustedDevice(deviceId: string): Promise<TrustedDeviceResponse> {
+  async revokeTrustedDevice(deviceId: string, scope: TrustedDeviceScope = 'staff'): Promise<TrustedDeviceResponse> {
     try {
-      const response = await apiService.delete(`/trusted-devices/${deviceId}`);
+      const response = await apiService.delete(`${scopeBase(scope)}/${deviceId}`);
 
       return response;
     } catch (error) {
@@ -236,9 +242,9 @@ export class TrustedDeviceService {
    * Revoke all trusted devices for the current user
    * @returns Promise with revocation result
    */
-  async revokeAllTrustedDevices(): Promise<TrustedDeviceResponse> {
+  async revokeAllTrustedDevices(scope: TrustedDeviceScope = 'staff'): Promise<TrustedDeviceResponse> {
     try {
-      const response = await apiService.delete('/trusted-devices');
+      const response = await apiService.delete(scopeBase(scope));
 
       return response;
     } catch (error) {
@@ -258,10 +264,11 @@ export class TrustedDeviceService {
    */
   async extendTrustedDevice(
     deviceId: string,
-    additionalDays: number = 30
+    additionalDays: number = 30,
+    scope: TrustedDeviceScope = 'staff'
   ): Promise<TrustedDeviceResponse> {
     try {
-      const response = await apiService.put(`/trusted-devices/${deviceId}/extend`, {
+      const response = await apiService.put(`${scopeBase(scope)}/${deviceId}/extend`, {
         additionalDays
       });
 
@@ -283,10 +290,11 @@ export class TrustedDeviceService {
    */
   async renameTrustedDevice(
     deviceId: string,
-    newDeviceName: string
+    newDeviceName: string,
+    scope: TrustedDeviceScope = 'staff'
   ): Promise<TrustedDeviceResponse> {
     try {
-      const response = await apiService.put(`/trusted-devices/${deviceId}/rename`, {
+      const response = await apiService.put(`${scopeBase(scope)}/${deviceId}/rename`, {
         deviceName: newDeviceName
       });
 

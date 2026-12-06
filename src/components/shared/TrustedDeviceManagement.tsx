@@ -12,7 +12,7 @@ import {
   CheckCircle,
   Clock
 } from 'lucide-react';
-import { trustedDeviceService } from '../../services/trustedDeviceService';
+import { trustedDeviceService, type TrustedDeviceScope } from '../../services/trustedDeviceService';
 import AlertModal from './AlertModal';
 import { useOptionalClientLanguage } from '../../contexts/ClientLanguageContext';
 
@@ -43,9 +43,11 @@ interface TrustedDevice {
 
 interface TrustedDeviceManagementProps {
   isDarkMode?: boolean;
+  /** 'client' uses the client-session-only endpoints; admin usage keeps the default. */
+  scope?: TrustedDeviceScope;
 }
 
-const TrustedDeviceManagement: React.FC<TrustedDeviceManagementProps> = ({ isDarkMode = false }) => {
+const TrustedDeviceManagement: React.FC<TrustedDeviceManagementProps> = ({ isDarkMode = false, scope = 'staff' }) => {
   const { t } = useOptionalClientLanguage();
   const [devices, setDevices] = useState<TrustedDevice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,7 +75,7 @@ const TrustedDeviceManagement: React.FC<TrustedDeviceManagementProps> = ({ isDar
     setLoading(true);
     setError(null);
     try {
-      const response = await trustedDeviceService.getTrustedDevices(false);
+      const response = await trustedDeviceService.getTrustedDevices(false, scope);
       if (response.success && response.data) {
         setDevices(response.data);
       } else {
@@ -90,7 +92,7 @@ const TrustedDeviceManagement: React.FC<TrustedDeviceManagementProps> = ({ isDar
   const handleRevokeDevice = async (deviceId: string) => {
     setRevoking(deviceId);
     try {
-      const response = await trustedDeviceService.revokeTrustedDevice(deviceId);
+      const response = await trustedDeviceService.revokeTrustedDevice(deviceId, scope);
       if (response.success) {
         await loadDevices(); // Reload devices
         setShowRevokeConfirm(null);

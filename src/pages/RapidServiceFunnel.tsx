@@ -117,21 +117,21 @@ const RapidServiceFunnel: React.FC = () => {
         deviceName
       };
 
-      const response = await fetch('/api/agents/guest/rapid-service', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const result = await response.json();
+      // Public guest endpoint: no session token, so skipAuth.
+      const result = await apiService.post<{
+        success?: boolean;
+        message?: string;
+        email_exists?: boolean;
+        data?: { requestNumber: string; ticketId: string };
+      }>('/agents/guest/rapid-service', payload, { skipAuth: true });
 
       if (result.success) {
         if (result.email_exists) {
           setStep(5); // Magic Link Sent step
         } else {
           setTicketResult({
-            requestNumber: result.data.requestNumber,
-            ticketId: result.data.ticketId
+            requestNumber: result.data!.requestNumber,
+            ticketId: result.data!.ticketId
           });
           setStep(4); // Success step
         }
@@ -139,7 +139,13 @@ const RapidServiceFunnel: React.FC = () => {
         setError(result.message || 'Failed to submit service request');
       }
     } catch (err) {
-      setError('A network error occurred. Please try again.');
+      setError(
+        err instanceof SyntaxError
+          ? 'Received an unexpected response from the server. Please try again.'
+          : err instanceof Error && err.message
+            ? err.message
+            : 'A network error occurred. Please try again.'
+      );
     } finally {
       setLoading(false);
     }

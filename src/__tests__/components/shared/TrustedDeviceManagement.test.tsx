@@ -80,4 +80,16 @@ describe('TrustedDeviceManagement in admin (no ClientLanguageProvider) (T2)', ()
       expect(screen.getByText('no Devices')).toBeInTheDocument();
     });
   });
+
+  it("passes scope 'client' to the service when mounted with scope=\"client\"", async () => {
+    mockedGet.mockResolvedValue({ success: true, data: [] });
+    render(<TrustedDeviceManagement scope="client" />);
+    await waitFor(() => expect(mockedGet).toHaveBeenCalledWith(false, 'client'));
+  });
+
+  it("defaults to staff scope", async () => {
+    mockedGet.mockResolvedValue({ success: true, data: [] });
+    render(<TrustedDeviceManagement />);
+    await waitFor(() => expect(mockedGet).toHaveBeenCalledWith(false, 'staff'));
+  });
 });

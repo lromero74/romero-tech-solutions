@@ -14,6 +14,20 @@ import {
 const router = express.Router();
 
 /**
+ * Resolve which trusted-device namespace (employee|client) this request acts on.
+ * Client mount (/api/client/trusted-devices) is gated by requireClientSession, so
+ * it is always 'client' regardless of email domain. Staff mount keeps the legacy
+ * email-domain heuristic unchanged.
+ */
+export function resolveTrustedDeviceUserType(req) {
+  if (typeof req.baseUrl === 'string' && req.baseUrl.endsWith('/client/trusted-devices')) {
+    return 'client';
+  }
+  const userEmail = req.session?.userEmail;
+  return userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+}
+
+/**
  * POST /api/trusted-devices/register
  * Register a new trusted device for the current user
  */
@@ -36,10 +50,8 @@ router.post('/register', async (req, res) => {
 
     // Get user info from session
     const userId = req.session.userId;
-    const userEmail = req.session.userEmail;
 
-    // Determine user type based on email domain
-    const userType = userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+    const userType = resolveTrustedDeviceUserType(req);
 
     if (!userId) {
       return res.status(401).json({
@@ -171,10 +183,8 @@ router.post('/check', async (req, res) => {
 
     // Get user info from session
     const userId = req.session.userId;
-    const userEmail = req.session.userEmail;
 
-    // Determine user type based on email domain
-    const userType = userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+    const userType = resolveTrustedDeviceUserType(req);
 
     if (!userId) {
       return res.status(401).json({
@@ -230,10 +240,8 @@ router.post('/mfa-required', async (req, res) => {
 
     // Get user info from session
     const userId = req.session.userId;
-    const userEmail = req.session.userEmail;
 
-    // Determine user type based on email domain
-    const userType = userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+    const userType = resolveTrustedDeviceUserType(req);
 
     if (!userId) {
       return res.status(401).json({
@@ -279,10 +287,8 @@ router.get('/', async (req, res) => {
   try {
     // Get user info from session
     const userId = req.session.userId;
-    const userEmail = req.session.userEmail;
 
-    // Determine user type based on email domain
-    const userType = userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+    const userType = resolveTrustedDeviceUserType(req);
 
     if (!userId) {
       return res.status(401).json({
@@ -332,10 +338,8 @@ router.delete('/:deviceId', async (req, res) => {
 
     // Get user info from session
     const userId = req.session.userId;
-    const userEmail = req.session.userEmail;
 
-    // Determine user type based on email domain
-    const userType = userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+    const userType = resolveTrustedDeviceUserType(req);
 
     if (!userId) {
       return res.status(401).json({
@@ -375,10 +379,8 @@ router.delete('/', async (req, res) => {
   try {
     // Get user info from session
     const userId = req.session.userId;
-    const userEmail = req.session.userEmail;
 
-    // Determine user type based on email domain
-    const userType = userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+    const userType = resolveTrustedDeviceUserType(req);
 
     if (!userId) {
       return res.status(401).json({
@@ -415,10 +417,8 @@ router.put('/:deviceId/extend', async (req, res) => {
 
     // Get user info from session
     const userId = req.session.userId;
-    const userEmail = req.session.userEmail;
 
-    // Determine user type based on email domain
-    const userType = userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+    const userType = resolveTrustedDeviceUserType(req);
 
     if (!userId) {
       return res.status(401).json({
@@ -471,10 +471,8 @@ router.put('/:deviceId/rename', async (req, res) => {
 
     // Get user info from session
     const userId = req.session.userId;
-    const userEmail = req.session.userEmail;
 
-    // Determine user type based on email domain
-    const userType = userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+    const userType = resolveTrustedDeviceUserType(req);
 
     if (!userId) {
       return res.status(401).json({

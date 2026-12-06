@@ -111,6 +111,7 @@ import {
 
 // Import authentication middleware
 import authMiddleware from './middleware/authMiddleware.js';
+import { requireClientSession } from './middleware/requireClientSession.js';
 
 // Import enhanced security utilities
 import {
@@ -680,6 +681,8 @@ app.post('/api/trusted-devices/check-pre-auth', generalLimiter, async (req, res)
 });
 
 app.use('/api/trusted-devices', generalLimiter, authMiddleware, trustedDevicesRoutes); // Trusted device management
+// Same router, client-only scope: refuses staff sessions so a staff token can never manage devices from the client UI
+app.use('/api/client/trusted-devices', generalLimiter, authMiddleware, requireClientSession, trustedDevicesRoutes);
 
 // 404 handler (Express 5: removed path to match all unmatched routes)
 app.use((req, res) => {

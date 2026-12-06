@@ -636,17 +636,24 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
       }
 
       console.log('🔄 Fetching fresh client files data...');
-      const response = await apiService.get('/admin/client-files/all');
+      // Backend exposes per-business endpoints only (no aggregate '/all' route).
+      // The file browser loads folders/files per business itself; the shared
+      // cache only needs the business list (files stay empty).
+      const response = await apiService.get<{ success?: boolean; data?: ClientFilesData['businesses'] }>(
+        '/admin/client-files/businesses'
+      );
 
-      if (response.success && response.data) {
-        setClientFilesData(response.data);
+      if (response.success && Array.isArray(response.data)) {
+        setClientFilesData({ businesses: response.data, files: [] });
       }
 
       clientFilesDataTimestampRef.current = now;
       console.log('✅ Client files data refreshed and cached');
     } catch (err) {
+      // Not a global error: the client-files page is the only consumer and it
+      // loads its own data via the per-business endpoints, so a failure here
+      // must not raise the app-wide "Error Loading Data" banner.
       console.error('Error fetching client files data:', err);
-      setError('Failed to fetch client files data');
     }
   };
 

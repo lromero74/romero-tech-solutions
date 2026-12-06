@@ -474,79 +474,87 @@ function analyzeConfluence(indicators, configurations) {
   return alerts;
 }
 
+const ANALYZED_METRICS = ['cpu', 'memory', 'disk'];
+
 /**
  * Process metrics and detect confluence alerts
  * @param {string} agentId - Agent device ID
  * @param {Object} currentMetric - Current metric data
  * @returns {Promise<Array>} Triggered alerts
  */
-export async function detectAndCreateAlerts(agentId, currentMetric) {
+export async function detectAndCreateAlerts(agentId, currentMetric, deps = {}) {
+  const getConfigs = deps.getAllConfigs || (() => alertConfigService.getAllConfigs());
+  const historyService = deps.alertHistoryService || alertHistoryService;
+  const indicatorsFor = deps.calculateIndicators || calculateIndicators;
   try {
     // Load active alert configurations
-    const configurations = await alertConfigService.getAllConfigs();
+    const configurations = await getConfigs();
     const activeConfigs = configurations.filter(c => c.enabled);
 
     if (activeConfigs.length === 0) {
       return []; // No active configurations
     }
 
-    // Calculate technical indicators
-    const indicators = await calculateIndicators(agentId);
-
-    if (!indicators) {
-      return []; // Not enough data
-    }
-
-    // Analyze for confluence
-    const matchedAlerts = analyzeConfluence(indicators, activeConfigs);
-
-    if (matchedAlerts.length === 0) {
-      return []; // No alerts triggered
-    }
-
-    // Create alert history entries
     const triggeredAlerts = [];
 
-    for (const alert of matchedAlerts) {
-      // Check for recent similar alert (debouncing)
-      const hasRecent = await alertHistoryService.hasRecentSimilarAlert(
-        agentId,
-        alert.configurationId,
-        15 // 15 minutes debounce
-      );
+    // Analyze each metric's own series; alerts are labelled with that metric
+    for (const metricType of ANALYZED_METRICS) {
+      const indicators = await indicatorsFor(agentId, 50, metricType);
 
-      if (!hasRecent) {
-        // Create alert
-        const alertHistory = await alertHistoryService.saveAlert({
-          agent_id: agentId,
-          configuration_id: alert.configurationId,
-          alert_name: alert.alertName,
-          alert_type: alert.alertType,
-          severity: alert.severity,
-          indicator_count: alert.indicatorCount,
-          contributing_indicators: alert.contributingIndicators,
-          metric_values: {
-            cpu_percent: currentMetric.cpu_percent || currentMetric.cpu_usage,
-            memory_percent: currentMetric.memory_percent || currentMetric.memory_usage,
-            disk_percent: currentMetric.disk_percent || currentMetric.disk_usage,
-            timestamp: currentMetric.collected_at || new Date()
-          },
-          notify_email: alert.notifyEmail,
-          notify_dashboard: alert.notifyDashboard,
-          notify_websocket: alert.notifyWebsocket
-        });
+      if (!indicators) {
+        continue; // Not enough data
+      }
 
-        triggeredAlerts.push({
-          id: alertHistory.id,
-          alert_name: alert.alertName,
-          alert_type: alert.alertType,
-          severity: alert.severity,
-          indicator_count: alert.indicatorCount
-        });
+      // Analyze for confluence
+      const matchedAlerts = analyzeConfluence(indicators, activeConfigs);
 
-        console.log(`🚨 Alert triggered: ${alert.alertName} (${alert.severity}) - ${alert.indicatorCount} indicators`);
-      } else {
-        console.log(`⏭️  Skipping duplicate alert: ${alert.alertName} (recent alert within 15 minutes)`);
+      if (matchedAlerts.length === 0) {
+        continue; // No alerts triggered
+      }
+
+      for (const alert of matchedAlerts) {
+        // Check for recent similar alert (debouncing)
+        const hasRecent = await historyService.hasRecentSimilarAlert(
+          agentId,
+          metricType,
+          alert.alertType,
+          alert.severity
+        );
+
+        if (!hasRecent) {
+          // Create alert
+          const alertHistory = await historyService.saveAlert({
+            agent_id: agentId,
+            metric_type: metricType,
+            configuration_id: alert.configurationId,
+            alert_name: alert.alertName,
+            alert_type: alert.alertType,
+            severity: alert.severity,
+            indicator_count: alert.indicatorCount,
+            contributing_indicators: alert.contributingIndicators,
+            metric_values: {
+              cpu_percent: currentMetric.cpu_percent || currentMetric.cpu_usage,
+              memory_percent: currentMetric.memory_percent || currentMetric.memory_usage,
+              disk_percent: currentMetric.disk_percent || currentMetric.disk_usage,
+              timestamp: currentMetric.collected_at || new Date()
+            },
+            notify_email: alert.notifyEmail,
+            notify_dashboard: alert.notifyDashboard,
+            notify_websocket: alert.notifyWebsocket
+          });
+
+          triggeredAlerts.push({
+            id: alertHistory.id,
+            alert_name: alert.alertName,
+            alert_type: alert.alertType,
+            severity: alert.severity,
+            indicator_count: alert.indicatorCount
+          });
+
+          console.log(`🚨 Alert triggered: ${alert.alertName} (${alert.severity}) - ${alert.indicatorCount} indicators`);
+        } else {
+          console.log(`⏭️  Skipping duplicate alert: ${alert.alertName} (open alert within 24h or resolved within 60 min)`);
+        }
       }
     }
 

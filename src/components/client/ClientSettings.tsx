@@ -879,7 +879,7 @@ const ClientSettings: React.FC = () => {
 
         {/* Trusted Devices Tab */}
         {activeTab === 'devices' && (
-          <TrustedDeviceManagement isDarkMode={isDarkMode} />
+          <TrustedDeviceManagement isDarkMode={isDarkMode} scope="client" />
         )}
       </div>
 
