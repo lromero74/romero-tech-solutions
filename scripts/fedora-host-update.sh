@@ -46,10 +46,20 @@
 #   ~/bin/fedora-host-update.sh --skip-container-updates
 #                                              # host dnf only, leave the
 #                                              #   packages inside the boxes alone
+#   ~/bin/fedora-host-update.sh --language-packages
+#                                              # OPT-IN, full mode only: after the
+#                                              #   container upgrades, also upgrade
+#                                              #   outdated GLOBAL npm packages and
+#                                              #   outdated pip packages (host python3,
+#                                              #   `pip --user`) and print before/after
+#                                              #   counts. Never sudo, never
+#                                              #   --break-system-packages (an
+#                                              #   externally-managed pip is skipped).
+#                                              #   Per-container npm/pip is NOT covered.
 #   ~/bin/fedora-host-update.sh --version      # print version number
 set -euo pipefail
 
-VERSION="1.3.0"
+VERSION="1.4.0"
 
 if [[ $EUID -eq 0 ]]; then
     echo "ERROR: do not run this with sudo." >&2
@@ -60,28 +70,31 @@ fi
 
 MODE=full
 SKIP_CONTAINER_UPDATES=0
-case "${1:-}" in
-    --verify-only) MODE=verify ;;
-    --restore|--repair) MODE=restore ;;
-    --dry-run)     MODE=dry ;;
-    --skip-container-updates) SKIP_CONTAINER_UPDATES=1 ;;
-    -v|--version)
-        echo "fedora-host-update v${VERSION}"
-        exit 0
-        ;;
-    -h|--help)
-        echo "fedora-host-update v${VERSION}"
-        echo
-        awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
-        exit 0
-        ;;
-    "") ;;
-    *)
-        echo "ERROR: unknown argument: $1" >&2
-        echo "Try --help." >&2
-        exit 2
-        ;;
-esac
+LANGUAGE_PACKAGES=0
+for arg in "$@"; do
+    case "$arg" in
+        --verify-only) MODE=verify ;;
+        --restore|--repair) MODE=restore ;;
+        --dry-run)     MODE=dry ;;
+        --skip-container-updates) SKIP_CONTAINER_UPDATES=1 ;;
+        --language-packages) LANGUAGE_PACKAGES=1 ;;
+        -v|--version)
+            echo "fedora-host-update v${VERSION}"
+            exit 0
+            ;;
+        -h|--help)
+            echo "fedora-host-update v${VERSION}"
+            echo
+            awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+            exit 0
+            ;;
+        *)
+            echo "ERROR: unknown argument: $arg" >&2
+            echo "Try --help." >&2
+            exit 2
+            ;;
+    esac
+done
 
 EXEC_TIMEOUT=25
 UNIT_WAIT_SECONDS=60
@@ -455,6 +468,113 @@ upgrade_containers() {
     echo "  full logs: $logdir"
 }
 
+# ----------------------------------------------------- language packages --
+# OPT-IN (--language-packages). Host user-level only: global npm packages and
+# pip packages for the host python3. Never sudo, never --break-system-packages.
+# One package failing never stops the rest. Per-container npm/pip is not touched.
+
+# Prints one outdated global npm package name per line. Returns non-zero if the
+# listing could not be parsed (so "unknown" is never reported as 0).
+lp_npm_outdated() {
+    local raw
+    # `npm outdated` exits 1 when anything is outdated, so ignore its status.
+    raw=$(npm outdated -g --json 2>/dev/null || true)
+    printf '%s' "$raw" | node -e '
+let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
+  try { const o = JSON.parse(s.trim() || "{}"); console.log(Object.keys(o).join("\n")); }
+  catch (e) { process.exit(3); }
+});'
+}
+
+# Prints "name current latest" per outdated pip package. Non-zero on failure.
+lp_pip_outdated() {
+    local raw
+    raw=$(python3 -m pip list --outdated --format=json 2>/dev/null) || return 1
+    printf '%s' "$raw" | python3 -c '
+import json, sys
+for p in json.load(sys.stdin):
+    print(p["name"], p.get("version", "?"), p.get("latest_version", "?"))
+' 2>/dev/null
+}
+
+lp_count() { # lp_count "<newline list>" -> number
+    printf '%s' "$1" | awk 'NF{c++} END{print c+0}'
+}
+
+language_packages() {
+    local list n_before n_after p cur latest out changed failed
+    echo
+    echo "=== Language packages (host, user-level; opt-in) ==="
+
+    # ---- npm (global) ----
+    if ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
+        echo "npm: not installed on the host - skipped."
+    elif ! list=$(lp_npm_outdated); then
+        echo "npm: could not read 'npm outdated -g --json' - skipped." >&2
+        problems=$((problems + 1))
+    else
+        n_before=$(lp_count "$list")
+        echo "npm (global) outdated BEFORE: $n_before"
+        changed=0; failed=0
+        while read -r p; do
+            [[ -z "$p" ]] && continue
+            if out=$(npm update -g "$p" 2>&1); then
+                echo "  [OK]   npm updated: $p"
+                changed=$((changed + 1))
+            else
+                echo "  [FAIL] npm update -g $p" >&2
+                printf '%s\n' "$out" | tail -3 | sed 's/^/         /' >&2
+                failed=$((failed + 1))
+            fi
+        done <<< "$list"
+        if [[ $failed -gt 0 ]]; then
+            echo "  hint: EACCES means the global prefix is root-owned; point npm at a user prefix (npm config set prefix ~/.npm-global). This script never uses sudo." >&2
+            problems=$((problems + 1))
+        fi
+        list=$(lp_npm_outdated) || list=""
+        n_after=$(lp_count "$list")
+        echo "npm (global) outdated AFTER:  $n_after  (updated $changed, failed $failed)"
+    fi
+
+    # ---- pip (host interpreter, --user) ----
+    if ! command -v python3 >/dev/null 2>&1 || ! python3 -m pip --version >/dev/null 2>&1; then
+        echo "pip: python3 -m pip not available on the host - skipped."
+    elif ! list=$(lp_pip_outdated); then
+        echo "pip: could not read 'pip list --outdated' - skipped." >&2
+        problems=$((problems + 1))
+    else
+        n_before=$(lp_count "$list")
+        echo "pip outdated BEFORE: $n_before"
+        if python3 -c 'import os, sys, sysconfig
+sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")) else 1)'; then
+            echo "pip: this Python is externally managed (PEP 668) - skipped (no --break-system-packages, no sudo)." >&2
+            echo "  to reduce the count: use a venv or 'pipx' for tools, or upgrade the distro package with dnf." >&2
+        else
+            changed=0; failed=0
+            while read -r p cur latest; do
+                [[ -z "$p" ]] && continue
+                if out=$(python3 -m pip install --user --upgrade "$p" 2>&1); then
+                    echo "  [OK]   pip upgraded: $p $cur -> $latest"
+                    changed=$((changed + 1))
+                elif printf '%s' "$out" | grep -qi 'externally-managed-environment'; then
+                    echo "  pip: externally managed environment - skipping the rest (no --break-system-packages, no sudo)." >&2
+                    echo "  to reduce the count: use a venv or 'pipx', or upgrade the distro package with dnf." >&2
+                    break
+                else
+                    echo "  [FAIL] pip install --user --upgrade $p" >&2
+                    printf '%s\n' "$out" | tail -3 | sed 's/^/         /' >&2
+                    failed=$((failed + 1))
+                fi
+            done <<< "$list"
+            [[ $failed -gt 0 ]] && problems=$((problems + 1))
+            list=$(lp_pip_outdated) || list=""
+            n_after=$(lp_count "$list")
+            echo "pip outdated AFTER:  $n_after  (upgraded $changed, failed $failed)"
+        fi
+    fi
+    echo "note: per-container npm/pip packages are NOT covered; only the host user-level ones above."
+}
+
 restore_host() {
     [[ $window_open -eq 1 ]] || return 0
     [[ $restored -eq 1 ]] && return 0
@@ -540,6 +660,9 @@ if [[ $SKIP_CONTAINER_UPDATES -eq 0 ]]; then
     echo "container packages: upgraded in place with distrobox-upgrade (in-release)"
 else
     echo "container packages: SKIPPED (--skip-container-updates)"
+fi
+if [[ $LANGUAGE_PACKAGES -eq 1 ]]; then
+    echo "language packages: host global npm + pip --user upgraded after the window (--language-packages)"
 fi
 
 if [[ "$MODE" == dry ]]; then
@@ -682,6 +805,11 @@ fi
 
 echo "7. Restoring services, timers and health..."
 restore_host
+
+if [[ $LANGUAGE_PACKAGES -eq 1 ]]; then
+    echo "8. Upgrading host language packages (npm -g, pip --user)..."
+    language_packages
+fi
 
 echo
 if [[ $problems -eq 0 ]]; then

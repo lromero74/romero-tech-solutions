@@ -30,10 +30,13 @@ export const adminLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Auth endpoint protection (login attempts)
-export const authLimiter = rateLimit({
+// Auth endpoint protection (login attempts).
+// Only FAILED attempts (non-2xx: 401/403/429...) count toward the cap, so
+// legitimate successful logins and MFA steps can no longer lock the owner out.
+export const buildAuthLimiterOptions = (dev) => ({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: isDevelopment ? 500 : 10, // dev: 500 attempts, production: 10 attempts
+  max: dev ? 500 : 20, // dev: 500 attempts, production: 20 failed attempts
+  skipSuccessfulRequests: true,
   message: {
     success: false,
     message: 'Too many login attempts from this IP, please try again later.',
@@ -42,6 +45,7 @@ export const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+export const authLimiter = rateLimit(buildAuthLimiterOptions(isDevelopment));
 
 // Heartbeat endpoint rate limiting (more lenient for session keep-alive)
 export const heartbeatLimiter = rateLimit({
