@@ -36,6 +36,8 @@ export interface EngagementEstimate {
   firstHourDiscount?: number;
   firstHourCompBreakdown?: { tierName: string; multiplier: number; hours: number; discount: number }[];
   isFirstRequest?: boolean;
+  /** Per-request pricing override (amounts only; the reason never leaves the admin payload). */
+  override?: { applied: boolean; firstHourPrice: number | null; laterHourRate: number | null };
 }
 
 /** Replace both {name} and {{name}} placeholders. */

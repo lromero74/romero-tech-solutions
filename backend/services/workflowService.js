@@ -88,6 +88,86 @@ export async function initializeServiceRequestWorkflow(serviceRequestId, service
 }
 
 /**
+ * Pure decision: does a scheduled reminder still apply, given the REAL request row?
+ * kind: 'acknowledgment' | 'start'.
+ * row: { status_name, acknowledged_at, started_at, closed_at, soft_delete }
+ * Returns { applies, reason, targetState } where targetState is the workflow
+ * current_state the workflow row should be reconciled to (null = keep state).
+ * The in-app admin routes update service_requests without advancing the workflow
+ * row, so the workflow row alone cannot be trusted to decide.
+ */
+export function reminderStillApplies(row, kind) {
+  if (!row) return { applies: false, reason: 'request_missing', targetState: null };
+  const status = String(row.status_name || '').trim().toLowerCase();
+  if (row.soft_delete) return { applies: false, reason: 'soft_deleted', targetState: null };
+  if (status === 'cancelled') return { applies: false, reason: 'cancelled', targetState: 'cancelled' };
+  if (row.closed_at || status === 'closed' || status === 'completed') {
+    return { applies: false, reason: 'closed', targetState: 'closed' };
+  }
+  if (row.started_at || ['started', 'in progress', 'paused'].includes(status)) {
+    return { applies: false, reason: 'started', targetState: 'started' };
+  }
+  if (kind === 'acknowledgment' && (row.acknowledged_at || status === 'acknowledged')) {
+    return { applies: false, reason: 'acknowledged', targetState: 'acknowledged' };
+  }
+  return { applies: true, reason: 'pending', targetState: null };
+}
+
+/**
+ * Scheduler guard: re-read the real request; if the reminder no longer applies,
+ * reconcile the workflow row to the true state (clearing the schedule) and return false.
+ * Returns true when the reminder should be sent. Pool is injectable for tests.
+ */
+export async function guardReminder(serviceRequestId, kind, poolArg) {
+  const pool = poolArg || await getPool();
+  const { rows } = await pool.query(`
+    SELECT sr.acknowledged_at, sr.acknowledged_by_employee_id, sr.started_at,
+           sr.closed_at, sr.soft_delete, srs.name AS status_name
+    FROM service_requests sr
+    LEFT JOIN service_request_statuses srs ON srs.id = sr.status_id
+    WHERE sr.id = $1
+  `, [serviceRequestId]);
+  const row = rows[0];
+  const decision = reminderStillApplies(row, kind);
+  if (decision.applies) return true;
+
+  await pool.query(`
+    UPDATE service_request_workflow_state
+    SET
+      current_state = COALESCE($2, current_state),
+      acknowledged_by_employee_id = COALESCE(acknowledged_by_employee_id, $3),
+      acknowledged_at = COALESCE(acknowledged_at, $4),
+      started_at = COALESCE(started_at, $5),
+      next_scheduled_action = NULL,
+      next_scheduled_action_at = NULL
+    WHERE service_request_id = $1
+  `, [
+    serviceRequestId,
+    decision.targetState,
+    row?.acknowledged_by_employee_id || null,
+    row?.acknowledged_at || null,
+    row?.started_at || null
+  ]);
+  console.log(`🧹 Skipped ${kind} reminder for ${serviceRequestId}: request is ${decision.reason}; workflow reconciled to ${decision.targetState || 'unchanged state'}`);
+  return false;
+}
+
+/**
+ * Atomically claim the transition out of the given states. Returns true when this
+ * call advanced the workflow row (caller should notify), false when the row is
+ * missing or already advanced (e.g. emailed link used first) so emails are not doubled.
+ */
+async function claimTransition(pool, serviceRequestId, fromStates, setSql, params) {
+  const upd = await pool.query(`
+    UPDATE service_request_workflow_state
+    SET ${setSql}
+    WHERE service_request_id = $${params.length + 1} AND current_state = ANY($${params.length + 2})
+    RETURNING id
+  `, [...params, serviceRequestId, fromStates]);
+  return upd.rows.length > 0;
+}
+
+/**
  * Handle acknowledgment timeout (resend notifications)
  */
 export async function handleAcknowledgmentTimeout(serviceRequestId, retryAttempt) {
@@ -177,23 +257,24 @@ export async function handleAcknowledgmentTimeout(serviceRequestId, retryAttempt
 /**
  * Handle service request acknowledgment
  */
-export async function handleServiceRequestAcknowledged(serviceRequestId, employeeId) {
-  const pool = await getPool();
+export async function handleServiceRequestAcknowledged(serviceRequestId, employeeId, poolArg) {
+  const pool = poolArg || await getPool();
 
   console.log(`✅ Service request acknowledged by employee ${employeeId}`);
 
   try {
-    // Update workflow state
-    await pool.query(`
-      UPDATE service_request_workflow_state
-      SET
+    // Update workflow state (idempotent: only the first acknowledgment advances + notifies)
+    const claimed = await claimTransition(pool, serviceRequestId, ['pending_acknowledgment'], `
         current_state = 'acknowledged',
         acknowledged_by_employee_id = $1,
         acknowledged_at = CURRENT_TIMESTAMP,
         next_scheduled_action = 'send_start_reminder',
         next_scheduled_action_at = CURRENT_TIMESTAMP + INTERVAL '10 minutes'
-      WHERE service_request_id = $2
-    `, [employeeId, serviceRequestId]);
+    `, [employeeId]);
+    if (!claimed) {
+      console.log('ℹ️ Acknowledgment already processed (or no workflow row); skipping notifications');
+      return { skipped: true };
+    }
 
     // Expire all unused acknowledgment tokens
     await expireTokens(serviceRequestId, 'acknowledge');
@@ -346,23 +427,24 @@ export async function handleStartTimeout(serviceRequestId, retryAttempt) {
 /**
  * Handle service request started
  */
-export async function handleServiceRequestStarted(serviceRequestId, employeeId) {
-  const pool = await getPool();
+export async function handleServiceRequestStarted(serviceRequestId, employeeId, poolArg) {
+  const pool = poolArg || await getPool();
 
   console.log(`🚀 Service request started by employee ${employeeId}`);
 
   try {
-    // Update workflow state
-    await pool.query(`
-      UPDATE service_request_workflow_state
-      SET
+    // Update workflow state (idempotent: only the first start advances + notifies)
+    const claimed = await claimTransition(pool, serviceRequestId, ['pending_acknowledgment', 'acknowledged'], `
         current_state = 'started',
         started_by_employee_id = $1,
         started_at = CURRENT_TIMESTAMP,
         next_scheduled_action = NULL,
         next_scheduled_action_at = NULL
-      WHERE service_request_id = $2
-    `, [employeeId, serviceRequestId]);
+    `, [employeeId]);
+    if (!claimed) {
+      console.log('ℹ️ Start already processed (or no workflow row); skipping notifications');
+      return { skipped: true };
+    }
 
     // Get service request data
     const dataQuery = `

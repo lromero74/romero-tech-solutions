@@ -4,6 +4,7 @@ import notesRoutes from './notes.js';
 import queriesRoutes from './serviceRequests/queries.js';
 import lifecycleRoutes, { detailsRoutes, rescheduleRoutes } from './serviceRequests/lifecycle.js';
 import pricingOverrideRoutes from './serviceRequests/pricingOverride.js';
+import lookupsRoutes from './serviceRequests/lookups.js';
 import attachmentsRoutes from './serviceRequests/attachments.js';
 import presetsRoutes from './serviceRequests/presets.js';
 import uploadsRoutes from './serviceRequests/uploads.js';
@@ -25,6 +26,9 @@ router.use(lifecycleRoutes);
 
 // Per-request pricing override lives in ./serviceRequests/pricingOverride.js.
 router.use(pricingOverrideRoutes);
+
+// Urgency/priority option lists live in ./serviceRequests/lookups.js.
+router.use(lookupsRoutes);
 
 // Attachment endpoints live in ./serviceRequests/attachments.js; mounted
 // here to preserve the original route registration order.

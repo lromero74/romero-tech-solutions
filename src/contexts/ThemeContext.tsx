@@ -125,9 +125,9 @@ export const themeClasses = {
 
   // Button styles
   button: {
-    primary: 'bg-blue-600 dark:bg-blue-600 hover:bg-blue-700 dark:hover:bg-blue-500 text-white',
-    secondary: 'bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300',
-    danger: 'bg-red-600 dark:bg-red-600 hover:bg-red-700 dark:hover:bg-red-500 text-white'
+    primary: 'bg-blue-600 dark:bg-blue-600 hover:bg-blue-700 dark:hover:bg-blue-500 text-white dark:text-white',
+    secondary: 'bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-100',
+    danger: 'bg-red-600 dark:bg-red-600 hover:bg-red-700 dark:hover:bg-red-500 text-white dark:text-white'
   },
 
   // Shadow styles

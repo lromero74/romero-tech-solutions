@@ -432,6 +432,7 @@ router.get('/', async (req, res) => {
         sr.requested_duration_minutes,
         sr.scheduled_datetime,
         sr.scheduled_duration_minutes,
+        sr.pricing_override,
         sr.created_at,
         sr.updated_at,
         srs.name as status,
@@ -494,7 +495,8 @@ router.get('/', async (req, res) => {
               baseRate: baseHourlyRate,
               categoryName: rateCategoryName,
               isFirstEngagement: isFirstRequest,
-              offer: firstEngagementOffer
+              offer: firstEngagementOffer,
+              override: row.pricing_override // estimate matches the invoice; reason/setBy never leave the server
             })
           : null;
 

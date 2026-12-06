@@ -24,6 +24,7 @@ test('aggregate mounts all sub-routers in registration order', () => {
     'notesRoutes',
     'lifecycleRoutes',
     'pricingOverrideRoutes',
+    'lookupsRoutes',
     'attachmentsRoutes',
     'detailsRoutes',
     'presetsRoutes',

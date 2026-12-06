@@ -342,7 +342,7 @@ const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
               </button>
               <button
                 onClick={onClose}
-                className={`px-4 py-2 ${themeClasses.bg.secondary} rounded-lg hover:opacity-80`}
+                className={`px-4 py-2 ${themeClasses.button.secondary} rounded-lg hover:opacity-80`}
               >
                 Close
               </button>

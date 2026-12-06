@@ -512,6 +512,25 @@ export class AdminService {
     }
   }
 
+  // Urgency/priority option lists for the employee Add Service Request modal
+  // (backend: GET /admin/service-request-lookups)
+  async getServiceRequestLookups(): Promise<{
+    urgencyLevels: Array<{ id: string; name: string; description?: string | null }>;
+    priorityLevels: Array<{ id: string; name: string; description?: string | null; colorCode?: string | null }>;
+  }> {
+    try {
+      const apiService = await this.getApiService();
+      const result = await apiService.get('/admin/service-request-lookups');
+      return {
+        urgencyLevels: result?.data?.urgencyLevels ?? [],
+        priorityLevels: result?.data?.priorityLevels ?? []
+      };
+    } catch (error) {
+      console.error('Error loading service request lookups:', error);
+      throw error;
+    }
+  }
+
   // Update service request title/description (backend: PATCH
   // /admin/service-requests/:id/details, with change tracking)
   async updateServiceRequest(serviceRequestId: string, updates: {

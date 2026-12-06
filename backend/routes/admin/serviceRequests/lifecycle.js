@@ -5,6 +5,10 @@ import { websocketService } from '../../../services/websocketService.js';
 import { generateRequestNumber } from '../../../utils/requestNumberGenerator.js';
 import { requirePermission } from '../../../middleware/permissionMiddleware.js';
 import {
+  handleServiceRequestAcknowledged,
+  handleServiceRequestStarted
+} from '../../../services/workflowService.js';
+import {
   computeRequestPricing,
   computeCostEstimate
 } from '../../../services/engagementPricing.js';
@@ -13,6 +17,17 @@ import {
 // VAPID keys — same pattern as utils/mfaUtils.js.
 
 const router = express.Router();
+
+// Advance the workflow row + send the workflow emails after an in-app action.
+// The service_requests UPDATE already succeeded, so a failure here is logged, never surfaced
+// (the scheduler guard reconciles the workflow row anyway).
+export async function advanceWorkflow(handler, serviceRequestId, employeeId, label) {
+  try {
+    await handler(serviceRequestId, employeeId);
+  } catch (error) {
+    logger.error(`Workflow ${label} notification failed for ${serviceRequestId} (request update kept):`, error);
+  }
+}
 
 /**
  * GET /api/admin/service-requests/:id
@@ -207,19 +222,21 @@ export async function verifyClientLocationTenancy(q, { businessId, clientId, ser
  * or {error}.
  */
 export async function resolveCreateDefaults(q, { urgencyLevelId, priorityLevelId }) {
-  let urgency = urgencyLevelId;
-  if (!urgency) {
-    const r = await q(`SELECT id FROM urgency_levels WHERE name = 'Normal' ORDER BY created_at ASC LIMIT 1`);
-    if (r.rows.length === 0) return { error: 'No default urgency level found.' };
-    urgency = r.rows[0].id;
-  }
-  let priority = priorityLevelId;
-  if (!priority) {
-    const r = await q(`SELECT id FROM priority_levels WHERE name = 'Medium' ORDER BY created_at ASC LIMIT 1`);
-    if (r.rows.length === 0) return { error: 'No default priority level found.' };
-    priority = r.rows[0].id;
-  }
-  return { urgencyLevelId: urgency, priorityLevelId: priority };
+  const resolve = async (table, suppliedId, defaultName, label) => {
+    if (suppliedId) {
+      const r = await q(`SELECT id FROM ${table} WHERE id = $1 AND COALESCE(is_active, true) = true`, [suppliedId]);
+      if (r.rows.length === 0) return { error: `Unknown ${label} level`, status: 400 };
+      return { id: suppliedId };
+    }
+    const r = await q(`SELECT id FROM ${table} WHERE name = '${defaultName}' ORDER BY created_at ASC LIMIT 1`);
+    if (r.rows.length === 0) return { error: `No default ${label} level found.`, status: 500 };
+    return { id: r.rows[0].id };
+  };
+  const urgency = await resolve('urgency_levels', urgencyLevelId, 'Normal', 'urgency');
+  if (urgency.error) return urgency;
+  const priority = await resolve('priority_levels', priorityLevelId, 'Medium', 'priority');
+  if (priority.error) return priority;
+  return { urgencyLevelId: urgency.id, priorityLevelId: priority.id };
 }
 
 /**
@@ -260,7 +277,7 @@ router.post('/service-requests', requirePermission('add.service_requests.enable'
 
     const levels = await resolveCreateDefaults(q, { urgencyLevelId, priorityLevelId });
     if (levels.error) {
-      return res.status(500).json({ success: false, message: levels.error });
+      return res.status(levels.status || 500).json({ success: false, message: levels.error });
     }
     const { urgencyLevelId: finalUrgencyLevelId, priorityLevelId: finalPriorityLevelId } = levels;
 
@@ -596,6 +613,8 @@ router.put('/service-requests/:id/acknowledge', async (req, res) => {
       logger.warn('❌ [ADMIN-ACKNOWLEDGE] websocketService not available on req.app!');
     }
 
+    await advanceWorkflow(handleServiceRequestAcknowledged, id, employeeId, 'acknowledge');
+
     res.json({
       success: true,
       message: 'Service request acknowledged successfully',
@@ -749,6 +768,8 @@ router.put('/service-requests/:id/time-entry', async (req, res) => {
       } else {
         logger.warn('❌ [TIME-ENTRY-START] websocketService not available on req.app!');
       }
+
+      await advanceWorkflow(handleServiceRequestStarted, id, employeeId, 'start');
 
       res.json({
         success: true,

@@ -21,6 +21,7 @@ import {
 import { useTheme, themeClasses } from '../../../contexts/ThemeContext';
 import { ServiceRequest, ServiceRequestFile, ServiceRequestNote } from './types';
 import { ServiceRequestFilesSection, ServiceRequestNotesSection } from './';
+import PricingOverridePanel from './PricingOverridePanel';
 import { FileUploadProgress } from '../../../hooks/useFileUploadWithProgress';
 
 interface ServiceRequestDetailModalProps {
@@ -47,6 +48,10 @@ interface ServiceRequestDetailModalProps {
   otherViewers: Array<{userId: string; userName: string; userType: string}>;
   apiBaseUrl: string;
   canViewCosts: boolean;
+  /** override.service_request_pricing.enable: sees the estimate card and may set the pricing override */
+  canOverridePricing?: boolean;
+  /** Reload the request list/selected request (estimate) after a pricing override change */
+  onPricingChanged?: () => void;
   canCompleteRequest: boolean;
   isDark: boolean;
   userTimeFormatPreference: '12h' | '24h';
@@ -107,6 +112,8 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
   otherViewers,
   apiBaseUrl,
   canViewCosts,
+  canOverridePricing = false,
+  onPricingChanged,
   canCompleteRequest,
   isDark,
   userTimeFormatPreference,
@@ -314,8 +321,8 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
               </div>
             )}
 
-            {/* Cost Estimate - Only for users with permission */}
-            {canViewCosts && selectedRequest.cost && (
+            {/* Cost Estimate - users who may view costs or override pricing */}
+            {(canViewCosts || canOverridePricing) && selectedRequest.cost && (
               <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
                 <h4 className={`text-sm font-semibold ${themeClasses.text.primary} mb-2`}>Estimated Cost</h4>
                 <div className={`text-sm ${themeClasses.text.secondary} mb-2`}>
@@ -334,6 +341,14 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
                 <div className={`text-xs ${themeClasses.text.muted} mt-1 italic`}>
                   * Actual cost may vary based on time required to complete the service
                 </div>
+                {canOverridePricing && (
+                  <PricingOverridePanel
+                    requestId={selectedRequest.id}
+                    onBreakdownChange={() => { /* the estimate card is refreshed through onChanged */ }}
+                    onChanged={onPricingChanged}
+                    locked={!!selectedRequest.invoice_id}
+                  />
+                )}
               </div>
             )}
           </div>

@@ -1,5 +1,5 @@
 import { getPool } from '../config/database.js';
-import { handleAcknowledgmentTimeout, handleStartTimeout } from './workflowService.js';
+import { handleAcknowledgmentTimeout, handleStartTimeout, guardReminder } from './workflowService.js';
 
 /**
  * Workflow Background Job Scheduler
@@ -124,6 +124,9 @@ class WorkflowScheduler {
       console.log(`⚡ Processing action: ${nextAction} for SR #${requestNumber} (state: ${currentState})`);
 
       if (nextAction === 'send_acknowledgment_reminder') {
+        // Re-read the real request: in-app acknowledge/start/close never advanced the workflow row
+        if (!(await guardReminder(serviceRequestId, 'acknowledgment'))) return;
+
         // Check if we've exceeded max retries
         const maxRetries = maxRetryCount || 5; // Default to 5 if not configured
         const nextRetryAttempt = ackRetryCount + 1;
@@ -150,6 +153,8 @@ class WorkflowScheduler {
         console.log(`✅ Sent acknowledgment reminder #${nextRetryAttempt} for SR #${requestNumber}`);
 
       } else if (nextAction === 'send_start_reminder') {
+        if (!(await guardReminder(serviceRequestId, 'start'))) return;
+
         // Check if we've exceeded max retries
         const maxRetries = maxRetryCount || 3; // Default to 3 for start reminders
         const nextRetryAttempt = startRetryCount + 1;

@@ -1336,7 +1336,7 @@ const AdminEmployees: React.FC<AdminEmployeesProps> = ({
                                 <button
                                   onClick={() => onTerminateEmployee?.(user)}
                                   disabled={loadingEmployeeOperations?.[user.id]}
-                                  className="text-gray-600 hover:text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  className="text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
                                   title="Terminate employee"
                                 >
                                   {loadingEmployeeOperations?.[user.id] ? (

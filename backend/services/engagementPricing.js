@@ -209,6 +209,19 @@ export function normalizeStoredOverride(raw) {
   return { ...raw, firstHourPrice, laterHourRate };
 }
 
+/** Admin-only view of a stored override: {firstHourPrice, laterHourRate, reason, setByName, setAt} or null. */
+export function toAdminOverride(raw) {
+  const ov = normalizeStoredOverride(typeof raw === 'string' ? safeJson(raw) : raw);
+  if (!ov) return null;
+  return {
+    firstHourPrice: ov.firstHourPrice,
+    laterHourRate: ov.laterHourRate,
+    reason: typeof ov.reason === 'string' ? ov.reason : null,
+    setByName: typeof ov.setByName === 'string' ? ov.setByName : null,
+    setAt: typeof ov.setAt === 'string' ? ov.setAt : null
+  };
+}
+
 /** Strict validation used when WRITING the setting (admin PUT). */
 export function validateFirstEngagementOfferInput(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -539,11 +552,11 @@ export function computeEngagementCost({ entries, tiers, baseRate, isFirstEngagem
  * firstHourDiscount, firstHourCompBreakdown, breakdown, isFirstRequest}) plus
  * the new fields. Uses exactly the same math as invoicing.
  */
-export function computeCostEstimate({ startUtc, durationMinutes, tiers, baseRate, categoryName, isFirstEngagement: isFirst, offer, taxRate }) {
+export function computeCostEstimate({ startUtc, durationMinutes, tiers, baseRate, categoryName, isFirstEngagement: isFirst, offer, taxRate, override = null }) {
   const start = new Date(startUtc);
   const r = computeEngagementCost({
     entries: [{ start, end: new Date(start.getTime() + durationMinutes * MINUTE_MS) }],
-    tiers, baseRate, isFirstEngagement: isFirst, offer, taxRate
+    tiers, baseRate, isFirstEngagement: isFirst, offer, taxRate, override: normalizeStoredOverride(override)
   });
   return {
     baseRate,
@@ -565,7 +578,9 @@ export function computeCostEstimate({ startUtc, durationMinutes, tiers, baseRate
     billableHours: r.billableMinutes / 60,
     listTotal: r.listTotal,
     firstHourCharge: r.firstHourCharge,
-    firstEngagement: r.firstEngagement
+    firstEngagement: r.firstEngagement,
+    // Flag + amounts only: the reason / who-set-it stay admin-side.
+    override: { applied: r.override.applied, firstHourPrice: r.override.firstHourPrice, laterHourRate: r.override.laterHourRate }
   };
 }
 

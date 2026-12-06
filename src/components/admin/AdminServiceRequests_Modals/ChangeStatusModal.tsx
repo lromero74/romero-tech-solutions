@@ -90,7 +90,7 @@ const ChangeStatusModal: React.FC<ChangeStatusModalProps> = ({
           <button
             onClick={onClose}
             disabled={actionLoading}
-            className={`flex-1 px-4 py-2 ${themeClasses.bg.secondary} rounded-lg hover:opacity-80 disabled:opacity-50`}
+            className={`flex-1 px-4 py-2 ${themeClasses.button.secondary} rounded-lg hover:opacity-80 disabled:opacity-50`}
           >
             Cancel
           </button>

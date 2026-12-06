@@ -55,7 +55,9 @@ export interface ServiceRequest {
     baseRate: number;
     durationHours: number;
     total: number;
+    override?: { applied: boolean; firstHourPrice: number | null; laterHourRate: number | null };
   } | null;
+  pricingOverride?: { firstHourPrice: number | null; laterHourRate: number | null; reason: string | null; setByName: string | null; setAt: string | null } | null;
 }
 
 export interface Technician {

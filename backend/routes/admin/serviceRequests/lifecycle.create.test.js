@@ -127,16 +127,33 @@ test('resolveCreateDefaults fills BOTH urgency (Normal) and priority (Medium) wh
   assert.ok(calls.some(s => /name = 'Normal'/.test(s)) && calls.some(s => /name = 'Medium'/.test(s)));
 });
 
-test('resolveCreateDefaults keeps caller-supplied ids and queries nothing', async () => {
+test('resolveCreateDefaults keeps caller-supplied ids after confirming they exist and are active', async () => {
   const { resolveCreateDefaults } = await import('./lifecycle.js');
-  let n = 0;
-  const r = await resolveCreateDefaults(async () => { n++; return { rows: [] }; }, { urgencyLevelId: 'u1', priorityLevelId: 'p1' });
+  const seen = [];
+  const r = await resolveCreateDefaults(async (sql, params) => { seen.push(params); return { rows: [{ id: params[0] }] }; }, { urgencyLevelId: 'u1', priorityLevelId: 'p1' });
   assert.deepEqual(r, { urgencyLevelId: 'u1', priorityLevelId: 'p1' });
-  assert.equal(n, 0);
+  assert.deepEqual(seen, [['u1'], ['p1']]);
 });
 
 test('resolveCreateDefaults reports a missing default level instead of returning null', async () => {
   const { resolveCreateDefaults } = await import('./lifecycle.js');
   const r = await resolveCreateDefaults(async () => ({ rows: [] }), { urgencyLevelId: null, priorityLevelId: 'p1' });
   assert.match(r.error, /urgency/i);
+});
+
+// Supplied ids must exist: a bad id is a client error (400), not a foreign-key 500.
+test('resolveCreateDefaults rejects an unknown supplied urgency id with status 400', async () => {
+  const { resolveCreateDefaults } = await import('./lifecycle.js');
+  const q = async (sql) => (/urgency_levels/.test(sql) ? { rows: [] } : { rows: [{ id: 'x' }] });
+  const r = await resolveCreateDefaults(q, { urgencyLevelId: '3f2b8c1e-5a4d-4e7a-9b1c-0d2e3f4a5b61', priorityLevelId: null });
+  assert.equal(r.status, 400);
+  assert.match(r.error, /urgency/i);
+});
+
+test('resolveCreateDefaults rejects an unknown supplied priority id with status 400', async () => {
+  const { resolveCreateDefaults } = await import('./lifecycle.js');
+  const q = async (sql) => (/priority_levels/.test(sql) ? { rows: [] } : { rows: [{ id: 'x' }] });
+  const r = await resolveCreateDefaults(q, { urgencyLevelId: null, priorityLevelId: '3f2b8c1e-5a4d-4e7a-9b1c-0d2e3f4a5b62' });
+  assert.equal(r.status, 400);
+  assert.match(r.error, /priority/i);
 });

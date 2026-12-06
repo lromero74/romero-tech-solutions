@@ -15,6 +15,7 @@ import { usePermission } from '../../hooks/usePermission';
 import { useAdminData } from '../../contexts/AdminDataContext';
 import { RoleBasedStorage } from '../../utils/roleBasedStorage';
 import apiService from '../../services/apiService';
+import { adminService } from '../../services/adminService';
 import { getUserTimezone, getUserTimeFormat, formatDateInUserTimezone, formatTimeOnly } from '../../utils/timezoneUtils';
 import { websocketService } from '../../services/websocketService';
 import { useFileUploadWithProgress } from '../../hooks/useFileUploadWithProgress';
@@ -76,9 +77,27 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
   const { user } = useEnhancedAuth();
   const { checkPermission } = usePermission();
   const canViewCosts = checkPermission('view.service_request_costs.enable');
+  const canOverridePricing = checkPermission('override.service_request_pricing.enable');
   const canAddServiceRequest = checkPermission('add.service_requests.enable');
-  const { businesses: allBusinesses, clients: allClients, serviceLocations: allLocations } = useAdminData();
+  const { businesses: allBusinesses, clients: allClients, serviceLocations: allLocations, serviceTypes: allServiceTypes } = useAdminData();
   const [showAddModal, setShowAddModal] = useState(false);
+  // Urgency/priority options for the Add modal: loaded once on first open; on failure stay empty ('Using defaults').
+  const [urgencyLevels, setUrgencyLevels] = useState<Array<{ id: string; name: string }>>([]);
+  const [priorityLevels, setPriorityLevels] = useState<Array<{ id: string; name: string }>>([]);
+  const lookupsRequestedRef = useRef(false);
+  useEffect(() => {
+    if (!showAddModal || lookupsRequestedRef.current) return;
+    lookupsRequestedRef.current = true;
+    (async () => {
+      try {
+        const l = await adminService.getServiceRequestLookups();
+        setUrgencyLevels(l.urgencyLevels || []);
+        setPriorityLevels(l.priorityLevels || []);
+      } catch {
+        lookupsRequestedRef.current = false; // allow retry on next open
+      }
+    })();
+  }, [showAddModal]);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
@@ -1684,6 +1703,8 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
           otherViewers={otherViewers}
           apiBaseUrl={API_BASE_URL}
           canViewCosts={canViewCosts}
+          canOverridePricing={canOverridePricing}
+          onPricingChanged={fetchServiceRequests}
           canCompleteRequest={canCompleteRequest(selectedRequest)}
           isDark={isDark}
           userTimeFormatPreference={(user?.timeFormatPreference as '12h' | '24h') || '12h'}
@@ -1784,6 +1805,9 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
           businesses={allBusinesses}
           clients={allClients}
           serviceLocations={allLocations}
+          serviceTypes={allServiceTypes}
+          urgencyLevels={urgencyLevels}
+          priorityLevels={priorityLevels}
           onClose={() => setShowAddModal(false)}
           onCreated={async (created) => {
             await fetchServiceRequests();

@@ -30,10 +30,14 @@ interface Props {
   requestId: string;
   /** Receives the recomputed time-breakdown payload after load/apply/clear. */
   onBreakdownChange: (data: any) => void;
+  /** Called after a successful apply/clear (e.g. so the parent reloads its estimate). */
+  onChanged?: () => void;
+  /** An invoice already exists: invoices are immutable, so the form is replaced by a note. */
+  locked?: boolean;
 }
 
 /** Executive-only per-request pricing override, shown on the Complete Request screen. */
-const PricingOverridePanel: React.FC<Props> = ({ requestId, onBreakdownChange }) => {
+const PricingOverridePanel: React.FC<Props> = ({ requestId, onBreakdownChange, onChanged, locked = false }) => {
   const { checkPermission } = usePermission();
   const allowed = checkPermission(PRICING_OVERRIDE_PERMISSION);
   const [firstHour, setFirstHour] = useState('');
@@ -53,22 +57,33 @@ const PricingOverridePanel: React.FC<Props> = ({ requestId, onBreakdownChange })
   };
 
   useEffect(() => {
-    if (!allowed) return;
+    if (!allowed || locked) return;
     let cancelled = false;
     adminService.getServiceRequestTimeBreakdown(requestId)
       .then(data => { if (!cancelled && data) sync(data); })
       .catch(() => { /* the parent already shows its own breakdown */ });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestId, allowed]);
+  }, [requestId, allowed, locked]);
 
   if (!allowed) return null;
+
+  if (locked) {
+    return (
+      <div className={`mt-4 pt-4 border-t ${themeClasses.border}`} data-testid="pricing-override-panel">
+        <p className={`text-xs ${themeClasses.text.muted}`}>
+          An invoice already exists for this request; pricing can no longer be overridden.
+        </p>
+      </div>
+    );
+  }
 
   const run = async (body: Parameters<typeof adminService.setServiceRequestPricingOverride>[1]) => {
     setBusy(true);
     setError(null);
     try {
       sync(await adminService.setServiceRequestPricingOverride(requestId, body));
+      onChanged?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to update pricing override');
     } finally {

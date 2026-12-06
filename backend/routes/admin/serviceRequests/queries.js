@@ -5,6 +5,7 @@ import filterPresetService from '../../../services/filterPresetService.js';
 import {
   computeRequestPricing,
   computeCostEstimate,
+  toAdminOverride,
   getBaseRateForBusiness,
   getFirstEngagementOffer,
   isFirstEngagement,
@@ -138,6 +139,7 @@ router.get('/service-requests', async (req, res) => {
         sr.closed_at,
         sr.total_work_duration_minutes,
         sr.estimated_duration_minutes,
+        sr.pricing_override,
         sr.actual_duration_minutes,
         sr.client_satisfaction_rating,
         sr.requires_follow_up,
@@ -211,7 +213,7 @@ router.get('/service-requests', async (req, res) => {
     let estimateTiers = null;
     let estimateOffer = null;
     const rateByBusiness = new Map();
-    const calculateCost = async (startUtc, businessId, clientId, createdAt, durationMinutes) => {
+    const calculateCost = async (startUtc, businessId, clientId, createdAt, durationMinutes, override) => {
       if (!startUtc || !durationMinutes) {
         return null;
       }
@@ -235,7 +237,8 @@ router.get('/service-requests', async (req, res) => {
           baseRate: rate.baseRate,
           categoryName: rate.categoryName,
           isFirstEngagement: first,
-          offer: estimateOffer
+          offer: estimateOffer,
+          override
         });
       } catch (error) {
         logger.error('Error calculating cost:', error.message);
@@ -254,7 +257,8 @@ router.get('/service-requests', async (req, res) => {
               row.business_id,
               row.client_id,
               row.created_at,
-              row.requested_duration_minutes
+              row.requested_duration_minutes,
+              row.pricing_override
             )
           : null;
 
@@ -276,6 +280,7 @@ router.get('/service-requests', async (req, res) => {
           street_address_1,
           street_address_2,
           zip_code,
+          pricing_override,
           location_contact_phone,
           location_contact_person,
           location_contact_email,
@@ -285,7 +290,8 @@ router.get('/service-requests', async (req, res) => {
         return {
           ...cleanRow,
           locationDetails,
-          cost: costInfo
+          cost: costInfo,
+          pricingOverride: toAdminOverride(pricing_override)
         };
       })
     );

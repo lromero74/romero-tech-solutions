@@ -38,18 +38,29 @@ export const FirstEngagementEstimateLines: React.FC<{
 
   if (first.kind === 'paid' || first.kind === 'free') {
     const later = getLaterHours(estimate);
+    const ov = estimate.override?.applied ? estimate.override : null;
+    const laterRate = ov?.laterHourRate ?? null;
+    let firstText: string;
+    if (ov) {
+      firstText = first.kind === 'paid'
+        ? fillTemplate(t('estimate.overrideFirstHour', undefined, 'First hour: {price}'), { price: first.priceLabel })
+        : t('estimate.overrideFirstHourFree', undefined, 'First hour: free');
+    } else {
+      firstText = first.kind === 'paid'
+        ? fillTemplate(t('invoices.firstEngagementHour', undefined, 'First hour of your first engagement: {price}'), { price: first.priceLabel })
+        : t('invoices.firstEngagementHourFree', undefined, 'First hour free');
+    }
     return (
       <>
-        <div className={`${size} mt-1 pt-1 border-t ${rule} ${tone}`}>
-          {first.kind === 'paid'
-            ? fillTemplate(t('invoices.firstEngagementHour', undefined, 'First hour of your first engagement: {price}'), { price: first.priceLabel })
-            : t('invoices.firstEngagementHourFree', undefined, 'First hour free')}
-        </div>
+        <div className={`${size} mt-1 pt-1 border-t ${rule} ${tone}`}>{firstText}</div>
         {later.hours > 0 && (
           <div className={`${size} ${tone}`}>
-            {fillTemplate(t('invoices.laterHours', undefined, 'Remaining {hours}h'), { hours: formatHours(later.hours) })} = {formatMoney(later.cost)}
+            {laterRate !== null
+              ? fillTemplate(t('estimate.overrideLaterHours', undefined, 'Remaining {hours}h at {rate}/hr'), { hours: formatHours(later.hours), rate: formatMoney(laterRate) })
+              : fillTemplate(t('invoices.laterHours', undefined, 'Remaining {hours}h'), { hours: formatHours(later.hours) })} = {formatMoney(later.cost)}
           </div>
         )}
+        {ov && <div className={`${size} italic ${tone}`}>{t('estimate.pricingAdjusted', undefined, 'Pricing adjusted')}</div>}
       </>
     );
   }

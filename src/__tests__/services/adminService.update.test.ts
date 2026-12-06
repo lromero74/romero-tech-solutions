@@ -128,3 +128,18 @@ describe('adminService pricing override', () => {
     expect(mockedApi.get).toHaveBeenCalledWith('/admin/service-requests/sr1/time-breakdown');
   });
 });
+
+describe('adminService.getServiceRequestLookups', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('GETs /admin/service-request-lookups and unwraps the lists', async () => {
+    mockedApi.get.mockResolvedValue({
+      success: true,
+      data: { urgencyLevels: [{ id: 'u1', name: 'Normal' }], priorityLevels: [{ id: 'p1', name: 'Medium' }] },
+    } as any);
+    const r = await adminService.getServiceRequestLookups();
+    expect(mockedApi.get).toHaveBeenCalledWith('/admin/service-request-lookups');
+    expect(r.urgencyLevels[0].name).toBe('Normal');
+    expect(r.priorityLevels[0].id).toBe('p1');
+  });
+});

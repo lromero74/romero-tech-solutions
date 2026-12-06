@@ -13,7 +13,8 @@ import {
   isFirstEngagement,
   computeRequestPricing,
   validatePricingOverrideInput,
-  normalizeStoredOverride
+  normalizeStoredOverride,
+  toAdminOverride
 } from './engagementPricing.js';
 
 // ---------------------------------------------------------------------------
@@ -509,4 +510,63 @@ test('normalizeStoredOverride: null when empty/invalid', () => {
   assert.equal(normalizeStoredOverride(null), null);
   assert.equal(normalizeStoredOverride({ firstHourPrice: null, laterHourRate: null }), null);
   assert.equal(normalizeStoredOverride({ firstHourPrice: 0 }).firstHourPrice, 0);
+});
+
+// ------------------- estimate honors the per-request override -------------------
+const est = (override, { first = true } = {}) => computeCostEstimate({
+  startUtc: SAT_6PM_PST, durationMinutes: 120, tiers: TIERS, baseRate: 150,
+  categoryName: 'Standard', isFirstEngagement: first, offer: OFFER, override
+});
+
+test('estimate: no override -> offer pricing, override.applied=false', () => {
+  const e = est(undefined);
+  assert.equal(e.total, 200);
+  assert.deepEqual(e.override, { applied: false, firstHourPrice: null, laterHourRate: null });
+});
+
+test('estimate: override first hour 0 + later rate 150 -> 150', () => {
+  const e = est({ firstHourPrice: 0, laterHourRate: 150, reason: 'goodwill' });
+  assert.equal(e.total, 150);
+  assert.equal(e.firstHourCharge, 0);
+  assert.deepEqual(e.override, { applied: true, firstHourPrice: 0, laterHourRate: 150 });
+  assert.equal('reason' in e.override, false);
+});
+
+test('estimate: override only later rate 100 -> $50 offer + 1h x 100 = 150', () => {
+  assert.equal(est({ firstHourPrice: null, laterHourRate: 100, reason: 'x' }).total, 150);
+});
+
+test('estimate: override only first hour 0 -> 0 + 1h at base 150 = 150', () => {
+  assert.equal(est({ firstHourPrice: 0, laterHourRate: null, reason: 'x' }).total, 150);
+});
+
+test('estimate: override on a NON-first engagement', () => {
+  const e = est({ firstHourPrice: 20, laterHourRate: 100, reason: 'x' }, { first: false });
+  assert.equal(e.total, 120);
+  assert.equal(e.override.applied, true);
+});
+
+test('estimate: 1-hour minimum still applies under an override', () => {
+  const e = computeCostEstimate({
+    startUtc: SAT_6PM_PST, durationMinutes: 30, tiers: TIERS, baseRate: 150,
+    categoryName: 'Standard', isFirstEngagement: false, offer: OFFER,
+    override: { firstHourPrice: 40, laterHourRate: null, reason: 'x' }
+  });
+  assert.equal(e.total, 40);
+  assert.equal(e.billableMinutes, 60);
+});
+
+test('estimate: invalid override is ignored', () => {
+  const e = est({ firstHourPrice: -5, laterHourRate: 'abc' });
+  assert.equal(e.total, 200);
+  assert.equal(e.override.applied, false);
+});
+
+test('toAdminOverride: admin view without internal ids; null when inactive', () => {
+  const stored = { firstHourPrice: 0, laterHourRate: null, reason: 'goodwill', setByEmployeeId: 'e1', setByName: 'Pat', setAt: '2026-12-05T00:00:00Z' };
+  assert.deepEqual(toAdminOverride(stored), { firstHourPrice: 0, laterHourRate: null, reason: 'goodwill', setByName: 'Pat', setAt: '2026-12-05T00:00:00Z' });
+  assert.deepEqual(toAdminOverride(JSON.stringify(stored)).setByName, 'Pat');
+  assert.equal(toAdminOverride(null), null);
+  assert.equal(toAdminOverride({ firstHourPrice: null, laterHourRate: null }), null);
+  assert.equal(toAdminOverride('not json'), null);
 });
