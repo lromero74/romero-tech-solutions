@@ -5,6 +5,8 @@ import { RoleBasedStorage } from '../../utils/roleBasedStorage';
 import AlertModal from '../shared/AlertModal';
 import TrustedDeviceManagement from '../shared/TrustedDeviceManagement';
 import ClientPushNotificationManager from './ClientPushNotificationManager';
+import ReferralCard from './ReferralCard';
+import { referralService } from '../../services/referralService';
 import { apiService } from '../../services/apiService';
 import { detectUserTimezone, getGroupedTimezones, getTimezoneDisplayName } from '../../utils/timezoneUtils';
 import {
@@ -23,7 +25,8 @@ import {
   Smartphone,
   Clock,
   Bell,
-  Globe
+  Globe,
+  Gift
 } from 'lucide-react';
 
 interface ContactInfo {
@@ -53,6 +56,8 @@ const ClientSettings: React.FC = () => {
   const { isDarkMode } = useClientTheme();
   const { t } = useClientLanguage();
   const [activeTab, setActiveTab] = useState('profile');
+  // The Referrals tab only exists while the program is switched on (server says so).
+  const [referralsEnabled, setReferralsEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
@@ -131,6 +136,14 @@ const ClientSettings: React.FC = () => {
       ? 'bg-gray-750 border-gray-600'
       : 'bg-gray-50 border-gray-200'
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    referralService.getMyReferrals()
+      .then(r => { if (!cancelled) setReferralsEnabled(r?.enabled !== false && !!r?.code); })
+      .catch(() => { if (!cancelled) setReferralsEnabled(false); });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     loadUserData();
@@ -466,7 +479,8 @@ const ClientSettings: React.FC = () => {
               { id: 'password', label: t('settings.tabs.password', 'Password'), icon: Lock },
               { id: 'security', label: t('settings.tabs.security', 'Security'), icon: Shield },
               { id: 'notifications', label: t('settings.tabs.notifications', 'Notifications'), icon: Bell },
-              { id: 'devices', label: t('settings.tabs.trustedDevices', 'Trusted Devices'), icon: Smartphone }
+              { id: 'devices', label: t('settings.tabs.trustedDevices', 'Trusted Devices'), icon: Smartphone },
+              ...(referralsEnabled ? [{ id: 'referrals', label: t('settings.tabs.referrals', 'Referrals'), icon: Gift }] : [])
             ].map(tab => (
               <button
                 key={tab.id}
@@ -881,6 +895,9 @@ const ClientSettings: React.FC = () => {
         {activeTab === 'devices' && (
           <TrustedDeviceManagement isDarkMode={isDarkMode} scope="client" />
         )}
+
+        {/* Referrals Tab */}
+        {activeTab === 'referrals' && referralsEnabled && <ReferralCard />}
       </div>
 
       {/* Spam Folder Alert Modal */}

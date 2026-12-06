@@ -23,6 +23,7 @@ import WorkflowConfiguration from '../WorkflowConfiguration';
 import AdminPricingSettings from '../AdminPricingSettings';
 import AdminPermissionAuditLog from '../AdminPermissionAuditLog';
 import AdminIntrusionJails from '../AdminIntrusionJails';
+import AdminReferrals from '../AdminReferrals';
 import AdminRoleHierarchy from '../AdminRoleHierarchy';
 import FilterPresetManager from '../FilterPresetManager';
 import AdminTestimonials from '../AdminTestimonials';
@@ -1084,6 +1085,9 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
 
       case 'permission-audit-log':
         return <AdminPermissionAuditLog />;
+
+      case 'referrals':
+        return <AdminReferrals />;
 
       case 'intrusion-jails':
         return <AdminIntrusionJails />;

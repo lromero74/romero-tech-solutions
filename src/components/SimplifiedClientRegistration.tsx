@@ -16,6 +16,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { validateEmailDomain } from '../utils/domainValidation';
 import { apiService } from '../services/apiService';
 import { detectUserTimezone } from '../utils/timezoneUtils';
+import { referralService, cleanReferralCode, isValidReferralCode } from '../services/referralService';
 
 interface SimplifiedClientRegistrationProps {
   onSuccess: (credentials?: { email: string; password: string }) => void;
@@ -41,6 +42,8 @@ interface FormData {
   // Account Setup
   password: string;
   confirmPassword: string;
+  // Optional referral code (pre-filled from ?ref=)
+  referralCode: string;
 }
 
 interface PasswordRequirements {
@@ -114,8 +117,18 @@ const SimplifiedClientRegistration: React.FC<SimplifiedClientRegistrationProps> 
     phone: '',
     cellPhone: '',
     password: '',
-    confirmPassword: ''
+    confirmPassword: '',
+    referralCode: cleanReferralCode(new URLSearchParams(window.location.search).get('ref') ?? '').slice(0, 8)
   });
+  // Non-blocking hint only; signup never depends on it
+  const [referralHint, setReferralHint] = useState<'' | 'invalid'>('');
+
+  const checkReferralCode = async () => {
+    const code = cleanReferralCode(formData.referralCode);
+    if (!code) { setReferralHint(''); return; }
+    if (!isValidReferralCode(code)) { setReferralHint('invalid'); return; }
+    setReferralHint((await referralService.validateCode(code)) ? '' : 'invalid');
+  };
 
   const updateFormData = <K extends keyof FormData>(key: K, value: FormData[K]) => {
     setFormData(prev => ({ ...prev, [key]: value }));
@@ -502,7 +515,9 @@ const SimplifiedClientRegistration: React.FC<SimplifiedClientRegistrationProps> 
         city: formData.city,
         state: formData.state,
         zipCode: formData.businessZipCode,
-        country: 'United States'
+        country: 'United States',
+        // Optional; only sent when well-formed (the server re-validates and never blocks signup)
+        ...(isValidReferralCode(formData.referralCode) ? { referralCode: cleanReferralCode(formData.referralCode) } : {})
       };
 
       const data = await apiService.post<{
@@ -920,6 +935,31 @@ const SimplifiedClientRegistration: React.FC<SimplifiedClientRegistrationProps> 
             className="w-full px-3 py-3 bg-white/10 backdrop-blur-sm border border-white/20 text-white placeholder-blue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
             placeholder={t('registration.contact.titlePlaceholder')}
           />
+        </div>
+
+        <div>
+          <label htmlFor="referral-code" className="block text-sm font-medium text-white mb-1">
+            {t('registration.referralCode.label')}
+          </label>
+          <input
+            id="referral-code"
+            type="text"
+            value={formData.referralCode}
+            maxLength={8}
+            autoCapitalize="characters"
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => {
+              setReferralHint('');
+              updateFormData('referralCode', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8));
+            }}
+            onBlur={checkReferralCode}
+            className="w-full px-3 py-3 bg-white/10 backdrop-blur-sm border border-white/20 text-white placeholder-blue-200 rounded-lg font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-400"
+            placeholder={t('registration.referralCode.placeholder')}
+          />
+          {referralHint === 'invalid' && (
+            <p className="text-xs text-yellow-200 mt-1" role="status">{t('registration.referralCode.invalid')}</p>
+          )}
         </div>
 
         <div>

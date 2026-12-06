@@ -51,6 +51,7 @@ const EngagementEstimateSummary: React.FC<Props> = ({ estimate, loading = false,
   const tierName = (name: string) => t(`scheduler.tier.${name.toLowerCase()}`, undefined, name);
   const later = getLaterHours(estimate);
   const fe = estimate.firstEngagement;
+  const referralApplied = (estimate as EngagementEstimate & { referralRewardApplied?: boolean }).referralRewardApplied === true;
 
   return (
     <div className={BOX} data-testid="estimate-summary">
@@ -121,6 +122,12 @@ const EngagementEstimateSummary: React.FC<Props> = ({ estimate, loading = false,
             </>
           )}
         </>
+      )}
+
+      {referralApplied && (
+        <div className={`${LINE} font-medium mt-1`} data-testid="estimate-referral-reward">
+          {t('client.estimate.referralRewardApplied', undefined, 'Referral reward applied to your next invoice')}
+        </div>
       )}
 
       <div className={`text-xs sm:text-sm font-semibold text-green-800 dark:text-green-300 ${RULE}`}>

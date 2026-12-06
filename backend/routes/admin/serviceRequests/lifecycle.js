@@ -13,6 +13,11 @@ import {
   computeRequestPricing,
   computeCostEstimate
 } from '../../../services/engagementPricing.js';
+import {
+  claimReferralReward,
+  attachRewardToInvoice,
+  releaseReferralReward
+} from '../../../services/referralService.js';
 // NOTE: pushRoutes is imported lazily inside the reschedule handler (not at
 // module top) because it configures web-push at load and crashes without
 // VAPID keys — same pattern as utils/mfaUtils.js.
@@ -1039,11 +1044,21 @@ export async function checkCloseAllowed(query, id) {
  */
 export function makeCloseHandler(getPoolFn, deps = {}) {
   const notify = deps.notify || notifyClientOfEvent;
+  const referral = {
+    claim: deps.referral?.claimReferralReward || claimReferralReward,
+    attach: deps.referral?.attachRewardToInvoice || attachRewardToInvoice,
+    release: deps.referral?.releaseReferralReward || releaseReferralReward
+  };
   return async (req, res) => {
+  // A referral reward claimed for this close but not yet backed by an invoice row.
+  // The outer catch releases it so a failed close never leaves a reward consumed without an invoice.
+  let pendingRewardClaim = null;
+  let poolForRelease = null;
   try {
     const { id } = req.params;
     const { closureReasonId, resolutionSummary, actualDurationMinutes, equipmentUsed } = req.body;
     const pool = await getPoolFn();
+    poolForRelease = pool;
 
     // Get employee ID from req.user
     const employeeId = req.user?.id || req.user?.employeeId;
@@ -1213,13 +1228,23 @@ export function makeCloseHandler(getPoolFn, deps = {}) {
     // (services/engagementPricing.js): Pacific tier classification, min 1 hour,
     // 15-minute rounding, first-engagement offer. Throws if no default rate
     // category exists (never silently prices at a hard-coded rate).
-    const pricing = await computeRequestPricing(
-      (sql, params) => pool.query(sql, params),
-      id,
-      { taxRate, deps: deps.pricingDeps }
-    );
+    const q = (sql, params) => pool.query(sql, params);
+    let pricing = await computeRequestPricing(q, id, { taxRate, deps: deps.pricingDeps });
     if (!pricing) {
       throw new Error('Service request not found for invoice pricing');
+    }
+    // Referral reward: CLAIM (atomic) -> INSERT invoice -> ATTACH; any failure before the
+    // invoice exists RELEASES the claim (see catch). Lost race => price without the discount.
+    if (pricing.override?.source === 'referral') {
+      const claimedId = pricing.override.rewardId;
+      if (await referral.claim(q, claimedId, { serviceRequestId: id })) {
+        pendingRewardClaim = claimedId;
+      } else {
+        pricing = await computeRequestPricing(q, id, { taxRate, deps: { ...deps.pricingDeps, skipReferral: true } });
+        if (!pricing) {
+          throw new Error('Service request not found for invoice pricing');
+        }
+      }
     }
     const { rate, isFirst: isFirstServiceRequest, offer, tiers, entries, result: priced } = pricing;
     const baseRate = rate.baseRate;
@@ -1301,7 +1326,7 @@ export function makeCloseHandler(getPoolFn, deps = {}) {
       firstEngagement: priced.firstEngagement,
       // Self-describing override snapshot (reason is internal; client APIs must not expose it)
       override: pricing.override
-        ? { applied: true, firstHourPrice: pricing.override.firstHourPrice, laterHourRate: pricing.override.laterHourRate, reason: pricing.override.reason ?? null, setByName: pricing.override.setByName ?? null, setAt: pricing.override.setAt ?? null }
+        ? { applied: true, source: pricing.override.source ?? 'staff', rewardId: pricing.override.rewardId ?? null, firstHourPrice: pricing.override.firstHourPrice, laterHourRate: pricing.override.laterHourRate, reason: pricing.override.reason ?? null, setByName: pricing.override.setByName ?? null, setAt: pricing.override.setAt ?? null }
         : { applied: false, firstHourPrice: null, laterHourRate: null, reason: null }
     };
 
@@ -1372,6 +1397,17 @@ export function makeCloseHandler(getPoolFn, deps = {}) {
     // Assign the outer binding (a block-scoped const here hid the invoice from the response/broadcast)
     createdInvoice = invoiceResult.rows[0];
 
+    // The invoice row exists: the claim now stays consumed; link it (best effort, audited by the service).
+    if (pendingRewardClaim) {
+      const rewardId = pendingRewardClaim;
+      pendingRewardClaim = null;
+      try {
+        await referral.attach(q, rewardId, createdInvoice.id);
+      } catch (attachErr) {
+        logger.error(`Referral reward ${rewardId} consumed but attaching invoice ${createdInvoice.id} failed:`, attachErr);
+      }
+    }
+
     // Get client ID to notify about new invoice
     const clientQuery = await pool.query(`
       SELECT u.id as client_id
@@ -1441,6 +1477,13 @@ export function makeCloseHandler(getPoolFn, deps = {}) {
     });
 
   } catch (error) {
+    if (pendingRewardClaim) {
+      try {
+        await referral.release((sql, params) => poolForRelease.query(sql, params), pendingRewardClaim);
+      } catch (releaseErr) {
+        logger.error(`Failed to release referral reward ${pendingRewardClaim} after close error:`, releaseErr);
+      }
+    }
     logger.error('Error closing service request:', error);
     logger.error('Error stack:', error.stack);
     res.status(500).json({

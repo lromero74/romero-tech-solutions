@@ -1,5 +1,6 @@
 import express from 'express';
 import fs from 'fs';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { sanitizeInputMiddleware } from '../utils/inputValidation.js';
@@ -13,9 +14,37 @@ import {
 } from '../utils/emailVerificationUtils.js';
 import { query } from '../config/database.js';
 import { hashPassword, getPasswordComplexityRequirements } from '../utils/passwordUtils.js';
+import { recordReferralAtSignup } from '../services/referralService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const REFERRAL_IP_SALT_FALLBACK = 'rts-referral-ip-salt-v1';
+
+/** sha256(salt + ip) hex; the raw IP is never stored. Null when there is no IP. */
+export function hashReferralIp(ip, salt = process.env.REFERRAL_IP_SALT || REFERRAL_IP_SALT_FALLBACK) {
+  if (!ip) return null;
+  return crypto.createHash('sha256').update(`${salt}${ip}`).digest('hex');
+}
+
+/**
+ * Record a referral for a just-created client. Runs AFTER the registration commit and never
+ * throws: a bad code or a referral failure must not change the signup outcome or response.
+ * Only a non-sensitive reason is logged (never the code, email or IP).
+ */
+export async function recordReferralForSignup({ queryFn, userId, businessId, rawCode, email, phone, ip }, { record = recordReferralAtSignup } = {}) {
+  if (typeof rawCode !== 'string' || rawCode.trim() === '') return null;
+  try {
+    const result = await record(queryFn, {
+      referredUserId: userId, referredBusinessId: businessId, rawCode: rawCode.slice(0, 64), email, phone,
+      ipHash: hashReferralIp(ip)
+    });
+    return result ?? null;
+  } catch (err) {
+    console.warn('Referral recording failed (signup unaffected):', err?.message);
+    return null;
+  }
+}
 
 // Helper function to write registration logs to file
 function logRegistrationAttempt(data) {
@@ -142,7 +171,8 @@ router.post('/register-client', async (req, res) => {
       city,
       state,
       zipCode,
-      country = 'United States'
+      country = 'United States',
+      referralCode
     } = req.body;
 
     // 📊 LOG ALL SUBMITTED DATA (sanitized)
@@ -363,6 +393,12 @@ router.post('/register-client', async (req, res) => {
 
       await client.query('COMMIT');
       console.log('✅ Transaction committed');
+
+      // Referral attribution happens after the commit, outside the transaction; it can never fail signup.
+      await recordReferralForSignup({
+        queryFn: (sql, params) => pool.query(sql, params),
+        userId, businessId, rawCode: referralCode, email, phone, ip: req.ip
+      });
 
       console.log('='.repeat(80));
       console.log(`✅ NEW CLIENT REGISTRATION SUCCESS`);

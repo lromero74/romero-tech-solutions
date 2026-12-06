@@ -7,7 +7,9 @@ import {
   createPaymentIntent,
   getPaymentIntent,
   constructWebhookEvent,
+  getPaymentMethod,
 } from '../../services/stripeService.js';
+import { qualifyReferralOnInvoicePaid, voidRewardsForInvoice } from '../../services/referralService.js';
 import { sendNotificationToEmployees } from '../pushRoutes.js';
 import { websocketService } from '../../services/websocketService.js';
 
@@ -389,6 +391,9 @@ router.post('/sync-status/:invoiceId', authenticateClient, async (req, res) => {
         });
       }
 
+      // Referral qualification is idempotent and never throws; the webhook may arrive later or never.
+      await qualifyReferralAfterPayment(paymentIntent, 'marked_paid', { pool });
+
       return res.json({
         success: true,
         message: 'Invoice updated to paid',
@@ -630,6 +635,52 @@ export async function processPaymentIntentSucceeded(paymentIntent, { pool, notif
   return { outcome: 'no_invoice' };
 }
 
+const REFERRAL_PAID_OUTCOMES = new Set(['marked_paid', 'portal_paid', 'already_paid']);
+
+/**
+ * Referral qualification after a payment_intent.succeeded was processed. NEVER throws:
+ * payment processing must not depend on referral code (errors are logged only).
+ * Idempotent in the service, so replays and retries are harmless.
+ */
+export async function qualifyReferralAfterPayment(paymentIntent, outcome, { pool, logger = console, qualify = qualifyReferralOnInvoicePaid, getPm = getPaymentMethod } = {}) {
+  try {
+    const code = typeof outcome === 'string' ? outcome : outcome?.outcome;
+    if (!REFERRAL_PAID_OUTCOMES.has(code)) return null;
+    const q = (sql, params) => pool.query(sql, params);
+    let invoiceId = paymentIntent.metadata?.invoiceId;
+    if (typeof invoiceId !== 'string' || !UUID_RE.test(invoiceId)) {
+      const found = await q('SELECT id FROM invoices WHERE stripe_payment_intent_id = $1 LIMIT 1', [paymentIntent.id]);
+      invoiceId = found.rows?.[0]?.id;
+    }
+    if (!invoiceId) return null;
+    return await qualify(q, invoiceId, { getPaymentMethod: getPm });
+  } catch (err) {
+    logger.error(`Referral qualification failed for pi=${paymentIntent?.id} (payment unaffected):`, err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * charge.refunded / charge.dispute.created: void or flag the referral reward tied to the
+ * invoice. Resolves the invoice via the charge id or payment intent id; unknown invoice is a
+ * 200 no-op. Idempotent (the service ignores already-closed referrals). Throws on DB error so
+ * Stripe retries the delivery.
+ */
+export async function processChargeReversal(obj, { pool, event, reason, voidFn = voidRewardsForInvoice } = {}) {
+  const chargeId = typeof obj?.object === 'string' && obj.object === 'charge' ? obj.id : (typeof obj?.charge === 'string' ? obj.charge : null);
+  const piId = typeof obj?.payment_intent === 'string' ? obj.payment_intent : null;
+  if (!chargeId && !piId) return { outcome: 'no_reference' };
+  const q = (sql, params) => pool.query(sql, params);
+  const found = await q(
+    'SELECT id FROM invoices WHERE stripe_charge_id = $1 OR stripe_payment_intent_id = $2 LIMIT 1',
+    [chargeId, piId]
+  );
+  const invoiceId = found.rows?.[0]?.id;
+  if (!invoiceId) return { outcome: 'no_invoice' };
+  const result = await voidFn(q, { invoiceId, reason, event });
+  return { outcome: 'processed', result };
+}
+
 /**
  * Stripe webhook endpoint
  * POST /api/client/payments/webhook
@@ -662,7 +713,22 @@ webhookRouter.post(
         case 'payment_intent.succeeded': {
           const paymentIntent = event.data.object;
           console.log(`✅ Payment succeeded: ${paymentIntent.id}`);
-          await processPaymentIntentSucceeded(paymentIntent, { pool });
+          const processed = await processPaymentIntentSucceeded(paymentIntent, { pool });
+          await qualifyReferralAfterPayment(paymentIntent, processed, { pool });
+          break;
+        }
+
+        case 'charge.refunded': {
+          const charge = event.data.object;
+          // Only a full refund voids the reward; partial refunds leave it alone.
+          if (charge.refunded === true) {
+            await processChargeReversal(charge, { pool, event: 'reward_voided_refund', reason: 'qualifying invoice refunded' });
+          }
+          break;
+        }
+
+        case 'charge.dispute.created': {
+          await processChargeReversal(event.data.object, { pool, event: 'reward_voided_dispute', reason: 'qualifying invoice disputed' });
           break;
         }
 

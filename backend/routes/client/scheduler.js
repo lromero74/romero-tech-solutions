@@ -10,6 +10,8 @@ import {
   computeCostEstimate,
   getBaseRateForBusiness,
   getFirstEngagementOffer,
+  applyReferralToEstimate,
+  getReferralOverrideForClient,
   isFirstEngagement,
   loadActiveTiers
 } from '../../services/engagementPricing.js';
@@ -204,19 +206,19 @@ router.get('/scheduler/estimate', clientContextMiddleware, requireClientAccess([
       return res.status(reference.status).json({ success: false, message: reference.message });
     }
     const first = await isFirstEngagement(q, req.user.id, reference.ref);
+    // Read-only: shows the referral reward price (never claims it; invoicing consumes it).
+    const referralOverride = await getReferralOverrideForClient(q, req.user.id, { isFirst: first, offer, hasStaffOverride: false });
 
-    res.json({
-      success: true,
-      data: computeCostEstimate({
-        startUtc: start,
-        durationMinutes,
-        tiers,
-        baseRate: rate.baseRate,
-        categoryName: rate.categoryName,
-        isFirstEngagement: first,
-        offer
-      })
-    });
+    const { estimate, referralRewardApplied } = applyReferralToEstimate({
+      startUtc: start,
+      durationMinutes,
+      tiers,
+      baseRate: rate.baseRate,
+      categoryName: rate.categoryName,
+      isFirstEngagement: first,
+      offer
+    }, referralOverride);
+    res.json({ success: true, data: { ...estimate, referralRewardApplied } });
   } catch (error) {
     console.error('❌ Error computing scheduler estimate:', error);
     res.status(500).json({ success: false, message: 'Failed to compute estimate' });

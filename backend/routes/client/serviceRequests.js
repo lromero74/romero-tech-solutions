@@ -19,6 +19,9 @@ import virusScanService from '../../services/virusScanService.js';
 import quotaManagementService from '../../services/quotaManagementService.js';
 import {
   computeCostEstimate,
+  applyReferralToEstimate,
+  getReferralOverrideForClient,
+  normalizeStoredOverride,
   getBaseRateForBusiness,
   getFirstEngagementOffer,
   isFirstEngagement,
@@ -485,14 +488,24 @@ router.get('/', async (req, res) => {
     const rateTiers = await loadActiveTiers(q);
     const firstEngagementOffer = await getFirstEngagementOffer(q);
 
+    // Referral reward (read-only, never claimed here). Only the oldest open request that is
+    // eligible shows it, because only the first invoice closed receives the reward.
+    const referralOverride = await getReferralOverrideForClient(q, clientId, { isFirst: false, offer: firstEngagementOffer, hasStaffOverride: false });
+    const isOpenRow = (r) => !['Closed', 'Cancelled'].includes(r.status);
+    const referralRowId = referralOverride
+      ? [...result.rows].filter(r => isOpenRow(r) && r.requested_datetime && r.requested_duration_minutes && !normalizeStoredOverride(r.pricing_override))
+          .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))[0]?.id
+      : undefined;
+
     // Calculate costs for all service requests
     const serviceRequestsWithCosts = await Promise.all(
       result.rows.map(async (row) => {
         // First non-cancelled request for this client => first-engagement offer eligibility
         const isFirstRequest = await isFirstEngagement(q, clientId, { createdAt: row.created_at });
 
-        const costInfo = row.requested_datetime && row.requested_duration_minutes
-          ? computeCostEstimate({
+        const useReferral = !isFirstRequest && referralRowId !== undefined && row.id === referralRowId;
+        const costParams = row.requested_datetime && row.requested_duration_minutes
+          ? {
               startUtc: new Date(row.requested_datetime),
               durationMinutes: row.requested_duration_minutes,
               tiers: rateTiers,
@@ -501,7 +514,16 @@ router.get('/', async (req, res) => {
               isFirstEngagement: isFirstRequest,
               offer: firstEngagementOffer,
               override: row.pricing_override // estimate matches the invoice; reason/setBy never leave the server
-            })
+            }
+          : null;
+        // The referral reward is used only when it makes this estimate cheaper.
+        const referralPriced = costParams && useReferral
+          ? applyReferralToEstimate(costParams, referralOverride)
+          : null;
+        const costInfo = costParams
+          ? (referralPriced
+              ? { ...referralPriced.estimate, referralRewardApplied: referralPriced.referralRewardApplied }
+              : { ...computeCostEstimate(costParams), referralRewardApplied: false })
           : null;
 
         // Check if we have any location data (address or contact info)

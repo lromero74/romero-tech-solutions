@@ -27,6 +27,9 @@ import clientMfaRoutes from './routes/client/mfa.js';
 import clientServiceRequestRoutes from './routes/client/serviceRequests.js';
 import clientSchedulerRoutes from './routes/client/scheduler.js';
 import clientPaymentRoutes, { webhookRouter } from './routes/client/payments.js';
+import clientReferralRoutes from './routes/client/referrals.js';
+import publicReferralRoutes from './routes/publicReferrals.js';
+import adminReferralRoutes from './routes/admin/referrals.js';
 import clientInvoiceRoutes from './routes/client/invoices.js';
 import clientAlertSubscriptionRoutes from './routes/client/alertSubscriptions.js';
 import clientHealthCheckRoutes from './routes/client/healthChecks.js';
@@ -520,6 +523,7 @@ const authRateLimiter = (req, res, next) => {
 
 // API Routes with security middleware
 app.use('/api/auth', authRateLimiter, conditionalCsrfProtection, authRoutes); // Conditional rate limiting (heartbeat vs auth) + conditional CSRF
+app.use('/api/admin/referrals', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminReferralRoutes); // Referral program admin (RBAC per route; before the /api/admin aggregate)
 app.use('/api/admin', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminRoutes); // Admin rate limiting + IP whitelist + CSRF
 app.use('/api/admin/workflow-configuration', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminWorkflowConfigRoutes); // Workflow configuration (admin only) + CSRF
 app.use('/api/admin', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminInvoiceRoutes); // Invoice routes (admin/executive/client) + CSRF
@@ -533,6 +537,7 @@ const payLinkCsrfProtection = (req, res, next) => (req.method === 'GET'
     ? res.status(403).json({ success: false, message: 'Security check failed. Please reload the page and try again.' })
     : next())));
 app.use('/api/public/pay', generalLimiter, payLinkCsrfProtection, invoicePayRoutes); // Strict per-IP limiters live in the router
+app.use('/api/public/referrals', generalLimiter, publicReferralRoutes); // Referral code validity check (no auth, read-only, strict limiter in router; no CSRF: no state change)
 app.use('/api/public', generalLimiter, publicRoutes); // General rate limiting for public routes - mostly GET
 app.use('/api/locations', generalLimiter, doubleCsrfProtection, locationRoutes); // General rate limiting + CSRF
 app.use('/api/clients', generalLimiter, doubleCsrfProtection, clientRegistrationRoutes); // General rate limiting + CSRF
@@ -540,6 +545,7 @@ app.use('/api/uploads', generalLimiter, doubleCsrfProtection, uploadRoutes); // 
 app.use('/api/client/files', generalLimiter, doubleCsrfProtection, clientFilesRoutes); // Client file management + CSRF
 app.use('/api/client/folders', generalLimiter, doubleCsrfProtection, clientFoldersRoutes); // Client folder management + CSRF
 app.use('/api/client/service-requests', generalLimiter, doubleCsrfProtection, clientServiceRequestRoutes); // Client service request + CSRF
+app.use('/api/client/referrals', generalLimiter, methodBasedCsrfProtection, clientReferralRoutes); // Client referral summary (CSRF skipped for GET; before broad /api/client scheduler mount)
 app.use('/api/client/agent-registration', generalLimiter, doubleCsrfProtection, clientAgentRegistrationRoutes); // Client self-service agent registration tokens + CSRF (before broad /api/client scheduler mount)
 app.use('/api/client', generalLimiter, doubleCsrfProtection, clientSchedulerRoutes); // Client scheduler + CSRF
 app.use('/api/client/profile', generalLimiter, doubleCsrfProtection, clientProfileRoutes); // Client profile + CSRF

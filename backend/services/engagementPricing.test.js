@@ -12,6 +12,9 @@ import {
   getBaseRateForBusiness,
   isFirstEngagement,
   computeRequestPricing,
+  getReferralOverrideForClient,
+  applyReferralToEstimate,
+  referralSaves,
   validatePricingOverrideInput,
   normalizeStoredOverride,
   toAdminOverride
@@ -600,4 +603,102 @@ test('getTimeEntries maps is_manual to isManual (additive; pricing ignores it)',
   assert.match(sqlSeen, /is_manual/);
   assert.deepEqual(out.map(e => e.isManual), [true, false]);
   assert.equal(out[0].start.getTime(), a.getTime());
+});
+
+// ------------------------ referral reward override ---------------------
+
+const REWARD = { id: 'rw1' };
+const rewardDeps = (reward = REWARD) => ({ initTimezone: async () => {}, getAvailableReferralReward: async () => reward });
+const refQ = ({ count = '2', pricing_override = null, offer = OFFER, base = '150.00' } = {}) => async (sql) => {
+  if (/FROM service_requests WHERE id/.test(sql) && /business_id/.test(sql)) return { rows: [{ business_id: 'b1', client_id: 'c1', pricing_override }] };
+  if (/FROM businesses/.test(sql)) return { rows: [{ base_hourly_rate: base, category_name: 'Standard' }] };
+  if (/COUNT\(\*\)/.test(sql)) return { rows: [{ count }] };
+  if (/system_settings/.test(sql)) return { rows: [{ setting_value: offer }] };
+  if (/service_hour_rate_tiers/.test(sql)) return { rows: TIERS };
+  if (/service_request_time_entries/.test(sql)) return { rows: [{ start_time: SAT_6PM_PST, end_time: new Date(SAT_6PM_PST.getTime() + 90 * MIN) }] };
+  throw new Error(`unexpected sql: ${sql}`);
+};
+
+test('referral reward applies on a non-first engagement with no staff override; math equals the override path', async () => {
+  const out = await computeRequestPricing(refQ(), 'sr1', { deps: rewardDeps() });
+  assert.deepEqual(out.referralReward, { id: 'rw1' });
+  assert.equal(out.override.source, 'referral');
+  assert.equal(out.override.rewardId, 'rw1');
+  const viaOverride = ocost(90, { firstHourPrice: 50, laterHourRate: null, reason: 'Referral reward' }, { first: false });
+  assert.equal(out.result.total, viaOverride.total);
+  assert.equal(out.result.override.applied, true);
+});
+
+test('referral reward is NOT used on a first engagement (offer already applies)', async () => {
+  const out = await computeRequestPricing(refQ({ count: '0' }), 'sr1', { deps: rewardDeps() });
+  assert.equal(out.referralReward, null);
+  assert.equal(out.override, null);
+  assert.equal(out.result.total, 125);
+});
+
+test('staff override always wins over the referral reward', async () => {
+  const out = await computeRequestPricing(refQ({ pricing_override: OWNER }), 'sr1', { deps: rewardDeps() });
+  assert.equal(out.referralReward, null);
+  assert.equal(out.override.reason, 'site said first hour free');
+});
+
+test('referral reward is not applied when the offer is disabled or zero priced', async () => {
+  for (const offer of [{ ...OFFER, enabled: false }, { ...OFFER, firstHourPrice: 0 }]) {
+    const out = await computeRequestPricing(refQ({ offer }), 'sr1', { deps: rewardDeps() });
+    assert.equal(out.referralReward, null);
+    assert.equal(out.override, null);
+  }
+});
+
+test('skipReferral flag and a missing reward both leave the normal price', async () => {
+  const skipped = await computeRequestPricing(refQ(), 'sr1', { deps: { ...rewardDeps(), skipReferral: true } });
+  assert.equal(skipped.referralReward, null);
+  const none = await computeRequestPricing(refQ(), 'sr1', { deps: rewardDeps(null) });
+  assert.equal(none.referralReward, null);
+  assert.equal(none.result.total, ocost(90, null, { first: false }).total);
+});
+
+test('getReferralOverrideForClient follows the same rules and degrades to null on lookup errors', async () => {
+  const deps = rewardDeps();
+  const ov = await getReferralOverrideForClient(null, 'c1', { isFirst: false, offer: OFFER, hasStaffOverride: false, deps });
+  assert.equal(ov.source, 'referral');
+  assert.equal(ov.firstHourPrice, 50);
+  assert.equal(await getReferralOverrideForClient(null, 'c1', { isFirst: true, offer: OFFER, hasStaffOverride: false, deps }), null);
+  assert.equal(await getReferralOverrideForClient(null, 'c1', { isFirst: false, offer: OFFER, hasStaffOverride: true, deps }), null);
+  const boom = { getAvailableReferralReward: async () => { throw new Error('db down'); } };
+  const errSpy = mock.method(console, 'error', () => {});
+  try {
+    assert.equal(await getReferralOverrideForClient(null, 'c1', { isFirst: false, offer: OFFER, hasStaffOverride: false, deps: boom }), null);
+  } finally { errSpy.mock.restore(); }
+});
+
+// A reward must never RAISE a bill: a low-rate category whose regular first hour is already
+// cheaper than the offer price must not get the $50 override (Sat 6pm PST = Premium 1.5x).
+test('referral reward is NOT applied when the regular first hour is already cheaper than the offer price', async () => {
+  const out = await computeRequestPricing(refQ({ base: '30.00' }), 'sr1', { deps: rewardDeps() });
+  assert.equal(out.referralReward, null);
+  assert.equal(out.override, null);
+  const plain = await computeRequestPricing(refQ({ base: '30.00' }), 'sr1', { deps: rewardDeps(null) });
+  assert.equal(out.result.total, plain.result.total);
+});
+
+test('referral reward IS applied when it is strictly cheaper (regular first hour above the offer price)', async () => {
+  const out = await computeRequestPricing(refQ({ base: '150.00' }), 'sr1', { deps: rewardDeps() });
+  const plain = await computeRequestPricing(refQ({ base: '150.00' }), 'sr1', { deps: rewardDeps(null) });
+  assert.deepEqual(out.referralReward, { id: 'rw1' });
+  assert.ok(out.result.total < plain.result.total);
+});
+
+test('applyReferralToEstimate / referralSaves follow the never-raise rule (read-only estimate path)', () => {
+  const ov = { firstHourPrice: 50, laterHourRate: null, reason: 'Referral reward', source: 'referral', rewardId: 'rw1' };
+  const params = (base) => ({ startUtc: SAT_6PM_PST, durationMinutes: 60, tiers: TIERS, baseRate: base, categoryName: 'Standard', isFirstEngagement: false, offer: OFFER });
+  const hi = applyReferralToEstimate(params(150), ov);
+  assert.equal(hi.referralRewardApplied, true);
+  assert.ok(hi.estimate.total < applyReferralToEstimate(params(150), null).estimate.total);
+  const lo = applyReferralToEstimate(params(30), ov);
+  assert.equal(lo.referralRewardApplied, false);
+  assert.equal(lo.estimate.total, applyReferralToEstimate(params(30), null).estimate.total);
+  assert.equal(applyReferralToEstimate(params(150), null).referralRewardApplied, false);
+  assert.equal(referralSaves({ total: 100 }, { total: 100 }), false);
+  assert.equal(referralSaves({ total: 100 }, { total: 99.99 }), true);
 });

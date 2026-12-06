@@ -6,6 +6,7 @@ import { resolveSortParameters } from '../../utils/sortValidation.js';
 import { requirePermission } from '../../middleware/permissionMiddleware.js';
 import { mintPayToken, buildPayUrl, tokenFingerprint, PAYABLE_STATUSES } from '../../services/invoicePayTokens.js';
 import logger from '../../utils/logger.js';
+import { qualifyReferralOnInvoicePaid, voidRewardsForInvoice } from '../../services/referralService.js';
 
 const router = express.Router();
 
@@ -231,6 +232,29 @@ router.get('/invoices', async (req, res) => {
 });
 
 /**
+ * Referral side effects of a STAFF payment-status change (cash/check/manual). Never throws: an
+ * invoice status update must not depend on referral code. Marking an invoice paid qualifies the
+ * referral exactly like a card payment (no card fingerprint check; the staff member is recorded
+ * in the audit trail). Moving an invoice away from paid voids its unused reward so a status flip
+ * cannot be used to keep a reward.
+ */
+export async function applyReferralForStatusChange(queryFn, { invoiceId, paymentStatus, actorId }, deps = {}) {
+  const qualify = deps.qualify || qualifyReferralOnInvoicePaid;
+  const voidFn = deps.voidFn || voidRewardsForInvoice;
+  try {
+    if (paymentStatus === 'paid') {
+      return await qualify(queryFn, invoiceId, { manual: true, actorId });
+    }
+    return await voidFn(queryFn, {
+      invoiceId, reason: `invoice payment status changed to ${paymentStatus}`, event: 'reward_voided_status_change'
+    });
+  } catch (err) {
+    logger.error(`Referral update failed for invoice ${invoiceId} (status change unaffected):`, err?.message || err);
+    return null;
+  }
+}
+
+/**
  * PATCH /api/admin/invoices/:id/payment-status
  * Update invoice payment status
  */
@@ -282,6 +306,10 @@ router.patch('/invoices/:id/payment-status', async (req, res) => {
     }
 
     const updatedInvoice = result.rows[0];
+
+    await applyReferralForStatusChange((sql, p) => pool.query(sql, p), {
+      invoiceId: updatedInvoice.id, paymentStatus: updatedInvoice.payment_status, actorId: req.user?.id ?? null
+    });
 
     // Get business ID and client ID to notify the correct client
     const businessQuery = await pool.query(`

@@ -584,6 +584,45 @@ export function computeCostEstimate({ startUtc, durationMinutes, tiers, baseRate
   };
 }
 
+/** True only if the reward price is strictly lower than the regular price (rewards never raise a bill). */
+export function referralSaves(regularResult, rewardResult) {
+  return Number(rewardResult?.total) < Number(regularResult?.total);
+}
+
+/**
+ * Read-only estimate with the referral reward applied ONLY when it lowers the price.
+ * Returns {estimate, referralRewardApplied}. `params` are computeCostEstimate params.
+ */
+export function applyReferralToEstimate(params, referralOverride) {
+  const regular = computeCostEstimate(params);
+  if (!referralOverride) return { estimate: regular, referralRewardApplied: false };
+  const rewarded = computeCostEstimate({ ...params, override: referralOverride });
+  return referralSaves(regular, rewarded)
+    ? { estimate: rewarded, referralRewardApplied: true }
+    : { estimate: regular, referralRewardApplied: false };
+}
+
+/**
+ * Referral-reward price override for a client, or null. Same rules everywhere:
+ * never with a staff override, never on a first engagement (the offer already
+ * applies), only while the offer is enabled with a positive price, and only if
+ * the client has a usable reward. Read-only (does not claim the reward). Any
+ * referral lookup failure degrades to "no reward" so pricing never depends on it.
+ */
+export async function getReferralOverrideForClient(queryFn, clientId, { isFirst, offer, hasStaffOverride, deps = {} } = {}) {
+  if (hasStaffOverride || isFirst !== false || deps.skipReferral) return null;
+  if (!offer?.enabled || !(offer.firstHourPrice > 0)) return null;
+  try {
+    const lookup = deps.getAvailableReferralReward ?? (await import('./referralService.js')).getAvailableReferralReward;
+    const reward = await lookup(queryFn, clientId);
+    if (!reward?.id) return null;
+    return { firstHourPrice: offer.firstHourPrice, laterHourRate: null, reason: 'Referral reward', source: 'referral', rewardId: reward.id };
+  } catch (err) {
+    console.error('Referral reward lookup failed (ignored):', err.message);
+    return null;
+  }
+}
+
 /**
  * Load everything for one service request and price its actual time entries.
  * Returns null when the request does not exist. `deps.initTimezone` is
@@ -596,7 +635,7 @@ export async function computeRequestPricing(queryFn, serviceRequestId, { taxRate
   );
   if (sr.rows.length === 0) return null;
   const { business_id: businessId, client_id: clientId } = sr.rows[0];
-  const override = normalizeStoredOverride(
+  let override = normalizeStoredOverride(
     typeof sr.rows[0].pricing_override === 'string' ? safeJson(sr.rows[0].pricing_override) : sr.rows[0].pricing_override
   );
 
@@ -608,8 +647,21 @@ export async function computeRequestPricing(queryFn, serviceRequestId, { taxRate
   const tiers = await loadActiveTiers(queryFn);
   const entries = await getTimeEntries(queryFn, serviceRequestId);
 
-  const result = computeEngagementCost({
-    entries, tiers, baseRate: rate.baseRate, isFirstEngagement: first, offer, taxRate, override
+  const costInput = { entries, tiers, baseRate: rate.baseRate, isFirstEngagement: first, offer, taxRate };
+  let result = computeEngagementCost({ ...costInput, override });
+  // A reward must NEVER raise a price: use it only if it is strictly cheaper than the
+  // regular price (e.g. a low-rate category whose first hour is already under the offer price).
+  let referralReward = null;
+  const referralOverride = await getReferralOverrideForClient(queryFn, clientId, {
+    isFirst: first, offer, hasStaffOverride: !!override, deps
   });
-  return { businessId, clientId, rate, isFirst: first, offer, tiers, entries, override, result };
+  if (referralOverride) {
+    const withReward = computeEngagementCost({ ...costInput, override: normalizeStoredOverride(referralOverride) });
+    if (referralSaves(result, withReward)) {
+      override = normalizeStoredOverride(referralOverride);
+      result = withReward;
+      referralReward = { id: referralOverride.rewardId };
+    }
+  }
+  return { businessId, clientId, rate, isFirst: first, offer, tiers, entries, override, result, referralReward };
 }
