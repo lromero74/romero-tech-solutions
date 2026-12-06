@@ -18,6 +18,7 @@ import apiService from '../../services/apiService';
 import { adminService } from '../../services/adminService';
 import { getUserTimezone, getUserTimeFormat, formatDateInUserTimezone, formatTimeOnly } from '../../utils/timezoneUtils';
 import { websocketService } from '../../services/websocketService';
+import { buildCloseNotice } from '../../utils/closeNotice';
 import { useFileUploadWithProgress } from '../../hooks/useFileUploadWithProgress';
 import {
   ServiceRequest,
@@ -100,6 +101,12 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
     })();
   }, [showAddModal]);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
+  // Confirmation banner (created / closed) dismisses itself
+  useEffect(() => {
+    if (!createdNotice) return undefined;
+    const timer = setTimeout(() => setCreatedNotice(null), 10000);
+    return () => clearTimeout(timer);
+  }, [createdNotice]);
   const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
   // Use props or local state for backward compatibility
@@ -910,6 +917,7 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
       if (response.success) {
         // Refresh service requests list
         await fetchServiceRequests();
+        setCreatedNotice(buildCloseNotice(selectedRequest.request_number, response));
         setShowCloseModal(false);
         setSelectedClosureReasonId('');
         setResolutionSummary('');

@@ -185,3 +185,83 @@ export const getInvoiceTotalBillableHours = (
   const minutes = Number(breakdown?.billableMinutes);
   return Number.isFinite(minutes) && minutes > 0 ? minutes / 60 : tiers + 1;
 };
+
+// ---------------------------------------------------------------------------
+// Invoice polish (v1.115.5): Bill To name, booking-estimate wording, manual-time
+// flagging and footnotes. ONE implementation shared by the admin and client viewers.
+// ---------------------------------------------------------------------------
+
+/**
+ * Bill To name lines. Businesses: business name, then the requesting client's name.
+ * Individuals ('Individual: email' synthetic business): the person's name only.
+ * Empty names are omitted (never fall back to the synthetic name or an email).
+ */
+export const InvoiceBillToName: React.FC<{
+  invoice: { business_name?: string | null; is_individual?: boolean | null; client_name?: string | null };
+}> = ({ invoice }) => {
+  const person = invoice.client_name?.trim() || '';
+  if (invoice.is_individual) {
+    return person ? <p className="font-semibold">{person}</p> : null;
+  }
+  const business = invoice.business_name?.trim() || '';
+  return (
+    <>
+      {business && <p className="font-semibold">{business}</p>}
+      {person && <p>{person}</p>}
+    </>
+  );
+};
+
+/** Heading of the original-estimate box: slot length comes from the stored snapshot. */
+export const BookingEstimateHeading: React.FC<{ estimate: { durationHours?: number | string | null }; t?: TFn }> = ({ estimate, t = defaultT }) => {
+  const hours = Number(estimate?.durationHours);
+  return (
+    <>
+      {Number.isFinite(hours) && hours > 0
+        ? fillTemplate(t('invoices.bookingEstimateSlot', undefined, 'Booking estimate ({hours}h slot)'), { hours: formatHours(hours) })
+        : t('invoices.bookingEstimate', undefined, 'Booking estimate')}
+    </>
+  );
+};
+
+export const BookingEstimateNote: React.FC<{ t?: TFn }> = ({ t = defaultT }) => (
+  <>{t('invoices.bookingEstimateNote', undefined, 'Estimate for the booked time slot; your invoice is based on the time actually worked.')}</>
+);
+
+type SessionLike = { startTime?: string | number | Date | null; isManual?: boolean };
+
+/** A session is manual when the snapshot says so OR its start instant is in the live manual list. */
+export const isManualSession = (entry: SessionLike, manualEntryStarts?: string[] | null): boolean => {
+  if (entry?.isManual === true) return true;
+  if (!manualEntryStarts || manualEntryStarts.length === 0 || entry?.startTime == null) return false;
+  const ms = new Date(entry.startTime).getTime();
+  return Number.isFinite(ms) && manualEntryStarts.some(s => new Date(s).getTime() === ms);
+};
+
+export const anySessionManual = (entries: SessionLike[] | null | undefined, manualEntryStarts?: string[] | null): boolean =>
+  !!entries && entries.some(e => isManualSession(e, manualEntryStarts));
+
+/** Muted badge shown beside a manually entered work session. */
+export const ManualBadge: React.FC<{ t?: TFn }> = ({ t = defaultT }) => (
+  <span className="ml-2 px-1.5 py-0.5 rounded text-xs font-medium bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200">
+    {t('invoices.manuallyEntered', undefined, 'Manually entered')}
+  </span>
+);
+
+/** Footnote under the work sessions: never claims "actual" when any session is manual. */
+export const InvoiceSessionsFootnote: React.FC<{ anyManual: boolean; audience: 'client' | 'admin'; t?: TFn }> = ({ anyManual, audience, t = defaultT }) => {
+  if (!anyManual) {
+    return <>{t('invoices.sessionsActualNote', undefined, '* All start/pause/resume times are actual. Final end time rounded up to nearest 15 minutes.')}</>;
+  }
+  return audience === 'client'
+    ? <>{t('invoices.sessionsManualNoteClient', undefined, 'Includes time entered manually by your technician after the visit.')}</>
+    : <>{t('invoices.sessionsManualNoteAdmin', undefined, 'Includes manually entered time (see audit trail).')}</>;
+};
+
+/** Footnote under "Cost Breakdown by Rate Tier"; flat-first-hour invoices get the flat-price wording. */
+export const InvoiceRateTierFootnote: React.FC<{ breakdown: any; t?: TFn }> = ({ breakdown, t = defaultT }) => {
+  const flat = getInvoiceFirstHourCharge(breakdown) > 0 || breakdown?.firstEngagement?.applied === true;
+  return flat
+    ? <>{t('invoices.rateTierFootnoteFlat', undefined, '* Time is rounded up to the nearest 15 minutes (1-hour minimum). The first hour of a first engagement is a flat price.')}</>
+    : <>{t('invoices.rateTierFootnote', undefined, '* Final end time rounded up to nearest 15 minutes. Exact hours billed per tier.')}</>;
+};

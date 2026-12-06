@@ -1276,7 +1276,8 @@ export function makeCloseHandler(getPoolFn, deps = {}) {
     const actualHoursBreakdown = {
       timeEntries: entries.map(entry => ({
         startTime: entry.start,
-        endTime: entry.end
+        endTime: entry.end,
+        isManual: entry.isManual === true
       })),
       standard: {
         actualMinutes: tierActual('Standard'),

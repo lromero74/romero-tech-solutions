@@ -27,7 +27,7 @@ const START = new Date('2026-02-08T02:00:00Z');
 const END = new Date(START.getTime() + 60 * 60000);
 const OFFER = { enabled: true, firstHourPrice: 50, laterHoursAtBaseRate: true };
 
-function mkPool({ reason = 'Complete' } = {}) {
+function mkPool({ reason = 'Complete', manual = false } = {}) {
   const log = [];
   const query = async (sql, params) => {
     log.push({ sql, params });
@@ -47,7 +47,7 @@ function mkPool({ reason = 'Complete' } = {}) {
     if (/COUNT\(\*\) as count\s+FROM service_requests/.test(sql)) return { rows: [{ count: '0' }] };
     if (/system_settings/.test(sql)) return { rows: [{ setting_value: OFFER }] };
     if (/service_hour_rate_tiers/.test(sql)) return { rows: TIERS };
-    if (/FROM service_request_time_entries/.test(sql) && /start_time/.test(sql)) return { rows: [{ start_time: START, end_time: END }] };
+    if (/FROM service_request_time_entries/.test(sql) && /start_time/.test(sql)) return { rows: [{ start_time: START, end_time: END, is_manual: manual }] };
     if (/FROM service_request_time_entries/.test(sql)) return { rows: [{ has_time: true }] };
     if (/COUNT\(\*\) as count FROM invoices/.test(sql)) return { rows: [{ count: '0' }] };
     if (/INSERT INTO invoices/.test(sql)) return { rows: [{ id: 'inv-1', invoice_number: 'INV-X-0001' }] };
@@ -63,8 +63,8 @@ function mkWs() {
   return { calls, notifyClientOfInvoiceUpdate: rec('client'), broadcastInvoiceUpdateToAdmins: rec('admins'), broadcastServiceRequestUpdate: rec('sr') };
 }
 
-async function run({ ws, reason, notify } = {}) {
-  const pool = mkPool({ reason });
+async function run({ ws, reason, notify, manual } = {}) {
+  const pool = mkPool({ reason, manual });
   const res = { status(s) { res.code = s; return res; }, json(b) { res.body = b; return res; } };
   const req = {
     params: { id: ID }, user,
@@ -122,4 +122,15 @@ test('non-Complete closure generates no invoice', async () => {
   assert.equal(res.body.data.invoice, null);
   assert.ok(!pool.log.some(l => /INSERT INTO invoices/.test(l.sql)));
   assert.deepEqual(ws.calls.map(c => c[0]), ['sr']);
+});
+
+test('invoice snapshot timeEntries carry isManual per session', async () => {
+  for (const manual of [true, false]) {
+    const { pool } = await run({ ws: mkWs(), manual });
+    const ins = pool.log.find(l => /INSERT INTO invoices/.test(l.sql));
+    const bd = ins.params.find(v => v && typeof v === 'object' && !(v instanceof Date) && Array.isArray(v.timeEntries))
+      || JSON.parse(ins.params.find(v => typeof v === 'string' && v.includes('"timeEntries"')));
+    assert.equal(bd.timeEntries.length, 1);
+    assert.equal(bd.timeEntries[0].isManual, manual);
+  }
 });

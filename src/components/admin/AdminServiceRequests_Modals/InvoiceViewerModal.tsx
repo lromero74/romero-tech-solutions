@@ -2,7 +2,7 @@ import React from 'react';
 import { XCircle, Download } from 'lucide-react';
 import { useTheme, themeClasses } from '../../../contexts/ThemeContext';
 import { Invoice, CompanyInfo } from './types';
-import { getInvoiceTotalBillableHours } from '../../shared/FirstEngagementInvoiceParts';
+import { getInvoiceTotalBillableHours, InvoiceBillToName, InvoiceRateTierFootnote } from '../../shared/FirstEngagementInvoiceParts';
 import { getInvoiceFirstHourCharge, getInvoicePricingOverride } from '../../../utils/engagementEstimate';
 
 interface InvoiceViewerModalProps {
@@ -111,8 +111,12 @@ const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
               <div>
                 <h3 className={`text-lg font-semibold ${themeClasses.text.primary} mb-3`}>Bill To</h3>
                 <div className={`text-sm ${themeClasses.text.secondary}`}>
-                  <p className="font-semibold text-base">{invoiceData.invoice.business_name}</p>
-                  <p className="mt-2">{invoiceData.invoice.primary_contact_name}</p>
+                  <div className="text-base">
+                    <InvoiceBillToName invoice={invoiceData.invoice} />
+                  </div>
+                  {invoiceData.invoice.primary_contact_name && invoiceData.invoice.primary_contact_name !== invoiceData.invoice.client_name && (
+                    <p className="mt-2">{invoiceData.invoice.primary_contact_name}</p>
+                  )}
                   <p>{invoiceData.invoice.street_address}</p>
                   <p>
                     {invoiceData.invoice.city}, {invoiceData.invoice.state} {invoiceData.invoice.zip_code}
@@ -291,7 +295,7 @@ const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
               </div>
 
               <div className={`text-xs ${themeClasses.text.muted} mt-2 italic`}>
-                * Final end time rounded up to nearest 15 minutes. Exact hours billed per tier.
+                <InvoiceRateTierFootnote breakdown={invoiceData.actualHoursBreakdown} />
               </div>
             </div>
 

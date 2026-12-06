@@ -17,7 +17,7 @@ import { useTheme, themeClasses } from '../../contexts/ThemeContext';
 import { usePermissionContext } from '../../contexts/PermissionContext';
 import apiService from '../../services/apiService';
 import { getInvoiceFirstHourCharge, getInvoicePricingOverride, isFirstHourPriced } from '../../utils/engagementEstimate';
-import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow, getInvoiceTotalBillableHours } from '../shared/FirstEngagementInvoiceParts';
+import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow, getInvoiceTotalBillableHours, InvoiceBillToName, BookingEstimateHeading, BookingEstimateNote, ManualBadge, isManualSession, anySessionManual, InvoiceSessionsFootnote, InvoiceRateTierFootnote } from '../shared/FirstEngagementInvoiceParts';
 
 interface InvoiceSummary {
   id: string;
@@ -59,6 +59,9 @@ interface Invoice {
   work_description: string | null;
   notes: string | null;
   business_name: string;
+  is_individual?: boolean;
+  client_name?: string | null;
+  service_type?: string | null;
   primary_contact_name: string;
   primary_contact_email: string;
   primary_contact_phone: string;
@@ -391,7 +394,7 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
           <div>
             <h1 className={`text-3xl font-bold ${themeClasses.text.primary}`}>Invoices</h1>
             <p className={`text-sm ${themeClasses.text.muted}`}>
-              {pagination.total} total invoices
+              {pagination.total || invoices.length} total invoices
             </p>
           </div>
         </div>
@@ -834,7 +837,8 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                         Bill To:
                       </h3>
                       <div className={`text-sm ${isDark ? 'text-gray-300' : 'text-gray-600'}`}>
-                        {invoiceData.invoice.primary_contact_name && (
+                        <InvoiceBillToName invoice={invoiceData.invoice} />
+                        {invoiceData.invoice.primary_contact_name && invoiceData.invoice.primary_contact_name !== invoiceData.invoice.client_name && (
                           <p>{invoiceData.invoice.primary_contact_name}</p>
                         )}
                         {invoiceData.invoice.street_address && (
@@ -879,12 +883,14 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                         {invoiceData.invoice.service_title}
                       </p>
                     </div>
-                    <div>
-                      <p className={`text-sm ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>Service Type</p>
-                      <p className={`font-medium ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                        N/A
-                      </p>
-                    </div>
+                    {invoiceData.invoice.service_type && (
+                      <div>
+                        <p className={`text-sm ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>Service Type</p>
+                        <p className={`font-medium ${isDark ? 'text-white' : 'text-gray-900'}`}>
+                          {invoiceData.invoice.service_type}
+                        </p>
+                      </div>
+                    )}
                     <div>
                       <p className={`text-sm ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>Payment Status</p>
                       <div className="mt-1">
@@ -971,6 +977,7 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                                   <span className={`ml-2 ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
                                     ({hours > 0 ? `${hours}h ` : ''}{minutes}m)
                                   </span>
+                                  {isManualSession(entry, (invoiceData as any).manualEntryStarts) && <ManualBadge />}
                                 </div>
                               );
                             })}
@@ -1025,7 +1032,10 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                       <div className={`text-xs mt-3 pt-2 border-t italic ${
                         isDark ? 'text-blue-400 border-blue-700' : 'text-blue-600 border-blue-300'
                       }`}>
-                        * All start/pause/resume times are actual. Final end time rounded up to nearest 15 minutes.
+                        <InvoiceSessionsFootnote
+                          anyManual={anySessionManual((invoiceData as any).actualHoursBreakdown?.timeEntries, (invoiceData as any).manualEntryStarts)}
+                          audience="admin"
+                        />
                       </div>
                     </div>
                   )}
@@ -1061,7 +1071,7 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                             : 'bg-green-50 border-green-200'
                         }`}>
                           <h4 className={`text-sm font-semibold mb-2 ${isDark ? 'text-green-100' : 'text-green-900'}`}>
-                            Original Cost Estimate
+                            <BookingEstimateHeading estimate={(invoiceData as any).costEstimate} />
                           </h4>
                           <div className={`text-xs mb-1 ${isDark ? 'text-green-300' : 'text-green-700'}`}>
                             Base Rate ({(invoiceData as any).costEstimate.rateCategoryName || 'Standard'}): ${(invoiceData as any).costEstimate.baseRate}/hr
@@ -1079,7 +1089,7 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                             Estimated Total*: ${(invoiceData as any).costEstimate.total.toFixed(2)}
                           </div>
                           <div className={`text-xs mt-1 italic ${isDark ? 'text-green-400' : 'text-green-600'}`}>
-                            * Actual cost may vary based on time required to complete the service
+                            * <BookingEstimateNote />
                           </div>
                         </div>
                       )}
@@ -1248,7 +1258,7 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                     </div>
 
                     <div className={`text-xs mt-2 italic ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
-                      * Final end time rounded up to nearest 15 minutes. Exact hours billed per tier.
+                      <InvoiceRateTierFootnote breakdown={(invoiceData as any).actualHoursBreakdown} />
                     </div>
                   </div>
 

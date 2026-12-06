@@ -2,6 +2,7 @@ import express from 'express';
 import { getPool } from '../../config/database.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 import { clientContextMiddleware } from '../../middleware/clientMiddleware.js';
+import { withClientName, getManualEntryStarts } from '../../services/invoiceDisplay.js';
 import { resolveSortParameters } from '../../utils/sortValidation.js';
 
 // Create composite middleware for client routes
@@ -136,7 +137,7 @@ export const stripInternalOverrideNotes = (breakdown) => {
   return { ...breakdown, override: publicOverride };
 };
 
-export const buildInvoiceDetailPayload = (invoiceData, companyInfo) => {
+export const buildInvoiceDetailPayload = (invoiceData, companyInfo, manualEntryStarts = []) => {
   const actualHoursBreakdown = stripInternalOverrideNotes(invoiceData.actual_hours_breakdown || null);
   const invoice = actualHoursBreakdown === (invoiceData.actual_hours_breakdown || null)
     ? invoiceData
@@ -145,16 +146,17 @@ export const buildInvoiceDetailPayload = (invoiceData, companyInfo) => {
     invoice,
     companyInfo,
     costEstimate: invoiceData.original_cost_estimate || null,
-    actualHoursBreakdown
+    actualHoursBreakdown,
+    manualEntryStarts
   };
 };
 
 /**
- * GET /api/client/invoices/:id
+ * Handler factory for GET /api/client/invoices/:id (getPool injected for tests).
  * Get a single invoice with full details
  */
-router.get('/:id', authenticateClient, async (req, res) => {
-  const pool = await getPool();
+export const makeClientInvoiceDetailHandler = (getPoolFn) => async (req, res) => {
+  const pool = await getPoolFn();
   const clientId = req.user.clientId;
   const { id } = req.params;
 
@@ -183,11 +185,14 @@ router.get('/:id', authenticateClient, async (req, res) => {
         sl.state,
         sl.zip_code,
         e.first_name as technician_first_name,
-        e.last_name as technician_last_name
+        e.last_name as technician_last_name,
+        cu.first_name as client_first_name,
+        cu.last_name as client_last_name
       FROM invoices i
       JOIN businesses b ON i.business_id = b.id
       JOIN users u ON b.id = u.business_id
       JOIN service_requests sr ON i.service_request_id = sr.id
+      LEFT JOIN users cu ON sr.client_id = cu.id
       LEFT JOIN service_types st ON sr.service_type_id = st.id
       LEFT JOIN service_locations sl ON sr.service_location_id = sl.id
       LEFT JOIN employees e ON sr.closed_by_employee_id = e.id
@@ -203,7 +208,8 @@ router.get('/:id', authenticateClient, async (req, res) => {
       });
     }
 
-    const invoiceData = result.rows[0];
+    const invoiceData = withClientName(result.rows[0]);
+    const manualEntryStarts = await getManualEntryStarts(pool.query.bind(pool), invoiceData.service_request_id);
 
     // Get company settings for invoice header
     const settingsQuery = `
@@ -227,7 +233,7 @@ router.get('/:id', authenticateClient, async (req, res) => {
 
     res.json({
       success: true,
-      data: buildInvoiceDetailPayload(invoiceData, companyInfo),
+      data: buildInvoiceDetailPayload(invoiceData, companyInfo, manualEntryStarts),
     });
   } catch (error) {
     console.error('❌ Error fetching invoice details:', error);
@@ -237,7 +243,9 @@ router.get('/:id', authenticateClient, async (req, res) => {
       message: error.message,
     });
   }
-});
+};
+
+router.get('/:id', authenticateClient, makeClientInvoiceDetailHandler(getPool));
 
 /**
  * GET /api/client/invoices/summary/stats

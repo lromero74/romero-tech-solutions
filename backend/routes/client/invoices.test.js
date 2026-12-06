@@ -1,6 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import invoicesRouter, { buildInvoiceDetailPayload, stripInternalOverrideNotes } from './invoices.js';
+import invoicesRouter, { buildInvoiceDetailPayload, stripInternalOverrideNotes, makeClientInvoiceDetailHandler } from './invoices.js';
+
+test('client invoice detail returns client_name + manual start instants only (no reasons, no raw names)', async () => {
+  const log = [];
+  const pool = { query: async (sql, params) => {
+    log.push({ sql, params });
+    if (/FROM invoices i/.test(sql)) return { rows: [{ id: 'inv1', service_request_id: 'sr1', client_first_name: 'Ann', client_last_name: 'Lee', actual_hours_breakdown: null }] };
+    if (/FROM service_request_time_entries/.test(sql)) return { rows: [{ start_time: new Date('2026-12-07T02:00:00Z') }] };
+    return { rows: [] };
+  } };
+  const res = { status(s) { res.code = s; return res; }, json(b) { res.body = b; return res; } };
+  await makeClientInvoiceDetailHandler(async () => pool)({ params: { id: 'inv1' }, user: { clientId: 'u1' } }, res);
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.data.invoice.client_name, 'Ann Lee');
+  assert.ok(!('client_first_name' in res.body.data.invoice));
+  assert.deepEqual(res.body.data.manualEntryStarts, ['2026-12-07T02:00:00.000Z']);
+  const q = log.find(l => /FROM service_request_time_entries/.test(l.sql));
+  assert.ok(!/reason|manual_by/.test(q.sql));
+  assert.ok(!JSON.stringify(res.body).includes('manual_reason'));
+});
 
 // Past invoices keep their stored snapshots: the detail payload must return
 // them byte-for-byte and never recompute from current rates/tiers/offer.

@@ -589,3 +589,15 @@ test('a manual time entry spanning a Pacific tier boundary is priced exactly lik
   assert.deepEqual(recorded.result.actualTierMinutes, { Premium: 60, Emergency: 60 });
   assert.equal(recorded.result.total, 525); // 60min*150*1.5 + 60min*150*2
 });
+
+test('getTimeEntries maps is_manual to isManual (additive; pricing ignores it)', async () => {
+  const { getTimeEntries } = await import('./engagementPricing.js');
+  const a = new Date('2026-02-08T02:00:00Z');
+  const b = new Date('2026-02-08T03:00:00Z');
+  let sqlSeen = '';
+  const q = async (sql) => { sqlSeen = sql; return { rows: [{ start_time: a, end_time: b, is_manual: true }, { start_time: a, end_time: b, is_manual: null }] }; };
+  const out = await getTimeEntries(q, 'sr1');
+  assert.match(sqlSeen, /is_manual/);
+  assert.deepEqual(out.map(e => e.isManual), [true, false]);
+  assert.equal(out[0].start.getTime(), a.getTime());
+});

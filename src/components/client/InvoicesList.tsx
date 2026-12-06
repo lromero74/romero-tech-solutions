@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getInvoiceFirstHourCharge, getInvoicePricingOverride, isFirstHourPriced } from '../../utils/engagementEstimate';
-import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow, getInvoiceTotalBillableHours } from '../shared/FirstEngagementInvoiceParts';
+import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow, getInvoiceTotalBillableHours, InvoiceBillToName, BookingEstimateHeading, BookingEstimateNote, ManualBadge, isManualSession, anySessionManual, InvoiceSessionsFootnote, InvoiceRateTierFootnote } from '../shared/FirstEngagementInvoiceParts';
 import {
   FileText,
   DollarSign,
@@ -500,7 +500,8 @@ export const InvoicesList: React.FC<InvoicesListProps> = ({ refreshTrigger = 0 }
                         Bill To:
                       </h3>
                       <div className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
-                        {invoiceDetail.invoice.primary_contact_name && (
+                        <InvoiceBillToName invoice={invoiceDetail.invoice} />
+                        {invoiceDetail.invoice.primary_contact_name && invoiceDetail.invoice.primary_contact_name !== invoiceDetail.invoice.client_name && (
                           <p>{invoiceDetail.invoice.primary_contact_name}</p>
                         )}
                         {invoiceDetail.invoice.street_address_1 && (
@@ -548,12 +549,14 @@ export const InvoicesList: React.FC<InvoicesListProps> = ({ refreshTrigger = 0 }
                         {invoiceDetail.invoice.service_title}
                       </p>
                     </div>
-                    <div>
-                      <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>{t('invoices.serviceType', undefined, 'Service Type')}</p>
-                      <p className={`font-medium ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                        {invoiceDetail.invoice.service_type || 'N/A'}
-                      </p>
-                    </div>
+                    {invoiceDetail.invoice.service_type && (
+                      <div>
+                        <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>{t('invoices.serviceType', undefined, 'Service Type')}</p>
+                        <p className={`font-medium ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                          {invoiceDetail.invoice.service_type}
+                        </p>
+                      </div>
+                    )}
                     <div>
                       <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>{t('invoices.paymentStatus', undefined, 'Payment Status')}</p>
                       <div className="mt-1">
@@ -665,6 +668,7 @@ export const InvoicesList: React.FC<InvoicesListProps> = ({ refreshTrigger = 0 }
                                   <span className={`ml-2 ${isDarkMode ? 'text-blue-400' : 'text-blue-600'}`}>
                                     ({hours > 0 ? `${hours}h ` : ''}{minutes}m)
                                   </span>
+                                  {isManualSession(entry, invoiceDetail.manualEntryStarts) && <ManualBadge t={t} />}
                                 </div>
                               );
                             })}
@@ -719,7 +723,11 @@ export const InvoicesList: React.FC<InvoicesListProps> = ({ refreshTrigger = 0 }
                       <div className={`text-xs mt-3 pt-2 border-t italic ${
                         isDarkMode ? 'text-blue-400 border-blue-700' : 'text-blue-600 border-blue-300'
                       }`}>
-                        * All start/pause/resume times are actual. Final end time rounded up to nearest 15 minutes.
+                        <InvoiceSessionsFootnote
+                          anyManual={anySessionManual(invoiceDetail.actualHoursBreakdown?.timeEntries, invoiceDetail.manualEntryStarts)}
+                          audience="client"
+                          t={t}
+                        />
                       </div>
                     </div>
                   )}
@@ -755,7 +763,7 @@ export const InvoicesList: React.FC<InvoicesListProps> = ({ refreshTrigger = 0 }
                             : 'bg-green-50 border-green-200'
                         }`}>
                           <h4 className={`text-sm font-semibold mb-2 ${isDarkMode ? 'text-green-100' : 'text-green-900'}`}>
-                            Original Cost Estimate
+                            <BookingEstimateHeading estimate={invoiceDetail.costEstimate} t={t} />
                           </h4>
                           <div className={`text-xs mb-1 ${isDarkMode ? 'text-green-300' : 'text-green-700'}`}>
                             {t('invoices.baseRate', {
@@ -776,7 +784,7 @@ export const InvoicesList: React.FC<InvoicesListProps> = ({ refreshTrigger = 0 }
                             Estimated Total*: ${invoiceDetail.costEstimate.total.toFixed(2)}
                           </div>
                           <div className={`text-xs mt-1 italic ${isDarkMode ? 'text-green-400' : 'text-green-600'}`}>
-                            * Actual cost may vary based on time required to complete the service
+                            * <BookingEstimateNote t={t} />
                           </div>
                         </div>
                       )}
@@ -945,7 +953,7 @@ export const InvoicesList: React.FC<InvoicesListProps> = ({ refreshTrigger = 0 }
                     </div>
 
                     <div className={`text-xs mt-2 italic ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                      * Final end time rounded up to nearest 15 minutes. Exact hours billed per tier.
+                      <InvoiceRateTierFootnote breakdown={invoiceDetail.actualHoursBreakdown} t={t} />
                     </div>
                   </div>
 

@@ -141,6 +141,8 @@ export interface Invoice {
   work_description: string | null;
   notes: string | null;
   business_name: string;
+  is_individual?: boolean;
+  client_name?: string | null;
   primary_contact_name: string;
   primary_contact_email: string;
   primary_contact_phone: string;

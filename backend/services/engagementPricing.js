@@ -365,12 +365,12 @@ export async function loadActiveTiers(queryFn) {
 /** Time entries as [{start, end}] (an open entry ends NOW), chronological. */
 export async function getTimeEntries(queryFn, serviceRequestId) {
   const res = await queryFn(`
-    SELECT start_time, COALESCE(end_time, NOW()) AS end_time
+    SELECT start_time, COALESCE(end_time, NOW()) AS end_time, COALESCE(is_manual, false) AS is_manual
     FROM service_request_time_entries
     WHERE service_request_id = $1
     ORDER BY start_time
   `, [serviceRequestId]);
-  return res.rows.map(r => ({ start: new Date(r.start_time), end: new Date(r.end_time) }));
+  return res.rows.map(r => ({ start: new Date(r.start_time), end: new Date(r.end_time), isManual: r.is_manual === true }));
 }
 
 // ---------------------------------------------------------------------------

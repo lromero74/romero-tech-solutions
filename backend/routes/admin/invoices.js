@@ -1,18 +1,19 @@
 import express from 'express';
 import { getPool } from '../../config/database.js';
 import { websocketService } from '../../services/websocketService.js';
+import { withClientName, getManualEntryStarts } from '../../services/invoiceDisplay.js';
 import { resolveSortParameters } from '../../utils/sortValidation.js';
 
 const router = express.Router();
 
 /**
- * GET /api/admin/invoices/:id
+ * Handler factory for GET /api/admin/invoices/:id (getPool injected for tests).
  * Get invoice by ID with full details
  */
-router.get('/invoices/:id', async (req, res) => {
+export const makeAdminInvoiceDetailHandler = (getPoolFn) => async (req, res) => {
   try {
     const { id } = req.params;
-    const pool = await getPool();
+    const pool = await getPoolFn();
 
     const query = `
       SELECT
@@ -33,10 +34,15 @@ router.get('/invoices/:id', async (req, res) => {
         sr.request_number,
         sr.title as service_title,
         sr.created_at as service_created_at,
-        sr.closed_at as service_completed_at
+        sr.closed_at as service_completed_at,
+        st.name as service_type,
+        cu.first_name as client_first_name,
+        cu.last_name as client_last_name
       FROM invoices i
       JOIN businesses b ON i.business_id = b.id
       JOIN service_requests sr ON i.service_request_id = sr.id
+      LEFT JOIN users cu ON sr.client_id = cu.id
+      LEFT JOIN service_types st ON sr.service_type_id = st.id
       LEFT JOIN service_locations sl ON sr.service_location_id = sl.id
       WHERE i.id = $1
     `;
@@ -50,7 +56,8 @@ router.get('/invoices/:id', async (req, res) => {
       });
     }
 
-    const invoiceData = result.rows[0];
+    const invoiceData = withClientName(result.rows[0]);
+    const manualEntryStarts = await getManualEntryStarts(pool.query.bind(pool), invoiceData.service_request_id);
 
     // Use stored snapshots (calculated at invoice generation time)
     // This ensures historical invoices remain unchanged even if rate schedules are modified
@@ -71,7 +78,8 @@ router.get('/invoices/:id', async (req, res) => {
         invoice: invoiceData,
         companyInfo,
         costEstimate,
-        actualHoursBreakdown
+        actualHoursBreakdown,
+        manualEntryStarts
       }
     });
 
@@ -83,7 +91,9 @@ router.get('/invoices/:id', async (req, res) => {
       error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
     });
   }
-});
+};
+
+router.get('/invoices/:id', makeAdminInvoiceDetailHandler(getPool));
 
 /**
  * GET /api/admin/invoices
