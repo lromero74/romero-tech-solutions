@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 import { websocketService } from '../../services/websocketService.js';
 import { confluenceDetectionService } from '../../services/confluenceDetectionService.js';
 import { alertEscalationService } from '../../services/alertEscalationService.js';
-import { evaluateMetricsForAnomalies } from '../../services/anomalyDetectionService.js';
+import { dispatchAnomalyAlerts } from '../../services/statAlertingService.js';
 import { sanitizeRelativeRedirectPath } from '../../utils/redirectSafety.js';
 
 const router = express.Router();
@@ -894,27 +894,18 @@ router.post('/:agent_id/metrics', authenticateAgent, requireAgentMatch, async (r
     const latestMetric = metricsArray[metricsArray.length - 1];
     const triggeredAlerts = await confluenceDetectionService.detectAndCreateAlerts(agent_id, latestMetric);
 
-    // Stage 2.2 — sustained 2σ anomaly detection. Fire-and-forget; failures
-    // here must not block the metrics write path. Anomalies that cross the
-    // 15-min sustained threshold get reported via the existing alert pipeline.
-    // Snapshot req.agent locals here so the .then closure doesn't depend on
-    // variables declared later in this handler.
+    // Anomaly alerting, fire-and-forget (failures must not block the metrics write path).
+    // statistical_alerting switch ON: seasonal robust-z evaluation, sustained 15 min, high side only
+    // (statAlertingService). OFF: the previous fixed 2-sigma path (evaluateMetricsForAnomalies), unchanged.
+    // Snapshot req.agent locals here so the closure doesn't depend on variables declared later.
     const _agentBusinessId = req.agent && req.agent.business_id;
     const _agentDeviceName = req.agent && req.agent.device_name;
-    evaluateMetricsForAnomalies(agent_id, latestMetric)
-      .then(fired => {
-        for (const f of fired) {
-          alertEscalationService.processHealthCheckResult({
-            agent_device_id: agent_id,
-            business_id: _agentBusinessId,
-            check_type: `metric_anomaly_${f.metric_type}`,
-            severity: 'warning',
-            payload: f,
-            device_name: _agentDeviceName,
-          }).catch(err => logger.error(`❌ anomaly alert dispatch failed:`, err));
-        }
-      })
-      .catch(err => logger.error(`❌ anomaly evaluation failed for agent ${agent_id}:`, err));
+    dispatchAnomalyAlerts({
+      agent_id,
+      business_id: _agentBusinessId,
+      device_name: _agentDeviceName,
+      metricsRow: latestMetric,
+    }).catch(err => logger.error(`❌ anomaly dispatch failed for agent ${agent_id}:`, err));
 
     // Backup issues (backups_with_issues > 0) -> existing alert pipeline,
     // deduped + cooldown; fire-and-forget, never blocks the write path.

@@ -66,3 +66,48 @@ test('load failure shows an error', async () => {
   render(<AlertRuleSwitches />);
   expect(await screen.findByRole('alert')).toHaveTextContent('boom');
 });
+
+describe('statistical alerting switch', () => {
+  const STAT = '/admin/alert-rules/statistical';
+  const withStat = (stat: unknown) =>
+    api.get.mockImplementation(((url: string) => Promise.resolve(url === STAT
+      ? { success: true, data: stat }
+      : { success: true, data: { backupEnabled: true, certificateEnabled: true } })) as never);
+
+  test('shows state and no controls without manage permission', async () => {
+    perms(true, false);
+    withStat({ enabled: true, sigmaWarn: 3, sigmaCritical: 4 });
+    render(<AlertRuleSwitches />);
+    expect(await screen.findByTestId('rule-statistical')).toHaveTextContent('On');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByLabelText('Warning sigma')).toBeNull();
+  });
+
+  test('toggle PUTs enabled flipped with the sigma values', async () => {
+    perms(true, true);
+    withStat({ enabled: true, sigmaWarn: 3, sigmaCritical: 4 });
+    api.put.mockResolvedValue({ success: true, data: { enabled: false, sigmaWarn: 3, sigmaCritical: 4 } });
+    render(<AlertRuleSwitches />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off statistical alerting' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith(STAT, { enabled: false, sigmaWarn: 3, sigmaCritical: 4 }));
+    await waitFor(() => expect(screen.getByTestId('rule-statistical')).toHaveTextContent('Off'));
+  });
+
+  test('sigma save is disabled for out-of-range values and sends numbers when valid', async () => {
+    perms(true, true);
+    withStat({ enabled: true, sigmaWarn: 3, sigmaCritical: 4 });
+    api.put.mockResolvedValue({ success: true, data: { enabled: true, sigmaWarn: 3.5, sigmaCritical: 5 } });
+    render(<AlertRuleSwitches />);
+    const warn = await screen.findByLabelText('Warning sigma');
+    const save = screen.getByRole('button', { name: 'Save sigma thresholds' });
+    fireEvent.change(warn, { target: { value: '2' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(warn, { target: { value: '3.5' } });
+    fireEvent.change(screen.getByLabelText('Critical sigma'), { target: { value: '9' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Critical sigma'), { target: { value: '5' } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith(STAT, { enabled: true, sigmaWarn: 3.5, sigmaCritical: 5 }));
+  });
+});

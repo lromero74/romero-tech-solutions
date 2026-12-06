@@ -36,3 +36,32 @@ test('every alertConfigService.<method>() call resolves to a real method', () =>
       `alertConfigService.${name}() is called but not defined on AlertConfigService`);
   }
 });
+
+// ---- Oscillator alerts are retired: disabled configs must create no alert records ----
+import { detectAndCreateAlerts } from './confluenceDetectionService.js';
+
+const oscillatorConfig = (alert_type, enabled) => ({
+  id: 1, alert_name: `Osc ${alert_type}`, alert_type, enabled,
+  min_indicator_count: 1, require_extreme_for_single: true,
+  rsi_thresholds: { enabled: true }, notify_email: false, notify_dashboard: true, notify_websocket: true,
+});
+const extremeIndicators = () => ({
+  rsi: { signal: 'high_extreme', value: 95 }, stochastic: { signal: 'neutral' }, williamsR: { signal: 'neutral' },
+  macd: { signal: 'neutral' }, roc: { signal: 'neutral' }, atr: { signal: 'neutral' },
+});
+
+test('metric that WOULD fire oscillator alerts creates none when the oscillator configs are disabled', async () => {
+  const saved = [];
+  const deps = (enabled) => ({
+    getAllConfigs: async () => ['high_utilization', 'low_utilization', 'rising_trend', 'declining_trend', 'volatility_spike']
+      .map((t) => oscillatorConfig(t, enabled)),
+    calculateIndicators: async () => extremeIndicators(),
+    alertHistoryService: { hasRecentSimilarAlert: async () => false, saveAlert: async (a) => { saved.push(a); return { id: saved.length }; } },
+  });
+  const control = await detectAndCreateAlerts('agent-1', { cpu_percent: 99 }, deps(true));
+  assert.ok(control.length > 0 && saved.length > 0, 'control: enabled config must fire (otherwise this test proves nothing)');
+  saved.length = 0;
+  const disabled = await detectAndCreateAlerts('agent-1', { cpu_percent: 99 }, deps(false));
+  assert.deepEqual(disabled, []);
+  assert.equal(saved.length, 0);
+});

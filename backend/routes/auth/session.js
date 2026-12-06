@@ -12,6 +12,7 @@ import {
 import {
   storeMfaCode,
   sendMfaEmail,
+  resolveClientMfaRecipient,
   sendMfaCode
 } from '../../utils/mfaUtils.js';
 import { mintMfaResendToken } from '../../utils/mfaResendToken.js';
@@ -208,7 +209,7 @@ router.post('/login', async (req, res) => {
             logger.debug(`🧪 TEST ACCOUNT: Skipping MFA email for client ${user.email}. Code: ${mfaCode}`);
             message = `Test account login - MFA code: ${mfaCode}`;
           } else {
-            await sendMfaEmail(user.mfa_email || user.email, user.first_name, mfaCode, userLanguage, 'client');
+            await sendMfaEmail(resolveClientMfaRecipient(user), user.first_name, mfaCode, userLanguage, 'client');
           }
 
           return res.status(200).json({
@@ -217,7 +218,7 @@ router.post('/login', async (req, res) => {
             userType: 'client',
             message,
             email: user.email,
-            mfaEmail: user.mfa_email || user.email,
+            mfaEmail: resolveClientMfaRecipient(user),
             // Proof of the password step; required by POST /resend-client-mfa
             mfaResendToken: mintMfaResendToken(user.id, user.email, 'client')
           });

@@ -66,18 +66,20 @@ test('GET /:agent_id/wan-ip-history requires view.agent_trends.enable', () => {
 });
 
 test('Anomaly evaluation hook is wired into metrics POST', () => {
-  // The hook is fire-and-forget — must call evaluateMetricsForAnomalies and
-  // route any returned anomalies through processHealthCheckResult.
-  assert.ok(/evaluateMetricsForAnomalies\(agent_id, latestMetric\)/.test(ALL_SRC),
-    'metrics POST must call evaluateMetricsForAnomalies');
-  // Closure bug guard: the .then callback must NOT reference `agentInfo`
+  // The hook is fire-and-forget and goes through dispatchAnomalyAlerts, which picks the statistical
+  // path or (switch off) the legacy evaluateMetricsForAnomalies path.
+  assert.ok(/dispatchAnomalyAlerts\(\{/.test(ALL_SRC), 'metrics POST must call dispatchAnomalyAlerts');
+  const svc = readFileSync(join(here, '..', 'services', 'statAlertingService.js'), 'utf8');
+  assert.ok(/d\.legacyEvaluate\(agent_id, metricsRow\)/.test(svc) && /evaluateMetricsForAnomalies/.test(svc),
+    'the legacy evaluateMetricsForAnomalies path must stay reachable when the switch is off');
+  // Closure bug guard: the dispatch block must NOT reference `agentInfo`
   // (declared LATER in the handler — would hit TDZ if the promise resolves
   // before the await). Snapshot req.agent locally instead.
-  const evalIdx = ALL_SRC.indexOf('evaluateMetricsForAnomalies(agent_id, latestMetric)');
+  const evalIdx = ALL_SRC.indexOf('dispatchAnomalyAlerts({');
   const broadcastIdx = ALL_SRC.indexOf('Broadcast metrics update', evalIdx);
   const closureBlock = ALL_SRC.slice(evalIdx, broadcastIdx);
   assert.ok(!/agentInfo\.rows/.test(closureBlock),
-    'anomaly .then closure must NOT reference agentInfo (TDZ); use req.agent locals');
+    'anomaly dispatch block must NOT reference agentInfo (TDZ); use req.agent locals');
 });
 
 test('Imports include the three Stage 2 services', () => {

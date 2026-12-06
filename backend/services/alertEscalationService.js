@@ -34,9 +34,62 @@ const HEALTH_CHECK_LABELS = Object.freeze({
   domain_status: 'Domain join status',
   mapped_drives: 'Mapped drive issue',
   backup_issues: 'Backup issues detected',
+  stat_anomaly_cpu_percent: 'Unusual CPU usage',
+  stat_anomaly_memory_percent: 'Unusual memory usage',
+  stat_anomaly_disk_percent: 'Unusual disk usage',
+  stat_trend_disk_percent: 'Disk filling up',
+  stat_trend_memory_percent: 'Memory climbing',
 });
 
+/**
+ * Normalise a policy's escalation steps into a clean array.
+ * Accepts an array, a JSON string (jsonb read back as text), or anything else
+ * (null/undefined/{}/garbage -> []). Each step must have a finite numeric
+ * `order` and a non-empty `escalate_to_roles` array, because the escalation code
+ * reads those; `wait_minutes` defaults to 0. Invalid steps are dropped.
+ */
+export function normalizeEscalationSteps(raw) {
+  let value = raw;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  const steps = [];
+  for (const s of value) {
+    if (!s || typeof s !== 'object') continue;
+    const order = Number(s.order);
+    const roles = Array.isArray(s.escalate_to_roles)
+      ? s.escalate_to_roles.filter(r => typeof r === 'string' && r.length > 0)
+      : [];
+    if (!Number.isFinite(order) || roles.length === 0) continue;
+    const wait = Number(s.wait_minutes);
+    steps.push({
+      ...s,
+      order,
+      escalate_to_roles: roles,
+      wait_minutes: Number.isFinite(wait) && wait >= 0 ? wait : 0,
+    });
+  }
+  return steps;
+}
+
 class AlertEscalationService {
+  constructor() {
+    // Keys we've already warned about this process, so a broken policy/alert
+    // does not spam the log every 5 minutes.
+    this._warnedNoSteps = new Set();
+  }
+
+  _warnOnce(key, message) {
+    if (this._warnedNoSteps.has(key)) return;
+    this._warnedNoSteps.add(key);
+    console.warn(message);
+  }
+
   /**
    * Main entry point - check for alerts that need escalation
    * Called by scheduled job every 5 minutes
@@ -99,6 +152,16 @@ class AlertEscalationService {
   async _processPolicyEscalations(policy) {
     try {
       console.log(`📝 Processing policy: "${policy.policy_name}"`);
+
+      // A policy with no usable steps can never escalate anything; skip it
+      // before querying alerts (warn once per policy per process).
+      if (normalizeEscalationSteps(policy.escalation_steps).length === 0) {
+        this._warnOnce(
+          `policy:${policy.id}`,
+          `⚠️  Escalation policy "${policy.policy_name}" (id ${policy.id}) has no usable escalation_steps; skipping its escalations`
+        );
+        return { checked: 0, escalated: 0 };
+      }
 
       // Find alerts that need escalation for this policy
       const alerts = await this._findAlertsNeedingEscalation(policy);
@@ -172,8 +235,17 @@ class AlertEscalationService {
 
       const minutesElapsed = Math.floor(alert.minutes_unacknowledged);
 
+      const steps = normalizeEscalationSteps(policy.escalation_steps);
+      if (steps.length === 0) {
+        this._warnOnce(
+          `alert:${policy.id}:${alert.id}`,
+          `⚠️  Alert ${alert.id}: escalation policy "${policy.policy_name}" has no usable escalation_steps; skipping`
+        );
+        return false;
+      }
+
       // Determine which escalation step to execute
-      const step = this._determineEscalationStep(policy.escalation_steps, minutesElapsed, policy.trigger_after_minutes);
+      const step = this._determineEscalationStep(steps, minutesElapsed, policy.trigger_after_minutes);
 
       if (!step) {
         console.log(`ℹ️  No escalation step applicable for alert ${alert.id} (${minutesElapsed} minutes elapsed)`);
@@ -230,8 +302,9 @@ class AlertEscalationService {
    * Determine which escalation step should be executed based on time elapsed
    */
   _determineEscalationStep(steps, minutesElapsed, triggerAfterMinutes) {
-    // Sort steps by order
-    const sortedSteps = [...steps].sort((a, b) => a.order - b.order);
+    // Sort steps by order (normalised so malformed data can never throw)
+    const sortedSteps = normalizeEscalationSteps(steps).sort((a, b) => a.order - b.order);
+    if (sortedSteps.length === 0) return null;
 
     // Calculate cumulative time for each step
     let cumulativeTime = triggerAfterMinutes;
@@ -735,7 +808,7 @@ async function processHealthCheckResult(input) {
     return { fired: false, alertHistoryId: dedupe.rows[0].id, reason: 'deduped within window' };
   }
 
-  const configId = await _getHealthCheckConfigId();
+  const configId = input.alertConfigId ?? await _getHealthCheckConfigId();
   const label = input.label || healthCheckLabel(check_type);
   const deviceLabel = device_name || agent_device_id;
   const alertTitle = `${label} — ${severity}`;

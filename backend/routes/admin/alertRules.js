@@ -4,7 +4,7 @@ import { authMiddleware } from '../../middleware/authMiddleware.js';
 import { requirePermission } from '../../middleware/permissionMiddleware.js';
 import * as svc from '../../services/alertRuleSettings.js';
 
-// On/off switches for the automatic backup-issue and certificate-expiry alerts.
+// On/off switches for the automatic backup-issue and certificate-expiry alerts, plus the statistical-alerting switch + sigma thresholds.
 const defaults = { getPool, svc };
 const fail = (res, status, message, code, extra = {}) => res.status(status).json({ success: false, message, code, ...extra });
 const qfn = async (gp) => { const pool = await gp(); return (text, params) => pool.query(text, params); };
@@ -24,6 +24,12 @@ export const buildHandlers = (deps = {}) => {
       const out = await s.saveSettings(await qfn(gp), req.body);
       if (!out.ok) return fail(res, 400, 'Invalid settings', 'INVALID_SETTINGS', { errors: out.errors });
       return res.json({ success: true, data: out.value });
+    }),
+    getStatSettings: wrap(async (req, res) => res.json({ success: true, data: await s.readStatSettings(await qfn(gp)) })),
+    putStatSettings: wrap(async (req, res) => {
+      const out = await s.saveStatSettings(await qfn(gp), req.body);
+      if (!out.ok) return fail(res, 400, 'Invalid settings', 'INVALID_SETTINGS', { errors: out.errors });
+      return res.json({ success: true, data: out.value });
     })
   };
 };
@@ -31,7 +37,9 @@ export const buildHandlers = (deps = {}) => {
 // Reading uses the alert-incidents view permission (same panel); changing needs manage.alert_rules.enable.
 export const ROUTE_TABLE = [
   ['get', '/settings', 'view.alert_incidents.enable', 'getSettings'],
-  ['put', '/settings', 'manage.alert_rules.enable', 'putSettings']
+  ['put', '/settings', 'manage.alert_rules.enable', 'putSettings'],
+  ['get', '/statistical', 'view.alert_incidents.enable', 'getStatSettings'],
+  ['put', '/statistical', 'manage.alert_rules.enable', 'putStatSettings']
 ];
 
 const router = express.Router();

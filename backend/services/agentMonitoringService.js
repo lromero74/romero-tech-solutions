@@ -161,6 +161,7 @@ export function getMonitoringStatus() {
 
 import { recomputeAllForecasts } from './diskForecastService.js';
 import { recomputeAllBaselines } from './anomalyDetectionService.js';
+import { recomputeSeasonalBaselines } from './statAlertingService.js';
 import { recomputeAllSmartTrends } from './smartTrendService.js';
 
 let nightlyTrendsTimeout = null;
@@ -188,6 +189,13 @@ export async function computeNightlyTrends() {
   } catch (err) {
     console.error('❌ baseline computation failed:', err);
   }
+  let seasonalResult = { upserted: 0, failed: 0 };
+  try {
+    seasonalResult = await recomputeSeasonalBaselines();
+    console.log(`📈   seasonal baselines: ${seasonalResult.upserted} upserted (${seasonalResult.failed} metric failures)`);
+  } catch (err) {
+    console.error('❌ seasonal baseline computation failed:', err);
+  }
   let smartResult = { upserted: 0 };
   try {
     smartResult = await recomputeAllSmartTrends();
@@ -195,7 +203,7 @@ export async function computeNightlyTrends() {
   } catch (err) {
     console.error('❌ SMART trend computation failed:', err);
   }
-  return { forecast: forecastResult, baseline: baselineResult, smart: smartResult };
+  return { forecast: forecastResult, baseline: baselineResult, seasonal: seasonalResult, smart: smartResult };
 }
 
 const TRACKED_METRIC_COUNT = 6; // matches anomalyDetectionService.TRACKED_METRICS.length

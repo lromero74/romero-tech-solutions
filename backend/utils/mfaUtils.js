@@ -181,6 +181,22 @@ export async function markMfaCodeAsUsed(email, mfaCode) {
 }
 
 /**
+ * The ONE place that decides where a CLIENT login MFA code goes.
+ * Used by the initial send (POST /client-login, POST /login) and by
+ * POST /resend-client-mfa so a resend can never go to a different address
+ * than the first code. The code is always keyed (storeMfaCode) by the
+ * account email; only the DELIVERY address may be the separate mfa_email.
+ * Client login MFA is email-only on every path; mfa_method/SMS applies only
+ * to the signed-in POST /send-mfa-code and is deliberately not used here.
+ * @param {{email: string, mfa_email?: string|null}} user - users row
+ * @returns {string} address to email the code to
+ */
+export function resolveClientMfaRecipient(user) {
+  const dedicated = typeof user?.mfa_email === 'string' ? user.mfa_email.trim() : '';
+  return dedicated || user.email;
+}
+
+/**
  * Send MFA verification email to user (client or admin)
  * @param {string} email - User email address
  * @param {string} firstName - User first name

@@ -28,6 +28,8 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
   const [showMfaVerification, setShowMfaVerification] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaEmail, setMfaEmail] = useState('');
+  // Where the code was actually emailed (the user's dedicated MFA email, else the account email)
+  const [mfaDeliveryEmail, setMfaDeliveryEmail] = useState('');
   const [mfaPassword, setMfaPassword] = useState('');
   // Proof of the password step for resend; memory only (never persisted/restored)
   const [mfaResendToken, setMfaResendToken] = useState('');
@@ -49,6 +51,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
       setEmail(savedData.email || '');
       setMfaCode(savedData.mfaCode || '');
       setMfaEmail(savedData.mfaEmail || '');
+      setMfaDeliveryEmail(savedData.mfaDeliveryEmail || '');
       setShowMfaVerification(savedData.showMfaVerification || false);
       console.log('📱 Restored form data after app switch');
     }
@@ -64,6 +67,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
       email,
       mfaCode,
       mfaEmail,
+      mfaDeliveryEmail,
       showMfaVerification
     }));
 
@@ -210,6 +214,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
       if (error instanceof Error && error.message === 'MFA_REQUIRED') {
         // Client user needs MFA verification (code already sent by backend)
         setMfaEmail(email);
+        setMfaDeliveryEmail((error as Error & { mfaEmail?: string }).mfaEmail || email);
         setMfaPassword(password);
         setMfaResendToken((error as Error & { mfaResendToken?: string }).mfaResendToken || '');
         setShowMfaVerification(true);
@@ -264,6 +269,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
     setShowMfaVerification(false);
     setMfaCode('');
     setMfaEmail('');
+    setMfaDeliveryEmail('');
     setMfaPassword('');
     setMfaResendToken('');
     setError('');
@@ -454,7 +460,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
               </h2>
               <p className="mt-2 text-sm text-blue-100">
                 {showMfaVerification
-                  ? `${t('login.mfa.subtitle')} ${mfaEmail}`
+                  ? `${t('login.mfa.subtitle')} ${mfaDeliveryEmail || mfaEmail}`
                   : t('login.subtitle')
                 }
               </p>

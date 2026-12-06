@@ -12,6 +12,7 @@ import {
   validateMfaCode,
   markMfaCodeAsUsed,
   sendMfaEmail,
+  resolveClientMfaRecipient,
   sendMfaCode,
   validatePhoneNumberForMFA,
   getSMSStats,
@@ -365,8 +366,10 @@ router.post('/resend-client-mfa', mfaVerifyLimiter, async (req, res) => {
       message = `Test account - MFA code: ${mfaCode}`;
     } else {
       // Send MFA email with user's preferred language
-      await sendMfaEmail(user.email, user.first_name, mfaCode, userLanguage, 'client');
-      logger.debug(`🔐 Client MFA code resent to ${user.email}: ${userLanguage}`);
+      // Same recipient rule as the initial login send (shared helper)
+      const recipient = resolveClientMfaRecipient(user);
+      await sendMfaEmail(recipient, user.first_name, mfaCode, userLanguage, 'client');
+      logger.debug(`🔐 Client MFA code resent to ${recipient}: ${userLanguage}`);
     }
 
     res.status(200).json({

@@ -83,7 +83,7 @@ export function isAnomalous(value, baseline, sigma = ANOMALY_SIGMA) {
  * anomaly is ongoing. A separate normal-then-anomalous cycle is
  * required to re-fire.
  */
-export function nextAnomalyState(currentState, value, anomalous, now = new Date()) {
+export function nextAnomalyState(currentState, value, anomalous, now = new Date(), sustainedMinutes = SUSTAINED_MINUTES) {
   const fresh = {
     last_value: value,
     last_observed_at: now,
@@ -103,7 +103,7 @@ export function nextAnomalyState(currentState, value, anomalous, now = new Date(
   const sustainedMs = now.getTime() - startedAt.getTime();
   const alreadyFired = currentState && currentState.alert_fired_at;
 
-  const shouldFire = !alreadyFired && sustainedMs >= SUSTAINED_MINUTES * 60 * 1000;
+  const shouldFire = !alreadyFired && sustainedMs >= sustainedMinutes * 60 * 1000;
 
   return {
     state: {

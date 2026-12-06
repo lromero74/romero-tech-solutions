@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {
   validateSettingsInput, readSettings, getSettings, saveSettings, resetSettingsCache,
   DEFAULT_SETTINGS, CACHE_TTL_MS, SETTING_KEY,
+  validateStatInput, readStatSettings, getStatSettings, saveStatSettings, resetStatSettingsCache, STAT_DEFAULTS, STAT_SETTING_KEY,
 } from './alertRuleSettings.js';
 import { processBackupMetric, processCertificatePayload } from './backupCertAlerts.js';
 
-beforeEach(() => resetSettingsCache());
+beforeEach(() => { resetSettingsCache(); resetStatSettingsCache(); });
 const quiet = async (fn) => { const o = console.warn; console.warn = () => {}; try { return await fn(); } finally { console.warn = o; } };
 
 test('defaults are both ON', () => {
@@ -102,4 +103,55 @@ test('without an injected getSettings, the DB-backed (cached) setting gates the 
   const deps = { query: q, fire: async (i) => { fired.push(i); return { fired: true }; } };
   assert.equal((await processBackupMetric(bArgs, deps)).length, 0);
   assert.equal((await processCertificatePayload(cArgs, deps)).length, 1);
+});
+
+test('statistical defaults: ON, 3/4 sigma, 15 min, never client visible', () => {
+  assert.deepEqual({ ...STAT_DEFAULTS }, { enabled: true, sigmaWarn: 3, sigmaCritical: 4, sustainedMinutes: 15, clientVisible: false });
+});
+
+test('statistical validation: ranges 3<=warn<=6, warn<=critical<=8, strict types, unknown/missing keys', () => {
+  const v = (o) => validateStatInput(o).ok;
+  assert.equal(v({ enabled: true, sigmaWarn: 3, sigmaCritical: 4 }), true);
+  assert.equal(v({ enabled: false, sigmaWarn: 6, sigmaCritical: 8 }), true);
+  assert.equal(v({ enabled: true, sigmaWarn: 4, sigmaCritical: 4 }), true);
+  for (const bad of [null, [], 'x', {}, { enabled: true, sigmaWarn: 3 },
+    { enabled: true, sigmaWarn: 2.99, sigmaCritical: 4 }, { enabled: true, sigmaWarn: 6.01, sigmaCritical: 7 },
+    { enabled: true, sigmaWarn: 4, sigmaCritical: 3.9 }, { enabled: true, sigmaWarn: 3, sigmaCritical: 8.1 },
+    { enabled: true, sigmaWarn: NaN, sigmaCritical: 4 }, { enabled: true, sigmaWarn: Infinity, sigmaCritical: 4 },
+    { enabled: 1, sigmaWarn: 3, sigmaCritical: 4 }, { enabled: true, sigmaWarn: '3', sigmaCritical: 4 },
+    { enabled: true, sigmaWarn: 3, sigmaCritical: 4, sustainedMinutes: 1 }, { enabled: true, sigmaWarn: 3, sigmaCritical: 4, clientVisible: true }]) {
+    assert.equal(v(bad), false, JSON.stringify(bad));
+  }
+});
+
+test('statistical read: missing/invalid stored row => defaults; stored values honoured, clientVisible always false', async () => {
+  assert.deepEqual(await readStatSettings(async () => ({ rows: [] })), STAT_DEFAULTS);
+  assert.deepEqual(await readStatSettings(async () => ({ rows: [{ setting_value: { enabled: true, sigmaWarn: 99, sigmaCritical: 4 } }] })), STAT_DEFAULTS);
+  assert.deepEqual(await readStatSettings(async () => ({ rows: [{ setting_value: '{bad' }] })), STAT_DEFAULTS);
+  const stored = { enabled: false, sigmaWarn: 3.5, sigmaCritical: 5, sustainedMinutes: 20, clientVisible: true };
+  assert.deepEqual(await readStatSettings(async () => ({ rows: [{ setting_value: JSON.stringify(stored) }] })),
+    { enabled: false, sigmaWarn: 3.5, sigmaCritical: 5, sustainedMinutes: 20, clientVisible: false });
+});
+
+test('statistical get caches and fails OPEN (on) on read errors; save preserves sustainedMinutes, uses the right key and invalidates', async () => {
+  let calls = 0; let val = { enabled: false, sigmaWarn: 3, sigmaCritical: 4, sustainedMinutes: 25, clientVisible: false };
+  const q = async (sql, params) => {
+    if (/INSERT/.test(sql)) { assert.equal(params[0], STAT_SETTING_KEY); val = JSON.parse(params[1]); return { rows: [{ setting_value: val }] }; }
+    calls++; return { rows: [{ setting_value: val }] };
+  };
+  assert.equal((await getStatSettings(q, 1000)).enabled, false);
+  assert.equal((await getStatSettings(q, 1000 + CACHE_TTL_MS - 1)).enabled, false);
+  assert.equal(calls, 1);
+  const saved = await saveStatSettings(q, { enabled: true, sigmaWarn: 3.5, sigmaCritical: 5 });
+  assert.equal(saved.ok, true); assert.equal(val.sustainedMinutes, 25); assert.equal(val.clientVisible, false);
+  assert.equal((await getStatSettings(q, 1000)).enabled, true);
+  resetStatSettingsCache();
+  const out = await quiet(() => getStatSettings(async () => { throw new Error('db'); }, 5));
+  assert.equal(out.enabled, true);
+});
+
+test('statistical save rejects invalid input without touching the DB', async () => {
+  let called = false;
+  const bad = await saveStatSettings(async () => { called = true; return { rows: [] }; }, { enabled: true, sigmaWarn: 1, sigmaCritical: 4 });
+  assert.equal(bad.ok, false); assert.equal(called, false);
 });

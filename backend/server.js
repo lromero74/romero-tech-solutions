@@ -38,6 +38,7 @@ import clientFleetReportRoutes from './routes/client/fleetReports.js';
 import adminMonthlyReportRoutes from './routes/admin/monthlyReports.js';
 import clientMonthlyReportRoutes from './routes/client/monthlyReport.js';
 import { startMonthlyReportScheduler, stopMonthlyReportScheduler } from './services/monthlyReportDelivery.js';
+import { startTrendScheduler, stopTrendScheduler } from './services/statAlertingService.js';
 import clientInvoiceRoutes from './routes/client/invoices.js';
 import clientAlertSubscriptionRoutes from './routes/client/alertSubscriptions.js';
 import clientHealthCheckRoutes from './routes/client/healthChecks.js';
@@ -785,6 +786,9 @@ const startServer = async () => {
     // Monthly client health report check (hourly; acts on Pacific days 1-3; only businesses opted in)
     startMonthlyReportScheduler(getPool);
 
+    // Statistical trend alerts (disk/memory time-to-threshold), every 15 minutes; honours the statistical_alerting switch
+    startTrendScheduler();
+
     // Start metrics cleanup service
     metricsCleanupService.start();
 
@@ -849,6 +853,7 @@ process.on('SIGTERM', () => {
   stopAgentMonitoring();
   stopNightlyTrends();
   stopMonthlyReportScheduler();
+  stopTrendScheduler();
   metricsCleanupService.stop();
   auditLogCleanupService.stop();
   alertCleanupService.stop();
@@ -863,6 +868,7 @@ process.on('SIGINT', () => {
   stopAgentMonitoring();
   stopNightlyTrends();
   stopMonthlyReportScheduler();
+  stopTrendScheduler();
   metricsCleanupService.stop();
   auditLogCleanupService.stop();
   alertCleanupService.stop();

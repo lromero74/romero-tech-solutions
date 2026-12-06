@@ -11,6 +11,8 @@ test('route table RBAC: view to read, manage.alert_rules.enable to write', () =>
   assert.deepEqual(ROUTE_TABLE.map(r => r.slice(0, 3)), [
     ['get', '/settings', 'view.alert_incidents.enable'],
     ['put', '/settings', 'manage.alert_rules.enable'],
+    ['get', '/statistical', 'view.alert_incidents.enable'],
+    ['put', '/statistical', 'manage.alert_rules.enable'],
   ]);
 });
 
@@ -39,4 +41,22 @@ test('PUT with valid body saves and returns it; service errors give 500 without 
   const boom = mk([], { saveSettings: async () => { throw new Error('secret detail'); } });
   res = mkRes(); await quiet(() => boom.putSettings({ body }, res));
   assert.equal(res.code, 500); assert.doesNotMatch(JSON.stringify(res.body), /secret/);
+});
+
+test('statistical GET returns defaults when no row; PUT validates (400, no DB) and saves in-range values', async () => {
+  let res = mkRes(); await mk([]).getStatSettings({}, res);
+  assert.deepEqual(res.body.data, { enabled: true, sigmaWarn: 3, sigmaCritical: 4, sustainedMinutes: 15, clientVisible: false });
+  let queried = 0;
+  const h = buildHandlers({ getPool: async () => ({ query: async () => { queried++; return { rows: [] }; } }), svc: realSvc });
+  for (const body of [undefined, {}, { enabled: true, sigmaWarn: 2.9, sigmaCritical: 4 }, { enabled: true, sigmaWarn: 3, sigmaCritical: 9 },
+    { enabled: true, sigmaWarn: 5, sigmaCritical: 4 }, { enabled: 'yes', sigmaWarn: 3, sigmaCritical: 4 }, { enabled: true, sigmaWarn: '3', sigmaCritical: 4 },
+    { enabled: true, sigmaWarn: 3, sigmaCritical: 4, clientVisible: true }]) {
+    res = mkRes(); await h.putStatSettings({ body }, res);
+    assert.equal(res.code, 400, JSON.stringify(body)); assert.equal(res.body.code, 'INVALID_SETTINGS');
+  }
+  assert.equal(queried, 0);
+  const body = { enabled: false, sigmaWarn: 3.5, sigmaCritical: 5 };
+  const ok = mk([{ setting_value: { ...body, sustainedMinutes: 15, clientVisible: false } }]);
+  res = mkRes(); await ok.putStatSettings({ body }, res);
+  assert.equal(res.code, 200); assert.equal(res.body.data.enabled, false); assert.equal(res.body.data.sigmaWarn, 3.5);
 });
