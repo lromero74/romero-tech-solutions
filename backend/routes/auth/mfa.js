@@ -18,6 +18,8 @@ import {
   sendPhoneVerificationSMS
 } from '../../utils/mfaUtils.js';
 import { mfaVerifyLimiter } from '../../middleware/mfaVerifyRateLimiter.js';
+import { authMiddleware } from '../../middleware/authMiddleware.js';
+import { requirePermission } from '../../middleware/permissionMiddleware.js';
 
 export const mfaVerifyRouter = express.Router();
 
@@ -365,16 +367,43 @@ router.post('/resend-client-mfa', mfaVerifyLimiter, async (req, res) => {
 });
 
 // SMS MFA Endpoints - Enhanced MFA with SMS support via AWS SNS
+//
+// SECURITY (v-fix): verify-phone, confirm-phone and update-mfa-method are
+// self-service settings actions for a LOGGED-IN client (users table). They run
+// behind authMiddleware and act ONLY on req.user.id; a body userId that is
+// present and differs is rejected (never silently honoured). No frontend code
+// calls them today, so there is no pre-session (signup) caller to preserve.
+// Returns the authenticated client's id, or null after sending the error.
+function resolveSelfClientId(req, res) {
+  if (req.user?.userType !== 'client') {
+    res.status(403).json({
+      success: false,
+      message: 'This action is only available to client accounts'
+    });
+    return null;
+  }
+  const bodyUserId = req.body?.userId;
+  if (bodyUserId !== undefined && bodyUserId !== null && String(bodyUserId) !== String(req.user.id)) {
+    res.status(403).json({
+      success: false,
+      message: 'You can only modify your own account'
+    });
+    return null;
+  }
+  return req.user.id;
+}
 
 // POST /api/auth/verify-phone - Verify phone number for SMS MFA
-router.post('/verify-phone', async (req, res) => {
+router.post('/verify-phone', authMiddleware, mfaVerifyLimiter, async (req, res) => {
   try {
-    const { userId, phoneNumber } = req.body;
+    const userId = resolveSelfClientId(req, res);
+    if (!userId) return;
+    const { phoneNumber } = req.body;
 
-    if (!userId || !phoneNumber) {
+    if (typeof phoneNumber !== 'string' || !phoneNumber) {
       return res.status(400).json({
         success: false,
-        message: 'User ID and phone number are required'
+        message: 'Phone number is required'
       });
     }
 
@@ -444,14 +473,16 @@ router.post('/verify-phone', async (req, res) => {
 });
 
 // POST /api/auth/confirm-phone - Confirm phone verification
-router.post('/confirm-phone', async (req, res) => {
+router.post('/confirm-phone', authMiddleware, mfaVerifyLimiter, async (req, res) => {
   try {
-    const { userId, phoneNumber, verificationCode } = req.body;
+    const userId = resolveSelfClientId(req, res);
+    if (!userId) return;
+    const { phoneNumber, verificationCode } = req.body;
 
-    if (!userId || !phoneNumber || !verificationCode) {
+    if (typeof phoneNumber !== 'string' || typeof verificationCode !== 'string' || !phoneNumber || !verificationCode) {
       return res.status(400).json({
         success: false,
-        message: 'User ID, phone number, and verification code are required'
+        message: 'Phone number and verification code are required'
       });
     }
 
@@ -529,14 +560,16 @@ router.post('/confirm-phone', async (req, res) => {
 });
 
 // POST /api/auth/update-mfa-method - Update user's MFA delivery method
-router.post('/update-mfa-method', async (req, res) => {
+router.post('/update-mfa-method', authMiddleware, async (req, res) => {
   try {
-    const { userId, mfaMethod } = req.body;
+    const userId = resolveSelfClientId(req, res);
+    if (!userId) return;
+    const { mfaMethod } = req.body;
 
-    if (!userId || !mfaMethod) {
+    if (typeof mfaMethod !== 'string' || !mfaMethod) {
       return res.status(400).json({
         success: false,
-        message: 'User ID and MFA method are required'
+        message: 'MFA method is required'
       });
     }
 
@@ -718,7 +751,7 @@ router.post('/send-mfa-code', mfaVerifyLimiter, async (req, res) => {
 });
 
 // GET /api/auth/sms-stats/:phoneNumber - Get SMS usage statistics
-router.get('/sms-stats/:phoneNumber', async (req, res) => {
+router.get('/sms-stats/:phoneNumber', authMiddleware, requirePermission('modify.system_settings.enable'), async (req, res) => {
   try {
     const { phoneNumber } = req.params;
 
