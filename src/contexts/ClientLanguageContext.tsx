@@ -2,10 +2,20 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
+// 2nd arg is either interpolation variables or (legacy call sites) the fallback string.
+type TFunction = (key: string, variables?: { [key: string]: string } | string, fallback?: string) => string;
+
+// Normalize the (variables | fallback-string, fallback) argument forms.
+const normalizeTArgs = (
+  variables?: { [key: string]: string } | string,
+  fallback?: string
+): { vars?: { [key: string]: string }; fb?: string } =>
+  typeof variables === 'string' ? { vars: undefined, fb: variables } : { vars: variables, fb: fallback };
+
 interface LanguageContextType {
   language: string;
   setLanguage: (lang: string) => void;
-  t: (key: string, variables?: { [key: string]: string }, fallback?: string) => string;
+  t: TFunction;
   loading: boolean;
   availableLanguages: Array<{ code: string; name: string; nativeName: string }>;
   clearTranslationCache: () => void;
@@ -29,6 +39,7 @@ const translationCache: { [languageCode: string]: { [key: string]: string } } = 
 // consumed in one go and we don't end up trying to interpret the
 // remaining `{name}` boundary characters.
 const interpolate = (template: string, variables: { [key: string]: string }): string => {
+  if (!variables || typeof variables !== 'object') return template;
   let out = template;
   for (const k of Object.keys(variables)) {
     const v = variables[k];
@@ -185,7 +196,8 @@ export const ClientLanguageProvider: React.FC<ClientLanguageProviderProps> = ({ 
 
 
   // Translation function with variable interpolation
-  const t = useCallback((key: string, variables?: { [key: string]: string }, fallback?: string): string => {
+  const t = useCallback<TFunction>((key, variablesArg, fallbackArg) => {
+    const { vars: variables, fb: fallback } = normalizeTArgs(variablesArg, fallbackArg);
     let translation = translations[key];
 
     if (translation) {
@@ -289,7 +301,8 @@ export const useOptionalClientLanguage = (): LanguageContextType => {
     return {
       language: 'en',
       setLanguage: () => {},
-      t: (key: string, variables?: { [key: string]: string }, fallback?: string): string => {
+      t: (key: string, variablesArg?: { [key: string]: string } | string, fallbackArg?: string): string => {
+        const { vars: variables, fb: fallback } = normalizeTArgs(variablesArg, fallbackArg);
         if (fallback) {
           return variables ? interpolate(fallback, variables) : fallback;
         }

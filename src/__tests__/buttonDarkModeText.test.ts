@@ -17,12 +17,9 @@ const ROOT = join(process.cwd(), 'src/components');
 // Theming the whole surface is a follow-up; do not add themed surfaces here.
 const ALLOWLIST: Record<string, string> = {
   'src/components/Header.tsx': 'public marketing header is always bg-white (no dark styling on the surface)',
-  'src/components/SimplifiedClientRegistration.tsx': 'light-only registration modal surface (bg-white, no dark variants)',
-  'src/components/TrustedDevicePrompt.tsx': 'light-only modal surface (bg-white, no dark variants)',
-  'src/components/admin/AdminTrustedDevices.tsx': 'light-only surface (bg-white cards, no dark variants anywhere in the file)',
-  'src/components/client/InvoicePaymentModal.tsx': 'light-only payment modal (bg-white, Stripe form is light-only)',
-  'src/components/client/StripePaymentForm.tsx': 'light-only Stripe form surface (Stripe Elements are themed light)',
-  'src/components/common/SessionWarning.tsx': 'light-only modal surface (bg-white, no dark variants)',
+  'src/components/SimplifiedClientRegistration.tsx': 'pre-login public page (ClientLogin has no dark styling at all); light-only by design',
+  'src/components/TrustedDevicePrompt.tsx': 'shown only over pre-login pages (ClientLogin, AdminRegistration) that are light-only',
+  'src/components/admin/AdminTrustedDevices.tsx': 'DEAD CODE: imported nowhere (AdminModalManager uses shared/TrustedDeviceManagement); delete rather than theme',
 };
 
 const DARK_TEXT = /(?<![:\w-])text-(?:(?:gray|slate)-(?:700|800|900)|black)(?![\w-])/;

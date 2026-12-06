@@ -94,10 +94,10 @@ export const StripePaymentForm: React.FC<StripePaymentFormProps> = ({
     return (
       <div className="text-center py-8">
         <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-        <h3 className="text-xl font-semibold text-green-600 mb-2">
+        <h3 className="text-xl font-semibold text-green-600 dark:text-green-400 mb-2">
           {t('payment.successful', undefined, 'Payment Successful!')}
         </h3>
-        <p className="text-gray-600">
+        <p className="text-gray-600 dark:text-gray-300">
           {t('payment.processedMessage', { invoiceNumber }, 'Your payment for invoice {invoiceNumber} has been processed.')}
         </p>
       </div>
@@ -106,20 +106,20 @@ export const StripePaymentForm: React.FC<StripePaymentFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="bg-gray-50 rounded-lg p-4 mb-6">
+      <div className="bg-gray-50 dark:bg-gray-700 rounded-lg p-4 mb-6">
         <div className="flex justify-between items-center">
-          <span className="text-gray-700 font-medium">{t('payment.invoiceLabel', undefined, 'Invoice:')}</span>
-          <span className="text-gray-900 font-semibold">{invoiceNumber}</span>
+          <span className="text-gray-700 dark:text-gray-300 font-medium">{t('payment.invoiceLabel', undefined, 'Invoice:')}</span>
+          <span className="text-gray-900 dark:text-gray-100 font-semibold">{invoiceNumber}</span>
         </div>
-        <div className="flex justify-between items-center mt-2 pt-2 border-t border-gray-200">
-          <span className="text-gray-700 font-medium">{t('payment.amountDueLabel', undefined, 'Amount Due:')}</span>
-          <span className="text-2xl font-bold text-blue-600">
+        <div className="flex justify-between items-center mt-2 pt-2 border-t border-gray-200 dark:border-gray-600">
+          <span className="text-gray-700 dark:text-gray-300 font-medium">{t('payment.amountDueLabel', undefined, 'Amount Due:')}</span>
+          <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">
             ${amount.toFixed(2)}
           </span>
         </div>
       </div>
 
-      <div className="bg-white rounded-lg border border-gray-200 p-4">
+      <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
         <PaymentElement
           options={{
             layout: 'tabs',
@@ -128,28 +128,28 @@ export const StripePaymentForm: React.FC<StripePaymentFormProps> = ({
       </div>
 
       {errorMessage && (
-        <div className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-lg p-4">
+        <div className="flex items-start gap-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg p-4">
           <AlertCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
           <div className="flex-1">
-            <p className="text-sm font-medium text-red-800">{t('payment.error', undefined, 'Payment Error')}</p>
-            <p className="text-sm text-red-700 mt-1">{errorMessage}</p>
+            <p className="text-sm font-medium text-red-800 dark:text-red-200">{t('payment.error', undefined, 'Payment Error')}</p>
+            <p className="text-sm text-red-700 dark:text-red-300 mt-1">{errorMessage}</p>
           </div>
         </div>
       )}
 
-      <div className="flex gap-3 pt-4 border-t border-gray-200">
+      <div className="flex gap-3 pt-4 border-t border-gray-200 dark:border-gray-700">
         <button
           type="button"
           onClick={onCancel}
           disabled={isProcessing}
-          className="flex-1 px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex-1 px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-100 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {t('common.cancel', undefined, 'Cancel')}
         </button>
         <button
           type="submit"
           disabled={!stripe || isProcessing}
-          className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 dark:hover:bg-blue-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
           {isProcessing ? (
             <>
@@ -162,7 +162,7 @@ export const StripePaymentForm: React.FC<StripePaymentFormProps> = ({
         </button>
       </div>
 
-      <p className="text-xs text-gray-500 text-center">
+      <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
         {t('payment.stripeSecurityMessage', undefined, 'Payments are securely processed by Stripe. Your card information is never stored on our servers.')}
       </p>
     </form>

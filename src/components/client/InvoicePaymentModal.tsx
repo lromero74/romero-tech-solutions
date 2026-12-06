@@ -5,6 +5,7 @@ import { Elements } from '@stripe/react-stripe-js';
 import { StripePaymentForm } from './StripePaymentForm';
 import { apiService } from '../../services/apiService';
 import { useClientLanguage } from '../../contexts/ClientLanguageContext';
+import { useClientTheme } from '../../contexts/ClientThemeContext';
 
 // Initialize Stripe
 const stripePromise = loadStripe(
@@ -35,6 +36,7 @@ export const InvoicePaymentModal: React.FC<InvoicePaymentModalProps> = ({
   onPaymentSuccess,
 }) => {
   const { t } = useClientLanguage();
+  const { isDarkMode } = useClientTheme();
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +79,7 @@ export const InvoicePaymentModal: React.FC<InvoicePaymentModalProps> = ({
   const stripeOptions: StripeElementsOptions = {
     clientSecret: clientSecret || undefined,
     appearance: {
-      theme: 'stripe',
+      theme: isDarkMode ? 'night' : 'stripe',
       variables: {
         colorPrimary: '#2563eb',
       },
@@ -91,22 +93,22 @@ export const InvoicePaymentModal: React.FC<InvoicePaymentModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-        <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="sticky top-0 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4 flex items-center justify-between">
           <div>
-            <h2 className="text-2xl font-bold text-gray-900">
+            <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
               Pay Invoice
             </h2>
-            <p className="text-sm text-gray-600 mt-1">
+            <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
               Invoice #{invoice.invoice_number}
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
             aria-label={t('accessibility.close', undefined, 'Close')}
           >
-            <X className="w-5 h-5 text-gray-500" />
+            <X className="w-5 h-5 text-gray-500 dark:text-gray-400" />
           </button>
         </div>
 
@@ -114,15 +116,15 @@ export const InvoicePaymentModal: React.FC<InvoicePaymentModalProps> = ({
           {isLoading ? (
             <div className="flex flex-col items-center justify-center py-12">
               <Loader className="w-12 h-12 text-blue-600 animate-spin mb-4" />
-              <p className="text-gray-600">{t('payment.initializingPayment', undefined, 'Initializing secure payment...')}</p>
+              <p className="text-gray-600 dark:text-gray-300">{t('payment.initializingPayment', undefined, 'Initializing secure payment...')}</p>
             </div>
           ) : error ? (
             <div className="flex flex-col items-center justify-center py-12">
               <AlertCircle className="w-12 h-12 text-red-500 mb-4" />
-              <p className="text-red-600 text-center mb-4">{error}</p>
+              <p className="text-red-600 dark:text-red-400 text-center mb-4">{error}</p>
               <button
                 onClick={onClose}
-                className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
+                className="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-100 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
               >
                 Close
               </button>
