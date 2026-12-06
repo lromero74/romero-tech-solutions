@@ -6,6 +6,7 @@ import { getPool } from '../config/database.js';
 import { timezoneService } from '../utils/timezoneUtils.js';
 import { escapeHtml } from '../utils/htmlEscape.js';
 import { sendClientStatusMail } from './workflowEmailService.js';
+import { mintPayToken, buildPayUrl, PAYABLE_STATUSES } from './invoicePayTokens.js';
 
 const PORTAL_URL = 'https://romerotechsolutions.com/clogin';
 const EVENTS = ['created_for_client', 'created_by_client', 'acknowledged', 'closed'];
@@ -20,6 +21,8 @@ const STR = {
     portalCta: 'View in your portal',
     noPortal: 'Online tracking is available once you set up your account — we will send an invitation separately.',
     invoice: 'An invoice for this work is available in your portal.',
+    payIntro: 'An invoice for this work is ready. You can pay it securely online — no account needed.',
+    payCta: 'Pay your invoice online',
     footer: 'This is an automated notification from Romero Tech Solutions. Please do not reply to this email.',
     created_for_client: { subject: n => `We've set up service request #${n} for you`, head: "We've set up a service request for you", intro: 'Our team created the following service request on your behalf.' },
     created_by_client: { subject: n => `We received your request #${n}`, head: 'We received your request', intro: 'Thank you. We received your service request and will be in touch.' },
@@ -34,6 +37,8 @@ const STR = {
     portalCta: 'Ver en su portal',
     noPortal: 'Podrá dar seguimiento en línea una vez que configure su cuenta — le enviaremos una invitación por separado.',
     invoice: 'Hay una factura de este trabajo disponible en su portal.',
+    payIntro: 'Hay una factura de este trabajo lista. Puede pagarla de forma segura en línea — sin necesidad de una cuenta.',
+    payCta: 'Pague su factura en línea',
     footer: 'Esta es una notificación automática de Romero Tech Solutions. Por favor no responda a este correo.',
     created_for_client: { subject: n => `Hemos creado la solicitud de servicio #${n} para usted`, head: 'Hemos creado una solicitud de servicio para usted', intro: 'Nuestro equipo creó la siguiente solicitud de servicio en su nombre.' },
     created_by_client: { subject: n => `Recibimos su solicitud #${n}`, head: 'Recibimos su solicitud', intro: 'Gracias. Recibimos su solicitud de servicio y nos pondremos en contacto.' },
@@ -66,7 +71,7 @@ function formatAddress(r) {
 }
 
 /** Pure: render one client status email. Only whitelisted fields are ever read. */
-export function buildClientStatusEmail({ event, request, client, employee, portal, lang }) {
+export function buildClientStatusEmail({ event, request, client, employee, portal, lang, payUrl = null }) {
   if (!EVENTS.includes(event)) throw new Error(`Unknown client status event: ${event}`);
   const L = STR[lang] || STR.en;
   const code = STR[lang] ? lang : 'en';
@@ -91,6 +96,8 @@ export function buildClientStatusEmail({ event, request, client, employee, porta
   const extra = [];
   if (event === 'closed' && request.has_invoice && portal) extra.push(L.invoice);
   const tail = portal ? null : L.noPortal;
+  // Pay link only for the closed email of a client without a portal login; the setup-later line stays.
+  const pay = event === 'closed' && !portal && payUrl ? payUrl : null;
 
   const htmlRows = shown.map(([k, v]) =>
     `<p style="margin:6px 0;"><strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}</p>`).join('');
@@ -104,6 +111,7 @@ export function buildClientStatusEmail({ event, request, client, employee, porta
 <h2 style="color:#3b82f6; margin-top:0;">${escapeHtml(L.request)} #${escapeHtml(number)}</h2>${htmlRows}</div>
 ${extra.map(t => `<p>${escapeHtml(t)}</p>`).join('')}
 ${portal ? `<p><a href="${PORTAL_URL}" style="display:inline-block; background:#3b82f6; color:#fff; padding:10px 18px; border-radius:6px; text-decoration:none;">${escapeHtml(L.portalCta)}</a></p>` : ''}
+${pay ? `<p>${escapeHtml(L.payIntro)}</p><p><a href="${escapeHtml(pay)}" style="display:inline-block; background:#16a34a; color:#fff; padding:10px 18px; border-radius:6px; text-decoration:none;">${escapeHtml(L.payCta)}</a></p>` : ''}
 ${tail ? `<p>${escapeHtml(tail)}</p>` : ''}
 <p style="margin-top:30px; color:#6b7280; font-size:12px;">${escapeHtml(L.footer)}</p>
 </div></body></html>`;
@@ -114,6 +122,7 @@ ${tail ? `<p>${escapeHtml(tail)}</p>` : ''}
     ...shown.map(([k, v]) => `${k}: ${v}`),
     ...(extra.length ? ['', ...extra] : []),
     ...(portal ? ['', `${L.portalCta}: ${PORTAL_URL}`] : []),
+    ...(pay ? ['', L.payIntro, `${L.payCta}: ${pay}`] : []),
     ...(tail ? ['', tail] : []),
     '', L.footer
   ].join('\n');
@@ -180,7 +189,30 @@ export async function notifyClientOfEvent({ event, serviceRequestId, actorEmploy
     if (claim.rows.length === 0) return { sent: false, reason: 'already_sent' };
     claimed = true;
 
-    await sendMail({ to, subject: mail.subject, html: mail.html, text: mail.text });
+    // Pay link: minted only AFTER the claim (a retry never mints twice); a failure never blocks the email.
+    let finalMail = mail;
+    if (event === 'closed' && row.has_invoice && !canClientUsePortal(row)) {
+      try {
+        const unpaid = await pool.query(
+          `SELECT id FROM invoices
+            WHERE service_request_id = $1 AND payment_status = ANY($2::text[]) AND total_amount > 0
+            ORDER BY created_at DESC LIMIT 1`,
+          [serviceRequestId, PAYABLE_STATUSES]
+        );
+        if (unpaid.rows[0]) {
+          const mint = deps.mintPayToken || mintPayToken;
+          const { token } = await mint((text, params) => pool.query(text, params), unpaid.rows[0].id, { createdByEmployeeId: actorEmployeeId });
+          finalMail = buildClientStatusEmail({
+            event, request: row, client: { first_name: row.first_name }, employee,
+            portal: false, lang, payUrl: buildPayUrl(token)
+          });
+        }
+      } catch (payError) {
+        console.error(`⚠️ Pay link not added to closed email for ${serviceRequestId}:`, payError.message);
+      }
+    }
+
+    await sendMail({ to, subject: finalMail.subject, html: finalMail.html, text: finalMail.text });
     return { sent: true };
   } catch (error) {
     console.error(`⚠️ Client ${event} notification failed for ${serviceRequestId}:`, error.message);

@@ -170,8 +170,47 @@ export async function getPaymentMethod(paymentMethodId) {
   }
 }
 
+/**
+ * Create a hosted Stripe Checkout Session for one invoice (public pay link).
+ * Docs: https://docs.stripe.com/api/checkout/sessions/create  (checked 2026-12-05)
+ * The amount is always supplied by the server from the database, never by the caller's request.
+ * @param {Object} p
+ * @param {string} p.invoiceId @param {string} p.invoiceNumber @param {string} p.businessId
+ * @param {number} p.amountCents integer cents @param {string} p.successUrl @param {string} p.cancelUrl
+ * @param {string} p.idempotencyKey @param {number} p.expiresAt epoch seconds (30 min - 24 h after creation)
+ * @param {Object} [client] injectable Stripe client (tests)
+ */
+export async function createCheckoutSession(
+  { invoiceId, invoiceNumber, businessId, amountCents, successUrl, cancelUrl, idempotencyKey, expiresAt },
+  client = stripe
+) {
+  if (!Number.isInteger(amountCents) || amountCents <= 0) throw new Error('Invalid checkout amount');
+  const metadata = { invoiceId, invoiceNumber, businessId, source: 'pay_link' };
+  return client.checkout.sessions.create(
+    {
+      mode: 'payment',
+      client_reference_id: invoiceId,
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: 'usd',
+          unit_amount: amountCents,
+          product_data: { name: `Invoice ${invoiceNumber}` },
+        },
+      }],
+      payment_intent_data: { description: `Invoice ${invoiceNumber}`, metadata },
+      metadata,
+      success_url: successUrl,
+      cancel_url: cancelUrl,
+      expires_at: expiresAt,
+    },
+    { idempotencyKey }
+  );
+}
+
 export default {
   stripe,
+  createCheckoutSession,
   createOrGetCustomer,
   createPaymentIntent,
   getPaymentIntent,

@@ -24,6 +24,9 @@ export const getPageFromPath = (path: string): AppPage => {
   if (path === '/technician' || path.startsWith('/technician')) {
     return 'technician';
   }
+  if (path.startsWith('/pay/')) {
+    return 'pay';
+  }
   if (path.startsWith('/rate/') || path === '/rate') {
     return 'rate';
   }
@@ -112,7 +115,7 @@ export const getPathFromPage = (page: AppPage): string => {
 
 export const updateUrlForPage = (page: AppPage): void => {
   // Don't update URL for pages with dynamic parameters
-  if (page === 'rate' || page === 'trial-login' || page === 'agent-login' || page === 'onboarding' || page === 'rapid-service' || page === 'rapid-service-resume') {
+  if (page === 'rate' || page === 'pay' || page === 'trial-login' || page === 'agent-login' || page === 'onboarding' || page === 'rapid-service' || page === 'rapid-service-resume') {
     return;
   }
 

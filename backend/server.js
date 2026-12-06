@@ -17,6 +17,8 @@ import adminWorkflowConfigRoutes from './routes/admin/workflowConfiguration.js';
 import adminInvoiceRoutes from './routes/admin/invoices.js';
 import locationRoutes from './routes/locations.js';
 import publicRoutes from './routes/public.js';
+import invoicePayRoutes from './routes/public/invoicePay.js';
+import { redactPayTokenInUrl } from './services/invoicePayTokens.js';
 import securityRoutes from './routes/security.js';
 import clientFilesRoutes from './routes/client/files.js';
 import clientFoldersRoutes from './routes/client/folders.js';
@@ -282,7 +284,7 @@ app.use(cookieParser());
 
 // Global request logger for debugging (trace level - only in dev)
 app.use((req, res, next) => {
-  log.request.trace(`INCOMING: ${req.method} ${req.path}`);
+  log.request.trace(`INCOMING: ${req.method} ${redactPayTokenInUrl(req.path)}`);
   next();
 });
 
@@ -409,6 +411,8 @@ app.get('/api/csrf-token', (req, res) => {
 
 // Logging middleware
 if (process.env.NODE_ENV !== 'test') {
+  // Pay-link tokens live in the URL path: keep them out of access logs.
+  morgan.token('url', (req) => redactPayTokenInUrl(req.originalUrl || req.url));
   app.use(morgan('combined'));
 }
 
@@ -519,6 +523,15 @@ app.use('/api/admin', adminLimiter, adminIPWhitelist, doubleCsrfProtection, admi
 app.use('/api/admin/workflow-configuration', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminWorkflowConfigRoutes); // Workflow configuration (admin only) + CSRF
 app.use('/api/admin', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminInvoiceRoutes); // Invoice routes (admin/executive/client) + CSRF
 app.use('/api/security', adminLimiter, adminIPWhitelist, securityRoutes); // Security monitoring (admin only) - GET only
+// One-invoice pay links (unauthenticated). POST requires CSRF (token from GET /api/csrf-token); GET is read-only.
+// Own wrapper on purpose: methodBasedCsrfProtection and secureErrorHandler log req.path, which here contains the secret token,
+// so a CSRF failure is answered directly (403) instead of being passed to the global error handler.
+const payLinkCsrfProtection = (req, res, next) => (req.method === 'GET'
+  ? next()
+  : doubleCsrfProtection(req, res, (err) => (err
+    ? res.status(403).json({ success: false, message: 'Security check failed. Please reload the page and try again.' })
+    : next())));
+app.use('/api/public/pay', generalLimiter, payLinkCsrfProtection, invoicePayRoutes); // Strict per-IP limiters live in the router
 app.use('/api/public', generalLimiter, publicRoutes); // General rate limiting for public routes - mostly GET
 app.use('/api/locations', generalLimiter, doubleCsrfProtection, locationRoutes); // General rate limiting + CSRF
 app.use('/api/clients', generalLimiter, doubleCsrfProtection, clientRegistrationRoutes); // General rate limiting + CSRF

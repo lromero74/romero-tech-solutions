@@ -32,6 +32,7 @@ import Download from './pages/Download';
 import ConfirmEmail from './pages/ConfirmEmail';
 import ComingSoon from './pages/ComingSoon';
 import ServiceRating from './pages/ServiceRating';
+import InvoicePay from './pages/InvoicePay';
 import TrialLogin from './pages/TrialLogin';
 // import TrialDashboard from './pages/TrialDashboard'; // DEPRECATED: All clients now use ClientDashboard
 import AgentLogin from './pages/AgentLogin';
@@ -180,6 +181,11 @@ function AppContent() {
     // Handle service rating page (public - no auth required)
     if (currentPage === 'rate') {
       return <ServiceRating />;
+    }
+
+    // One-invoice pay link (public - no auth required; the path token is a secret capability)
+    if (currentPage === 'pay') {
+      return <InvoicePay />;
     }
 
     // Handle coming soon page (displayed at /login)
@@ -336,7 +342,7 @@ function AppContent() {
   };
 
   // Don't show header/footer for role-specific dashboard pages, confirmation page, rating page, trial login, onboarding, and client dashboard when authenticated or loading
-  if (currentPage === 'employee' || currentPage === 'technician' || currentPage === 'confirm-email' || currentPage === 'rate' || currentPage === 'trial-login' || currentPage === 'onboarding' || currentPage === 'agent-login' || currentPage === 'rapid-service' || currentPage === 'rapid-service-resume' ||
+  if (currentPage === 'employee' || currentPage === 'technician' || currentPage === 'confirm-email' || currentPage === 'rate' || currentPage === 'pay' || currentPage === 'trial-login' || currentPage === 'onboarding' || currentPage === 'agent-login' || currentPage === 'rapid-service' || currentPage === 'rapid-service-resume' ||
       (currentPage === 'clogin' && (isLoading || (isAuthenticated && isClient))) ||
       (currentPage === 'dashboard' && (isLoading || (isAuthenticated && (isAdmin || isTechnician || isExecutive || isSales || isClient))))) {
     return renderPage();

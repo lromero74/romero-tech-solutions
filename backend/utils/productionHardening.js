@@ -1,4 +1,5 @@
 import { query } from '../config/database.js';
+import { redactPayTokenInUrl } from '../services/invoicePayTokens.js';
 
 /**
  * Production Hardening and Environment Validation
@@ -250,7 +251,7 @@ export const secureErrorHandler = (error, req, res, next) => {
     timestamp,
     message: error.message,
     stack: isDevelopment ? error.stack : undefined,
-    path: req.path,
+    path: redactPayTokenInUrl(req.path),
     method: req.method,
     ip: req.ip,
     userAgent: req.get('User-Agent')

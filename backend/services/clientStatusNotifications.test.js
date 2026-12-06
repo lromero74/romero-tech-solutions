@@ -176,3 +176,79 @@ test('language comes from users.language_preference (es), unknown -> en', async 
     { pool: fakePool({ client: { ...withPw, language_preference: 'es' } }), sendMail: async (m) => sent.push(m) });
   assert.match(sent[0].html, /Recibimos su solicitud/);
 });
+
+// ---- pay link in the closed email (no-password clients only) ----
+const PAY = 'https://romerotechsolutions.com/pay/TOKEN_abc-123';
+
+for (const lang of ['en', 'es']) {
+  test(`closed/${lang}: payUrl renders button + plain link, escaped, and keeps the setup-later line`, () => {
+    const out = build('closed', { portal: false, lang, payUrl: PAY });
+    assert.ok(out.html.includes(`href="${PAY}"`));
+    assert.ok(out.text.includes(PAY));
+    assert.ok(out.html.includes(lang === 'en' ? 'Pay your invoice online' : 'Pague su factura en línea'));
+    assert.ok(out.text.includes(lang === 'en' ? SETUP_EN : 'Podrá dar seguimiento en línea'));
+    assert.ok(!out.html.includes('clogin'));
+    const evil = build('closed', { portal: false, lang, payUrl: 'https://x/"><img src=x onerror=1>' });
+    assert.ok(!evil.html.includes('<img'));
+  });
+}
+
+test('payUrl is ignored for non-closed events and for password (portal) clients', () => {
+  for (const event of EVENTS.filter(e => e !== 'closed')) assert.ok(!build(event, { portal: false, payUrl: PAY }).html.includes(PAY), event);
+  const pw = build('closed', { portal: true, payUrl: PAY });
+  assert.ok(!pw.html.includes(PAY) && !pw.text.includes(PAY));
+  assert.ok(pw.html.includes(PORTAL));
+});
+
+function payPool(opts = {}, invoiceRows = [{ id: 'inv1' }]) {
+  const base = fakePool(opts);
+  const minted = [];
+  return {
+    calls: base.calls, minted,
+    async query(sql, params) {
+      if (/FROM invoices/.test(sql) && !/service_requests sr/.test(sql)) { base.calls.push({ sql, params }); return { rows: invoiceRows }; }
+      return base.query(sql, params);
+    }
+  };
+}
+
+test('closed email for a no-password client with an unpaid invoice mints once (createdBy actor) and includes the link', async () => {
+  const sent = []; const mints = [];
+  const pool = payPool({ client: noPw });
+  const deps = { pool, sendMail: async (m) => sent.push(m),
+    mintPayToken: async (q, id, o) => { mints.push({ id, o }); return { token: 'TOKEN_abc-123', expiresAt: new Date() }; } };
+  const a = await notifyClientOfEvent({ event: 'closed', serviceRequestId: 'r1', actorEmployeeId: 'e7' }, deps);
+  const b = await notifyClientOfEvent({ event: 'closed', serviceRequestId: 'r1', actorEmployeeId: 'e7' }, deps);
+  assert.equal(a.sent, true); assert.equal(b.sent, false);
+  assert.equal(mints.length, 1, 'idempotency claim first: a retry never mints twice');
+  assert.deepEqual(mints[0], { id: 'inv1', o: { createdByEmployeeId: 'e7' } });
+  assert.ok(sent[0].html.includes(PAY) && sent[0].text.includes(PAY));
+  assert.ok(!/123\.45/.test(sent[0].html + sent[0].text), 'no amounts in the email');
+});
+
+test('password client closed email: no mint, no pay link, portal link unchanged', async () => {
+  const sent = []; const mints = [];
+  const deps = { pool: payPool({ client: withPw }), sendMail: async (m) => sent.push(m), mintPayToken: async () => { mints.push(1); return { token: 'x' }; } };
+  await notifyClientOfEvent({ event: 'closed', serviceRequestId: 'r1' }, deps);
+  assert.equal(mints.length, 0);
+  assert.ok(sent[0].html.includes(PORTAL) && !sent[0].html.includes('/pay/'));
+});
+
+test('no unpaid invoice -> no mint; other events never mint', async () => {
+  const mints = [];
+  const mintFn = async () => { mints.push(1); return { token: 'x' }; };
+  await notifyClientOfEvent({ event: 'closed', serviceRequestId: 'r1' }, { pool: payPool({ client: noPw }, []), sendMail: async () => {}, mintPayToken: mintFn });
+  await notifyClientOfEvent({ event: 'acknowledged', serviceRequestId: 'r1' }, { pool: payPool({ client: noPw }), sendMail: async () => {}, mintPayToken: mintFn });
+  assert.equal(mints.length, 0);
+});
+
+test('mint failure still sends the email (without a link)', async () => {
+  const sent = [];
+  const r = await notifyClientOfEvent({ event: 'closed', serviceRequestId: 'r1' }, {
+    pool: payPool({ client: noPw }), sendMail: async (m) => sent.push(m),
+    mintPayToken: async () => { throw new Error('db down'); } });
+  assert.equal(r.sent, true);
+  assert.equal(sent.length, 1);
+  assert.ok(!sent[0].html.includes('/pay/'));
+  assert.ok(sent[0].html.includes(SETUP_EN));
+});

@@ -17,6 +17,7 @@ import { useTheme, themeClasses } from '../../contexts/ThemeContext';
 import { usePermissionContext } from '../../contexts/PermissionContext';
 import apiService from '../../services/apiService';
 import { getInvoiceFirstHourCharge, getInvoicePricingOverride, isFirstHourPriced } from '../../utils/engagementEstimate';
+import PayLinkAction from './PayLinkAction';
 import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow, getInvoiceTotalBillableHours, InvoiceBillToName, BookingEstimateHeading, BookingEstimateNote, ManualBadge, isManualSession, anySessionManual, InvoiceSessionsFootnote, InvoiceRateTierFootnote } from '../shared/FirstEngagementInvoiceParts';
 
 interface InvoiceSummary {
@@ -1319,6 +1320,9 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                           {formatDate(invoiceData.invoice.payment_date)}
                         </span>
                       </div>
+                    )}
+                    {hasPermission('modify.invoices.enable') && (
+                      <PayLinkAction key={invoiceData.invoice.id} invoiceId={invoiceData.invoice.id} paymentStatus={invoiceData.invoice.payment_status} />
                     )}
                   </div>
                 </div>

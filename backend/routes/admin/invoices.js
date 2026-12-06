@@ -3,6 +3,9 @@ import { getPool } from '../../config/database.js';
 import { websocketService } from '../../services/websocketService.js';
 import { withClientName, getManualEntryStarts } from '../../services/invoiceDisplay.js';
 import { resolveSortParameters } from '../../utils/sortValidation.js';
+import { requirePermission } from '../../middleware/permissionMiddleware.js';
+import { mintPayToken, buildPayUrl, tokenFingerprint, PAYABLE_STATUSES } from '../../services/invoicePayTokens.js';
+import logger from '../../utils/logger.js';
 
 const router = express.Router();
 
@@ -332,5 +335,37 @@ router.patch('/invoices/:id/payment-status', async (req, res) => {
     });
   }
 });
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * POST /api/admin/invoices/:id/pay-link
+ * Mint a one-invoice pay link (revokes the previous active link) for staff to copy/send.
+ * Injectable deps for tests.
+ */
+export const buildPayLinkHandler = ({ getPool: getPoolFn = getPool, mint = mintPayToken, logger: log = logger } = {}) =>
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!UUID_RE.test(id)) return res.status(404).json({ success: false, message: 'Invoice not found' });
+      const pool = await getPoolFn();
+      const found = await pool.query('SELECT id, invoice_number, payment_status, total_amount FROM invoices WHERE id = $1', [id]);
+      const invoice = found.rows[0];
+      if (!invoice) return res.status(404).json({ success: false, message: 'Invoice not found' });
+      if (!PAYABLE_STATUSES.includes(invoice.payment_status) || !(Number(invoice.total_amount) > 0)) {
+        return res.status(409).json({ success: false, message: 'This invoice is not payable online (already paid, complimentary or zero total)' });
+      }
+      const { token, expiresAt } = await mint((text, params) => pool.query(text, params), invoice.id, {
+        createdByEmployeeId: req.session?.userId || null
+      });
+      log.info(`🔗 Pay link minted: invoice=${invoice.id} by=${req.session?.userId} fp=${tokenFingerprint(token)}`);
+      return res.json({ success: true, url: buildPayUrl(token), expiresAt });
+    } catch (error) {
+      log.error('Error creating invoice pay link:', error.message);
+      return res.status(500).json({ success: false, message: 'Failed to create pay link' });
+    }
+  };
+
+router.post('/invoices/:id/pay-link', requirePermission('modify.invoices.enable'), buildPayLinkHandler());
 
 export default router;

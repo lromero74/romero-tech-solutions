@@ -20,6 +20,8 @@ interface SEOConfig {
  */
 export const useSEO = ({ language, page, t }: SEOConfig) => {
   useEffect(() => {
+    // The public pay page owns its title/meta and its URL carries a secret token: write nothing derived from the path.
+    if (page === 'pay') return;
     // Update HTML lang attribute
     document.documentElement.lang = language === 'es' ? 'es' : 'en';
 

@@ -414,6 +414,223 @@ router.post('/sync-status/:invoiceId', authenticateClient, async (req, res) => {
 });
 
 /**
+ * Push + WebSocket notifications for a paid invoice (shared by the portal and pay-link paths).
+ * invoiceData needs id, invoice_number, total_amount, business_name; user_id may be null (no client user).
+ */
+async function notifyInvoicePaid(invoiceData) {
+  // Send push notifications to employees who subscribed to invoice_paid notifications
+  try {
+    await sendNotificationToEmployees('invoice_paid', {
+      title: '💰 Invoice Paid',
+      body: `Invoice ${invoiceData.invoice_number} for ${invoiceData.business_name} has been paid - $${parseFloat(invoiceData.total_amount).toFixed(2)}`,
+      icon: '/D629A5B3-F368-455F-9D3E-4EBDC4222F46.png',
+      badge: '/D629A5B3-F368-455F-9D3E-4EBDC4222F46.png',
+      data: {
+        type: 'invoice_paid',
+        invoiceId: invoiceData.id,
+        invoiceNumber: invoiceData.invoice_number,
+        amount: invoiceData.total_amount,
+        timestamp: Date.now()
+      }
+    }, 'receive.notifications.invoice_paid');
+    console.log(`📢 Sent invoice_paid push notifications via webhook`);
+  } catch (notifError) {
+    console.error('⚠️ Failed to send push notifications:', notifError);
+  }
+
+  // Broadcast to admins via WebSocket
+  websocketService.broadcastInvoiceUpdateToAdmins({
+    invoiceId: invoiceData.id,
+    invoiceNumber: invoiceData.invoice_number,
+    totalAmount: invoiceData.total_amount,
+    paymentStatus: 'paid',
+    type: 'invoice_paid'
+  });
+
+  // Notify the specific client via WebSocket
+  if (invoiceData.user_id) {
+    websocketService.notifyClientOfInvoiceUpdate(invoiceData.user_id, {
+      invoiceId: invoiceData.id,
+      invoiceNumber: invoiceData.invoice_number,
+      totalAmount: invoiceData.total_amount,
+      paymentStatus: 'paid',
+      type: 'invoice_paid'
+    });
+  }
+}
+
+/**
+ * Money was taken but the invoice was not (or was already) marked paid: tell admins loudly (push + websocket,
+ * same channels as notifyInvoicePaid, distinct type 'payment_attention'). Never throws.
+ */
+async function notifyPaymentAttention({ invoiceId, invoiceNumber, paymentIntentId, reason, message }) {
+  try {
+    await sendNotificationToEmployees('invoice_paid', {
+      title: '🚨 Payment needs attention',
+      body: message,
+      icon: '/D629A5B3-F368-455F-9D3E-4EBDC4222F46.png',
+      badge: '/D629A5B3-F368-455F-9D3E-4EBDC4222F46.png',
+      data: { type: 'payment_attention', reason, invoiceId, invoiceNumber, timestamp: Date.now() }
+    }, 'receive.notifications.invoice_paid');
+  } catch (e) {
+    console.error('⚠️ Failed to send payment_attention push:', e?.message);
+  }
+  try {
+    websocketService.broadcastInvoiceUpdateToAdmins({
+      invoiceId, invoiceNumber, type: 'payment_attention', reason, message
+    });
+  } catch (e) {
+    console.error('⚠️ Failed to broadcast payment_attention:', e?.message);
+  }
+}
+
+async function raisePaymentAttention(alert, logger, payload) {
+  logger.error(payload.logLine);
+  try { await alert(payload); } catch { /* alerting must never break the webhook */ }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Mark an invoice paid from a succeeded PaymentIntent whose id is not stored on any invoice
+ * (public pay-link / Checkout). Only when amount_received (cents) === round(total*100), currency usd and the
+ * invoice is not already paid/comped. One guarded UPDATE => duplicate deliveries change nothing.
+ */
+async function markPaidFromMetadata(paymentIntent, { pool, notify, logger, alert = notifyPaymentAttention }) {
+  const invoiceId = paymentIntent.metadata?.invoiceId;
+  if (typeof invoiceId !== 'string' || !UUID_RE.test(invoiceId)) return { outcome: 'no_invoice' };
+  if (String(paymentIntent.currency).toLowerCase() !== 'usd') {
+    logger.warn(`🚨 PAY-LINK CURRENCY MISMATCH: pi=${paymentIntent.id} invoice=${invoiceId} currency=${paymentIntent.currency} - NOT marked paid`);
+    await raisePaymentAttention(alert, logger, { invoiceId, paymentIntentId: paymentIntent.id, reason: 'currency_mismatch',
+      message: `Payment ${paymentIntent.id} was taken in ${paymentIntent.currency} for an invoice - NOT marked paid; review/refund.`,
+      logLine: `🚨 PAYMENT ATTENTION: currency_mismatch pi=${paymentIntent.id} invoice=${invoiceId} - refund/review needed` });
+    return { outcome: 'currency_mismatch' };
+  }
+  const received = paymentIntent.amount_received;
+  if (!Number.isInteger(received) || received <= 0) {
+    logger.warn(`🚨 PAY-LINK AMOUNT MISMATCH: pi=${paymentIntent.id} invoice=${invoiceId} amount_received=${received} - NOT marked paid`);
+    await raisePaymentAttention(alert, logger, { invoiceId, paymentIntentId: paymentIntent.id, reason: 'amount_mismatch',
+      message: `Payment ${paymentIntent.id} has an invalid amount for an invoice - NOT marked paid; review/refund.`,
+      logLine: `🚨 PAYMENT ATTENTION: amount_mismatch pi=${paymentIntent.id} invoice=${invoiceId} - refund/review needed` });
+    return { outcome: 'amount_mismatch' };
+  }
+  const updated = await pool.query(
+    `
+    UPDATE invoices
+    SET payment_status = 'paid',
+        payment_date = CURRENT_TIMESTAMP,
+        stripe_payment_intent_id = $2,
+        stripe_charge_id = $3,
+        payment_method = $4,
+        stripe_payment_method_id = $5,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = $1
+      AND payment_status NOT IN ('paid', 'comped')
+      AND ROUND(total_amount * 100)::bigint = $6::bigint
+    RETURNING id
+    `,
+    [
+      invoiceId,
+      paymentIntent.id,
+      paymentIntent.latest_charge,
+      paymentIntent.payment_method_types?.[0] || 'card',
+      paymentIntent.payment_method,
+      received,
+    ]
+  );
+  if (updated.rows.length === 0) {
+    const cur = await pool.query('SELECT payment_status, total_amount, invoice_number, stripe_payment_intent_id FROM invoices WHERE id = $1', [invoiceId]);
+    const row = cur.rows[0];
+    if (!row) return { outcome: 'no_invoice' };
+    if (row.payment_status === 'paid') {
+      // Same PI redelivered: silent no-op. A DIFFERENT PI means the customer was charged twice.
+      if (row.stripe_payment_intent_id !== paymentIntent.id) {
+        await raisePaymentAttention(alert, logger, { invoiceId, invoiceNumber: row.invoice_number, paymentIntentId: paymentIntent.id, reason: 'duplicate_payment',
+          message: `Invoice ${row.invoice_number} was paid twice (extra payment ${paymentIntent.id}) - refund needed.`,
+          logLine: `🚨 DUPLICATE PAYMENT: pi=${paymentIntent.id} invoice=${invoiceId} (already paid by pi=${row.stripe_payment_intent_id}) — refund needed` });
+        return { outcome: 'duplicate_payment' };
+      }
+      return { outcome: 'already_paid' };
+    }
+    if (row.payment_status === 'comped') return { outcome: 'not_payable' };
+    logger.warn(`🚨 PAY-LINK AMOUNT MISMATCH: pi=${paymentIntent.id} invoice=${invoiceId} received=${received} expected=${Math.round(Number(row.total_amount) * 100)} - NOT marked paid`);
+    await raisePaymentAttention(alert, logger, { invoiceId, invoiceNumber: row.invoice_number, paymentIntentId: paymentIntent.id, reason: 'amount_mismatch',
+      message: `Invoice ${row.invoice_number}: payment ${paymentIntent.id} amount differs from the invoice total - NOT marked paid; review/refund.`,
+      logLine: `🚨 PAYMENT ATTENTION: amount_mismatch pi=${paymentIntent.id} invoice=${invoiceId} - refund/review needed` });
+    return { outcome: 'amount_mismatch' };
+  }
+  logger.info(`✅ Pay-link payment recorded: pi=${paymentIntent.id} invoice=${invoiceId}`);
+  const details = await pool.query(
+    `
+    SELECT i.*, b.business_name, u.id as user_id
+    FROM invoices i
+    JOIN businesses b ON i.business_id = b.id
+    LEFT JOIN users u ON b.id = u.business_id
+    WHERE i.id = $1
+    LIMIT 1
+    `,
+    [invoiceId]
+  );
+  if (details.rows.length > 0) await notify(details.rows[0]);
+  return { outcome: 'marked_paid' };
+}
+
+/**
+ * payment_intent.succeeded handling. Portal payments (PI id stored on the invoice) keep the original
+ * behavior; pay-link payments (metadata.source === 'pay_link', or a PI matching no invoice but carrying
+ * metadata.invoiceId) go through the amount-checked, idempotent path above.
+ */
+export async function processPaymentIntentSucceeded(paymentIntent, { pool, notify = notifyInvoicePaid, logger = console, alert = notifyPaymentAttention } = {}) {
+  if (paymentIntent.metadata?.source === 'pay_link') {
+    return markPaidFromMetadata(paymentIntent, { pool, notify, logger, alert });
+  }
+
+  // Update invoice as paid
+  const legacy = await pool.query(
+    `
+    UPDATE invoices
+    SET
+      payment_status = 'paid',
+      payment_date = CURRENT_TIMESTAMP,
+      stripe_charge_id = $1,
+      payment_method = $2,
+      stripe_payment_method_id = $3,
+      updated_at = CURRENT_TIMESTAMP
+    WHERE stripe_payment_intent_id = $4
+    `,
+    [
+      paymentIntent.latest_charge,
+      paymentIntent.payment_method_types?.[0] || 'card',
+      paymentIntent.payment_method,
+      paymentIntent.id,
+    ]
+  );
+
+  console.log(`✅ Updated invoice for payment intent: ${paymentIntent.id}`);
+
+  // Get invoice details for notifications
+  const invoiceDetails = await pool.query(
+    `
+    SELECT i.*, b.business_name, u.id as user_id
+    FROM invoices i
+    JOIN businesses b ON i.business_id = b.id
+    JOIN users u ON b.id = u.business_id
+    WHERE i.stripe_payment_intent_id = $1
+    `,
+    [paymentIntent.id]
+  );
+
+  if (invoiceDetails.rows.length > 0) {
+    await notify(invoiceDetails.rows[0]);
+    return { outcome: 'portal_paid' };
+  }
+  if ((legacy.rowCount ?? 0) === 0 && paymentIntent.metadata?.invoiceId) {
+    return markPaidFromMetadata(paymentIntent, { pool, notify, logger, alert });
+  }
+  return { outcome: 'no_invoice' };
+}
+
+/**
  * Stripe webhook endpoint
  * POST /api/client/payments/webhook
  *
@@ -445,84 +662,7 @@ webhookRouter.post(
         case 'payment_intent.succeeded': {
           const paymentIntent = event.data.object;
           console.log(`✅ Payment succeeded: ${paymentIntent.id}`);
-
-          // Update invoice as paid
-          await pool.query(
-            `
-            UPDATE invoices
-            SET
-              payment_status = 'paid',
-              payment_date = CURRENT_TIMESTAMP,
-              stripe_charge_id = $1,
-              payment_method = $2,
-              stripe_payment_method_id = $3,
-              updated_at = CURRENT_TIMESTAMP
-            WHERE stripe_payment_intent_id = $4
-            `,
-            [
-              paymentIntent.latest_charge,
-              paymentIntent.payment_method_types?.[0] || 'card',
-              paymentIntent.payment_method,
-              paymentIntent.id,
-            ]
-          );
-
-          console.log(`✅ Updated invoice for payment intent: ${paymentIntent.id}`);
-
-          // Get invoice details for notifications
-          const invoiceDetails = await pool.query(
-            `
-            SELECT i.*, b.business_name, u.id as user_id
-            FROM invoices i
-            JOIN businesses b ON i.business_id = b.id
-            JOIN users u ON b.id = u.business_id
-            WHERE i.stripe_payment_intent_id = $1
-            `,
-            [paymentIntent.id]
-          );
-
-          if (invoiceDetails.rows.length > 0) {
-            const invoiceData = invoiceDetails.rows[0];
-
-            // Send push notifications to employees who subscribed to invoice_paid notifications
-            try {
-              await sendNotificationToEmployees('invoice_paid', {
-                title: '💰 Invoice Paid',
-                body: `Invoice ${invoiceData.invoice_number} for ${invoiceData.business_name} has been paid - $${parseFloat(invoiceData.total_amount).toFixed(2)}`,
-                icon: '/D629A5B3-F368-455F-9D3E-4EBDC4222F46.png',
-                badge: '/D629A5B3-F368-455F-9D3E-4EBDC4222F46.png',
-                data: {
-                  type: 'invoice_paid',
-                  invoiceId: invoiceData.id,
-                  invoiceNumber: invoiceData.invoice_number,
-                  amount: invoiceData.total_amount,
-                  timestamp: Date.now()
-                }
-              }, 'receive.notifications.invoice_paid');
-              console.log(`📢 Sent invoice_paid push notifications via webhook`);
-            } catch (notifError) {
-              console.error('⚠️ Failed to send push notifications:', notifError);
-            }
-
-            // Broadcast to admins via WebSocket
-            websocketService.broadcastInvoiceUpdateToAdmins({
-              invoiceId: invoiceData.id,
-              invoiceNumber: invoiceData.invoice_number,
-              totalAmount: invoiceData.total_amount,
-              paymentStatus: 'paid',
-              type: 'invoice_paid'
-            });
-
-            // Notify the specific client via WebSocket
-            websocketService.notifyClientOfInvoiceUpdate(invoiceData.user_id, {
-              invoiceId: invoiceData.id,
-              invoiceNumber: invoiceData.invoice_number,
-              totalAmount: invoiceData.total_amount,
-              paymentStatus: 'paid',
-              type: 'invoice_paid'
-            });
-          }
-
+          await processPaymentIntentSucceeded(paymentIntent, { pool });
           break;
         }
 

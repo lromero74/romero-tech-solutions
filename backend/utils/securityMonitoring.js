@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { redactPayTokenInUrl } from '../services/invoicePayTokens.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,7 +71,10 @@ const appendBanLine = (ip, reason) => {
  * @param {object} eventData - Event details
  * @param {object} req - Express request object (optional)
  */
-export const logSecurityEvent = (eventType, eventData, req = null) => {
+export const logSecurityEvent = (eventType, rawEventData, req = null) => {
+  // Pay-link URLs carry a secret capability token: redact it once, for every caller, before anything is written.
+  const eventData = { ...rawEventData };
+  if (typeof eventData.endpoint === 'string') eventData.endpoint = redactPayTokenInUrl(eventData.endpoint);
   const timestamp = new Date().toISOString();
   const clientIP = req ? (req.ip || req.connection.remoteAddress) : 'unknown';
   const userAgent = req ? req.get('User-Agent') : 'unknown';

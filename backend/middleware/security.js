@@ -47,6 +47,23 @@ export const buildAuthLimiterOptions = (dev) => ({
 });
 export const authLimiter = rateLimit(buildAuthLimiterOptions(isDevelopment));
 
+// Public one-invoice pay link (unauthenticated, money-adjacent): strict per-IP caps.
+// Every request counts (including 404s) so tokens cannot be probed cheaply.
+export const payLinkViewLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isDevelopment ? 500 : 30,
+  message: { success: false, message: 'Too many requests, please try again later.', code: 'PAY_LINK_RATE_LIMIT_EXCEEDED' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+export const payLinkCheckoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isDevelopment ? 100 : 10,
+  message: { success: false, message: 'Too many requests, please try again later.', code: 'PAY_LINK_RATE_LIMIT_EXCEEDED' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Heartbeat endpoint rate limiting (more lenient for session keep-alive)
 export const heartbeatLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
