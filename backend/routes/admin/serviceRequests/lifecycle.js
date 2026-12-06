@@ -8,6 +8,7 @@ import {
   handleServiceRequestAcknowledged,
   handleServiceRequestStarted
 } from '../../../services/workflowService.js';
+import { notifyClientOfEvent } from '../../../services/clientStatusNotifications.js';
 import {
   computeRequestPricing,
   computeCostEstimate
@@ -305,6 +306,9 @@ router.post('/service-requests', requirePermission('add.service_requests.enable'
     if (ws) ws.broadcastServiceRequestUpdate(result.rows[0].id, 'created', { requestNumber });
 
     res.status(201).json({ success: true, data: result.rows[0], message: 'Service request created successfully' });
+
+    // Tell the client we set this up for them (idempotent, never throws, never blocks the response).
+    notifyClientOfEvent({ event: 'created_for_client', serviceRequestId: result.rows[0].id });
   } catch (error) {
     logger.error('Error creating service request:', error);
     res.status(500).json({
@@ -1372,6 +1376,9 @@ router.put('/service-requests/:id/close', async (req, res) => {
     } else {
       logger.warn('❌ [CLOSE] websocketService not available on req.app!');
     }
+
+    // Tell the client it is closed (idempotent with the emailed-token path; never throws).
+    notifyClientOfEvent({ event: 'closed', serviceRequestId: id, actorEmployeeId: employeeId, closeReasonId: closureReasonId });
 
     res.json({
       success: true,

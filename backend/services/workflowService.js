@@ -2,16 +2,15 @@ import { getPool } from '../config/database.js';
 import { generateTokensForEmployees, expireTokens } from '../utils/workflowTokens.js';
 import {
   sendServiceRequestAcknowledgmentEmail,
-  sendServiceRequestAcknowledgedClientEmail,
   sendServiceRequestStartLinkEmail,
   sendServiceRequestStartReminderEmail,
   sendServiceRequestStartedClientEmail,
   sendServiceRequestStartedAdminEmail,
   sendServiceRequestCloseLinkEmail,
-  sendServiceRequestClosedClientEmail,
   sendServiceRequestClosedAdminEmail
 } from './workflowEmailService.js';
 import { sendServiceRequestRatingEmail } from './emailService.js';
+import { notifyClientOfEvent } from './clientStatusNotifications.js';
 import crypto from 'crypto';
 
 /**
@@ -302,21 +301,7 @@ export async function handleServiceRequestAcknowledged(serviceRequestId, employe
     const data = dataResult.rows[0];
 
     // 1. Send email to client
-    await sendServiceRequestAcknowledgedClientEmail({
-      serviceRequestData: {
-        requestNumber: data.request_number,
-        title: data.title,
-        description: data.description
-      },
-      client: {
-        email: data.client_email,
-        firstName: data.client_first_name
-      },
-      employee: {
-        firstName: data.employee_first_name,
-        lastName: data.employee_last_name
-      }
-    });
+    await notifyClientOfEvent({ event: 'acknowledged', serviceRequestId, actorEmployeeId: employeeId });
 
     // 2. Generate start token for acknowledging employee (no expiration)
     const startTokens = await generateTokensForEmployees(
@@ -571,17 +556,7 @@ export async function handleServiceRequestClosed(serviceRequestId, employeeId, c
     const data = dataResult.rows[0];
 
     // 1. Send email to client
-    await sendServiceRequestClosedClientEmail({
-      serviceRequestData: {
-        requestNumber: data.request_number,
-        title: data.title,
-        closeReason: data.close_reason
-      },
-      client: {
-        email: data.client_email,
-        firstName: data.client_first_name
-      }
-    });
+    await notifyClientOfEvent({ event: 'closed', serviceRequestId, actorEmployeeId: employeeId, closeReasonId });
 
     // 2. Create rating record and send rating request email
     try {

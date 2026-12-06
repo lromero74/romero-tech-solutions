@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
+import { escapeHtml } from '../utils/htmlEscape.js';
 
 dotenv.config();
 
@@ -22,7 +23,7 @@ if (!SES_USER || !SES_PASS) {
 }
 
 // Create reusable transporter
-const transporter = nodemailer.createTransport({
+let transporter = nodemailer.createTransport({
   host: SES_HOST,
   port: SES_PORT,
   secure: SES_PORT === 465,
@@ -31,6 +32,19 @@ const transporter = nodemailer.createTransport({
     pass: SES_PASS,
   },
 });
+
+// Test seam: inject a fake transport so tests never touch SES.
+export function _setTransporterForTests(t) {
+  transporter = t;
+}
+
+/**
+ * Send a pre-rendered client status email (used by clientStatusNotifications).
+ */
+export async function sendClientStatusMail({ to, subject, html, text }) {
+  await transporter.sendMail({ from: FROM_ADDRESS, to, subject, html, text });
+  return { success: true };
+}
 
 // Base URL for action links (from environment or default)
 const BASE_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
@@ -89,17 +103,17 @@ export async function sendServiceRequestAcknowledgmentEmail({
 
           <div style="margin: 15px 0;">
             <strong style="color: #4b5563;">Title:</strong>
-            <p style="margin: 5px 0;">${serviceRequestData.title}</p>
+            <p style="margin: 5px 0;">${escapeHtml(serviceRequestData.title)}</p>
           </div>
 
           <div style="margin: 15px 0;">
             <strong style="color: #4b5563;">Description:</strong>
-            <p style="margin: 5px 0;">${serviceRequestData.description || 'No description provided'}</p>
+            <p style="margin: 5px 0;">${escapeHtml(serviceRequestData.description || 'No description provided')}</p>
           </div>
 
           <div style="margin: 15px 0;">
             <strong style="color: #4b5563;">Client:</strong>
-            <p style="margin: 5px 0;">${serviceRequestData.clientName}</p>
+            <p style="margin: 5px 0;">${escapeHtml(serviceRequestData.clientName)}</p>
           </div>
         </div>
 
@@ -166,18 +180,18 @@ export async function sendServiceRequestAcknowledgedClientEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">Service Request Acknowledged</h1>
 
-        <p style="font-size: 16px;">Hello ${client.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(client.firstName)},</p>
 
         <div style="background-color: #d1fae5; border-left: 4px solid #10b981; padding: 15px; margin: 20px 0; border-radius: 4px;">
           <strong style="color: #065f46;">Good News!</strong>
           <p style="margin: 10px 0 0 0; color: #047857;">
-            ${employee.firstName} ${employee.lastName} has acknowledged your service request and will begin work shortly.
+            ${escapeHtml(employee.firstName)} ${escapeHtml(employee.lastName)} has acknowledged your service request and will begin work shortly.
           </p>
         </div>
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
           <h2 style="color: #3b82f6; margin-top: 0;">Service Request #${serviceRequestData.requestNumber}</h2>
-          <p style="margin: 10px 0;"><strong>Title:</strong> ${serviceRequestData.title}</p>
+          <p style="margin: 10px 0;"><strong>Title:</strong> ${escapeHtml(serviceRequestData.title)}</p>
         </div>
 
         <p style="color: #4b5563;">
@@ -230,7 +244,7 @@ export async function sendServiceRequestStartLinkEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">Ready to Start Work</h1>
 
-        <p style="font-size: 16px;">Hello ${employee.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(employee.firstName)},</p>
 
         <p style="color: #4b5563;">
           You've successfully acknowledged service request #${serviceRequestData.requestNumber}.
@@ -238,8 +252,8 @@ export async function sendServiceRequestStartLinkEmail({
         </p>
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin: 20px 0;">
-          <h2 style="color: #3b82f6; margin-top: 0;">${serviceRequestData.title}</h2>
-          <p style="color: #6b7280;">${serviceRequestData.description || ''}</p>
+          <h2 style="color: #3b82f6; margin-top: 0;">${escapeHtml(serviceRequestData.title)}</h2>
+          <p style="color: #6b7280;">${escapeHtml(serviceRequestData.description || '')}</p>
         </div>
 
         <div style="background-color: #dbeafe; border-left: 4px solid #3b82f6; padding: 15px; margin-bottom: 20px; border-radius: 4px;">
@@ -304,7 +318,7 @@ export async function sendServiceRequestStartReminderEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">⏰ Reminder: Start Service Request</h1>
 
-        <p style="font-size: 16px;">Hello ${employee.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(employee.firstName)},</p>
 
         <div style="background-color: #fef3c7; border-left: 4px solid #f59e0b; padding: 12px; margin: 20px 0; border-radius: 4px;">
           <strong style="color: #92400e;">Reminder #${retryAttempt}</strong>
@@ -314,8 +328,8 @@ export async function sendServiceRequestStartReminderEmail({
         </div>
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin: 20px 0;">
-          <h2 style="color: #3b82f6; margin-top: 0;">${serviceRequestData.title}</h2>
-          <p style="color: #6b7280;">${serviceRequestData.description || ''}</p>
+          <h2 style="color: #3b82f6; margin-top: 0;">${escapeHtml(serviceRequestData.title)}</h2>
+          <p style="color: #6b7280;">${escapeHtml(serviceRequestData.description || '')}</p>
         </div>
 
         <p style="color: #4b5563;">
@@ -366,18 +380,18 @@ export async function sendServiceRequestStartedClientEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">Work Has Begun!</h1>
 
-        <p style="font-size: 16px;">Hello ${client.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(client.firstName)},</p>
 
         <div style="background-color: #dbeafe; border-left: 4px solid #3b82f6; padding: 15px; margin: 20px 0; border-radius: 4px;">
           <strong style="color: #1e40af;">Status Update</strong>
           <p style="margin: 10px 0 0 0; color: #1e3a8a;">
-            ${employee.firstName} has started working on your service request.
+            ${escapeHtml(employee.firstName)} has started working on your service request.
           </p>
         </div>
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
           <h2 style="color: #3b82f6; margin-top: 0;">Service Request #${serviceRequestData.requestNumber}</h2>
-          <p style="margin: 10px 0;"><strong>Title:</strong> ${serviceRequestData.title}</p>
+          <p style="margin: 10px 0;"><strong>Title:</strong> ${escapeHtml(serviceRequestData.title)}</p>
         </div>
 
         <p style="color: #4b5563;">
@@ -415,7 +429,7 @@ export async function sendServiceRequestStartedAdminEmail({
   admin,
   employee
 }) {
-  const subject = `🚀 Service Request #${serviceRequestData.requestNumber} Started by ${employee.firstName}`;
+  const subject = `🚀 Service Request #${serviceRequestData.requestNumber} Started by ${escapeHtml(employee.firstName)}`;
 
   const html = `
     <!DOCTYPE html>
@@ -428,14 +442,14 @@ export async function sendServiceRequestStartedAdminEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">Service Request Started</h1>
 
-        <p style="font-size: 16px;">Hello ${admin.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(admin.firstName)},</p>
 
         <p style="color: #4b5563;">
-          ${employee.firstName} has started working on service request #${serviceRequestData.requestNumber}.
+          ${escapeHtml(employee.firstName)} has started working on service request #${serviceRequestData.requestNumber}.
         </p>
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin: 20px 0;">
-          <h2 style="color: #3b82f6; margin-top: 0;">${serviceRequestData.title}</h2>
+          <h2 style="color: #3b82f6; margin-top: 0;">${escapeHtml(serviceRequestData.title)}</h2>
           <p style="color: #6b7280;"><strong>Request #:</strong> ${serviceRequestData.requestNumber}</p>
         </div>
 
@@ -485,7 +499,7 @@ export async function sendServiceRequestCloseLinkEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">Ready to Complete?</h1>
 
-        <p style="font-size: 16px;">Hello ${employee.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(employee.firstName)},</p>
 
         <p style="color: #4b5563;">
           When you've finished working on service request #${serviceRequestData.requestNumber},
@@ -493,7 +507,7 @@ export async function sendServiceRequestCloseLinkEmail({
         </p>
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin: 20px 0;">
-          <h2 style="color: #3b82f6; margin-top: 0;">${serviceRequestData.title}</h2>
+          <h2 style="color: #3b82f6; margin-top: 0;">${escapeHtml(serviceRequestData.title)}</h2>
         </div>
 
         <div style="text-align: center; margin: 30px 0;">
@@ -550,7 +564,7 @@ export async function sendServiceRequestClosedClientEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">Service Request Completed!</h1>
 
-        <p style="font-size: 16px;">Hello ${client.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(client.firstName)},</p>
 
         <div style="background-color: #d1fae5; border-left: 4px solid #10b981; padding: 15px; margin: 20px 0; border-radius: 4px;">
           <strong style="color: #065f46;">Great News!</strong>
@@ -561,8 +575,8 @@ export async function sendServiceRequestClosedClientEmail({
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
           <h2 style="color: #3b82f6; margin-top: 0;">Service Request #${serviceRequestData.requestNumber}</h2>
-          <p style="margin: 10px 0;"><strong>Title:</strong> ${serviceRequestData.title}</p>
-          ${serviceRequestData.closeReason ? `<p style="margin: 10px 0;"><strong>Status:</strong> ${serviceRequestData.closeReason}</p>` : ''}
+          <p style="margin: 10px 0;"><strong>Title:</strong> ${escapeHtml(serviceRequestData.title)}</p>
+          ${serviceRequestData.closeReason ? `<p style="margin: 10px 0;"><strong>Status:</strong> ${escapeHtml(serviceRequestData.closeReason)}</p>` : ''}
         </div>
 
         <p style="color: #4b5563;">
@@ -613,16 +627,16 @@ export async function sendServiceRequestClosedAdminEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">Service Request Closed</h1>
 
-        <p style="font-size: 16px;">Hello ${admin.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(admin.firstName)},</p>
 
         <p style="color: #4b5563;">
           Service request #${serviceRequestData.requestNumber} has been closed.
         </p>
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin: 20px 0;">
-          <h2 style="color: #3b82f6; margin-top: 0;">${serviceRequestData.title}</h2>
+          <h2 style="color: #3b82f6; margin-top: 0;">${escapeHtml(serviceRequestData.title)}</h2>
           <p style="color: #6b7280;"><strong>Request #:</strong> ${serviceRequestData.requestNumber}</p>
-          ${serviceRequestData.closeReason ? `<p style="color: #6b7280;"><strong>Closure Reason:</strong> ${serviceRequestData.closeReason}</p>` : ''}
+          ${serviceRequestData.closeReason ? `<p style="color: #6b7280;"><strong>Closure Reason:</strong> ${escapeHtml(serviceRequestData.closeReason)}</p>` : ''}
         </div>
 
         ${getEmailFooter()}
@@ -669,19 +683,19 @@ export async function sendServiceRequestCancelledClientEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">Service Request Cancelled</h1>
 
-        <p style="font-size: 16px;">Hello ${client.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(client.firstName)},</p>
 
         <div style="background-color: #fee2e2; border-left: 4px solid #ef4444; padding: 15px; margin: 20px 0; border-radius: 4px;">
           <strong style="color: #991b1b;">Request Cancelled</strong>
           <p style="margin: 10px 0 0 0; color: #7f1d1d;">
-            Your service request has been cancelled ${cancelledBy ? `by ${cancelledBy}` : ''}.
+            Your service request has been cancelled ${cancelledBy ? `by ${escapeHtml(cancelledBy)}` : ''}.
           </p>
         </div>
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
           <h2 style="color: #3b82f6; margin-top: 0;">Service Request #${serviceRequestData.requestNumber}</h2>
-          <p style="margin: 10px 0;"><strong>Title:</strong> ${serviceRequestData.title}</p>
-          ${serviceRequestData.cancelReason ? `<p style="margin: 10px 0;"><strong>Reason:</strong> ${serviceRequestData.cancelReason}</p>` : ''}
+          <p style="margin: 10px 0;"><strong>Title:</strong> ${escapeHtml(serviceRequestData.title)}</p>
+          ${serviceRequestData.cancelReason ? `<p style="margin: 10px 0;"><strong>Reason:</strong> ${escapeHtml(serviceRequestData.cancelReason)}</p>` : ''}
         </div>
 
         <p style="color: #4b5563;">
@@ -732,17 +746,17 @@ export async function sendServiceRequestCancelledAdminEmail({
       <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px;">
         <h1 style="color: #1f2937; margin: 0 0 20px 0;">Service Request Cancelled</h1>
 
-        <p style="font-size: 16px;">Hello ${admin.firstName},</p>
+        <p style="font-size: 16px;">Hello ${escapeHtml(admin.firstName)},</p>
 
         <p style="color: #4b5563;">
-          Service request #${serviceRequestData.requestNumber} has been cancelled ${cancelledBy ? `by ${cancelledBy}` : ''}.
+          Service request #${serviceRequestData.requestNumber} has been cancelled ${cancelledBy ? `by ${escapeHtml(cancelledBy)}` : ''}.
         </p>
 
         <div style="background-color: white; padding: 20px; border-radius: 8px; margin: 20px 0;">
-          <h2 style="color: #3b82f6; margin-top: 0;">${serviceRequestData.title}</h2>
+          <h2 style="color: #3b82f6; margin-top: 0;">${escapeHtml(serviceRequestData.title)}</h2>
           <p style="color: #6b7280;"><strong>Request #:</strong> ${serviceRequestData.requestNumber}</p>
-          <p style="color: #6b7280;"><strong>Client:</strong> ${serviceRequestData.clientName}</p>
-          ${serviceRequestData.cancelReason ? `<p style="color: #6b7280;"><strong>Cancellation Reason:</strong> ${serviceRequestData.cancelReason}</p>` : ''}
+          <p style="color: #6b7280;"><strong>Client:</strong> ${escapeHtml(serviceRequestData.clientName)}</p>
+          ${serviceRequestData.cancelReason ? `<p style="color: #6b7280;"><strong>Cancellation Reason:</strong> ${escapeHtml(serviceRequestData.cancelReason)}</p>` : ''}
         </div>
 
         ${getEmailFooter()}

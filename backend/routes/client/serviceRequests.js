@@ -12,6 +12,7 @@ import { parseCappedLimit, parseCappedPage } from '../../utils/sortValidation.js
 import { generateRequestNumber } from '../../utils/requestNumberGenerator.js';
 import { sendServiceRequestNotificationToTechnicians, sendServiceRequestConfirmationToClient, sendNoteAdditionNotification } from '../../services/emailService.js';
 import { initializeServiceRequestWorkflow } from '../../services/workflowService.js';
+import { notifyClientOfEvent } from '../../services/clientStatusNotifications.js';
 import { websocketService } from '../../services/websocketService.js';
 import { sendNotificationToEmployees } from '../pushRoutes.js';
 import virusScanService from '../../services/virusScanService.js';
@@ -388,6 +389,9 @@ router.post('/', async (req, res) => {
 
     // Fetch and broadcast asynchronously (don't block response)
     fetchAndBroadcast();
+
+    // Receipt email to the client (idempotent, never throws, never blocks the response).
+    notifyClientOfEvent({ event: 'created_by_client', serviceRequestId });
 
     res.status(201).json({
       success: true,
