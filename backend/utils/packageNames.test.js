@@ -1,0 +1,251 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { validatePackageNames } from './packageNames.js';
+
+// [manager, name, expectedValid]. Plain array literal so it can be diffed
+// against the Go agent's validate.go grammar.
+const cases = [
+  ['apt', 'curl', true],
+  ['apt', 'libssl3:amd64', true],
+  ['apt', 'g++-12', true],
+  ['apt', 'a;b', false],
+  ['apt', '$(x)', false],
+  ['apt', '`x`', false],
+  ['apt', 'a b', false],
+  ['apt', 'a\nb', false],
+  ['apt', 'a\0b', false],
+  ['apt', '--upgrade', false],
+  ['apt', 'https://x', false],
+  ['apt', '../x', false],
+  ['apt', 'git+https://x/y.git', false],
+  ['dnf', 'kernel-core', true],
+  ['dnf', 'python3.12', true],
+  ['dnf', 'glibc_x86', true],
+  ['dnf', 'a;b', false],
+  ['dnf', '$(x)', false],
+  ['dnf', '`x`', false],
+  ['dnf', 'a b', false],
+  ['dnf', 'a\nb', false],
+  ['dnf', 'a\0b', false],
+  ['dnf', '--upgrade', false],
+  ['dnf', 'https://x', false],
+  ['dnf', '../x', false],
+  ['dnf', 'git+https://x/y.git', false],
+  ['zypper', 'zypper', true],
+  ['zypper', 'libzypp~1', true],
+  ['zypper', 'a+b', true],
+  ['zypper', 'a;b', false],
+  ['zypper', '$(x)', false],
+  ['zypper', '`x`', false],
+  ['zypper', 'a b', false],
+  ['zypper', 'a\nb', false],
+  ['zypper', 'a\0b', false],
+  ['zypper', '--upgrade', false],
+  ['zypper', 'https://x', false],
+  ['zypper', '../x', false],
+  ['zypper', 'git+https://x/y.git', false],
+  ['pacman', 'linux', true],
+  ['pacman', '@base', true],
+  ['pacman', 'lib32-glibc', true],
+  ['pacman', 'a;b', false],
+  ['pacman', '$(x)', false],
+  ['pacman', '`x`', false],
+  ['pacman', 'a b', false],
+  ['pacman', 'a\nb', false],
+  ['pacman', 'a\0b', false],
+  ['pacman', '--upgrade', false],
+  ['pacman', 'https://x', false],
+  ['pacman', '../x', false],
+  ['pacman', 'git+https://x/y.git', false],
+  ['pip', 'requests', true],
+  ['pip', 'typing_extensions', true],
+  ['pip', 'zope.interface', true],
+  ['pip', 'a;b', false],
+  ['pip', '$(x)', false],
+  ['pip', '`x`', false],
+  ['pip', 'a b', false],
+  ['pip', 'a\nb', false],
+  ['pip', 'a\0b', false],
+  ['pip', '--upgrade', false],
+  ['pip', 'https://x', false],
+  ['pip', '../x', false],
+  ['pip', 'git+https://x/y.git', false],
+  ['gem', 'rails', true],
+  ['gem', 'nokogiri', true],
+  ['gem', 'net-http', true],
+  ['gem', 'a;b', false],
+  ['gem', '$(x)', false],
+  ['gem', '`x`', false],
+  ['gem', 'a b', false],
+  ['gem', 'a\nb', false],
+  ['gem', 'a\0b', false],
+  ['gem', '--upgrade', false],
+  ['gem', 'https://x', false],
+  ['gem', '../x', false],
+  ['gem', 'git+https://x/y.git', false],
+  ['cargo', 'serde', true],
+  ['cargo', 'tokio_util', true],
+  ['cargo', 'clap-complete', true],
+  ['cargo', 'a;b', false],
+  ['cargo', '$(x)', false],
+  ['cargo', '`x`', false],
+  ['cargo', 'a b', false],
+  ['cargo', 'a\nb', false],
+  ['cargo', 'a\0b', false],
+  ['cargo', '--upgrade', false],
+  ['cargo', 'https://x', false],
+  ['cargo', '../x', false],
+  ['cargo', 'git+https://x/y.git', false],
+  ['npm', 'lodash', true],
+  ['npm', '@types/node', true],
+  ['npm', 'left-pad.js', true],
+  ['npm', 'a;b', false],
+  ['npm', '$(x)', false],
+  ['npm', '`x`', false],
+  ['npm', 'a b', false],
+  ['npm', 'a\nb', false],
+  ['npm', 'a\0b', false],
+  ['npm', '--upgrade', false],
+  ['npm', 'https://x', false],
+  ['npm', '../x', false],
+  ['npm', 'git+https://x/y.git', false],
+  ['brew', 'wget', true],
+  ['brew', 'openssl@3', true],
+  ['brew', 'homebrew/core/git', true],
+  ['brew', 'a;b', false],
+  ['brew', '$(x)', false],
+  ['brew', '`x`', false],
+  ['brew', 'a b', false],
+  ['brew', 'a\nb', false],
+  ['brew', 'a\0b', false],
+  ['brew', '--upgrade', false],
+  ['brew', 'https://x', false],
+  ['brew', '../x', false],
+  ['brew', 'git+https://x/y.git', false],
+  ['snap', 'firefox', true],
+  ['snap', 'core22', true],
+  ['snap', 'vlc', true],
+  ['snap', 'a;b', false],
+  ['snap', '$(x)', false],
+  ['snap', '`x`', false],
+  ['snap', 'a b', false],
+  ['snap', 'a\nb', false],
+  ['snap', 'a\0b', false],
+  ['snap', '--upgrade', false],
+  ['snap', 'https://x', false],
+  ['snap', '../x', false],
+  ['snap', 'git+https://x/y.git', false],
+  ['flatpak', 'org.gnome.Calculator', true],
+  ['flatpak', 'org.mozilla.firefox', true],
+  ['flatpak', 'Foo-Bar_1', true],
+  ['flatpak', 'a;b', false],
+  ['flatpak', '$(x)', false],
+  ['flatpak', '`x`', false],
+  ['flatpak', 'a b', false],
+  ['flatpak', 'a\nb', false],
+  ['flatpak', 'a\0b', false],
+  ['flatpak', '--upgrade', false],
+  ['flatpak', 'https://x', false],
+  ['flatpak', '../x', false],
+  ['flatpak', 'git+https://x/y.git', false],
+  ['winget', 'Microsoft.PowerToys', true],
+  ['winget', '7zip.7zip', true],
+  ['winget', 'C++.Thing', true],
+  ['winget', 'a;b', false],
+  ['winget', '$(x)', false],
+  ['winget', '`x`', false],
+  ['winget', 'a b', false],
+  ['winget', 'a\nb', false],
+  ['winget', 'a\0b', false],
+  ['winget', '--upgrade', false],
+  ['winget', 'https://x', false],
+  ['winget', '../x', false],
+  ['winget', 'git+https://x/y.git', false],
+  ['choco', 'googlechrome', true],
+  ['choco', 'git.install', true],
+  ['choco', 'notepadplusplus', true],
+  ['choco', 'a;b', false],
+  ['choco', '$(x)', false],
+  ['choco', '`x`', false],
+  ['choco', 'a b', false],
+  ['choco', 'a\nb', false],
+  ['choco', 'a\0b', false],
+  ['choco', '--upgrade', false],
+  ['choco', 'https://x', false],
+  ['choco', '../x', false],
+  ['choco', 'git+https://x/y.git', false],
+  ['winupdate', 'KB5034441', true],
+  ['winupdate', 'kb1234', true],
+  ['winupdate', '8f5e3a9c-1b2d-4c3e-9f10-0123456789ab', true],
+  ['winupdate', 'a;b', false],
+  ['winupdate', '$(x)', false],
+  ['winupdate', '`x`', false],
+  ['winupdate', 'a b', false],
+  ['winupdate', 'a\nb', false],
+  ['winupdate', 'a\0b', false],
+  ['winupdate', '--upgrade', false],
+  ['winupdate', 'https://x', false],
+  ['winupdate', '../x', false],
+  ['winupdate', 'git+https://x/y.git', false],
+  ['winupdate', 'KB123', false],
+  ['winupdate', 'KB1234567890', false],
+  ['winupdate', 'KB5034441; calc', false],
+  ['winupdate', '8f5e3a9c-1b2d-4c3e-9f10-0123456789a', false],
+  ['winupdate', 'ZZZZZZZZ-1b2d-4c3e-9f10-0123456789ab', false],
+  ['winupdate', '{8f5e3a9c-1b2d-4c3e-9f10-0123456789ab}', false],
+  ['winupdate', '8F5E3A9C-1B2D-4C3E-9F10-0123456789AB', true],
+  ['winupdate', 'KB123456789', true],
+  ['npm', '@scope/', false],
+  ['npm', '@a/b/c', false],
+  ['apt', 'Curl', false],
+  ['brew', 'a/b/c/d', false],
+  ['snap', 'Firefox', false],
+  ['cargo', 'a.b', false],
+  ['unknownmgr', 'ok-name_1.0:x@y/z~=+', true],
+  ['unknownmgr', '-x', false],
+  ['unknownmgr', 'a b', false],
+  ['pip', 'a'.repeat(200), true],
+  ['pip', 'a'.repeat(201), false],
+  ['pip', '', false],
+];
+
+for (const [manager, name, expected] of cases) {
+  const label = JSON.stringify(name.length > 30 ? name.slice(0, 30) + '...' : name);
+  test(`${manager} ${label} -> ${expected ? 'valid' : 'invalid'}`, () => {
+    assert.equal(validatePackageNames(manager, [name]).ok, expected);
+  });
+}
+
+test('one bad name rejects the whole request and reports its index', () => {
+  const r = validatePackageNames('apt', ['curl', 'git', 'a;b']);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /index 2/);
+});
+
+test('count caps', () => {
+  assert.equal(validatePackageNames('pip', Array(500).fill('a')).ok, true);
+  assert.equal(validatePackageNames('pip', Array(501).fill('a')).ok, false);
+  assert.equal(validatePackageNames('pip', []).ok, false);
+});
+
+test('non-array, non-string items and bad manager are rejected without throwing', () => {
+  for (const names of [undefined, null, 'curl', {}, 5]) {
+    assert.equal(validatePackageNames('apt', names).ok, false);
+  }
+  for (const item of [5, null, {}, ['a'], undefined]) {
+    assert.equal(validatePackageNames('apt', [item]).ok, false);
+  }
+  for (const mgr of [undefined, null, '', 5, {}]) {
+    assert.equal(validatePackageNames(mgr, ['curl']).ok, false);
+  }
+});
+
+test('error messages truncate long names and strip control characters', () => {
+  const r = validatePackageNames('apt', ['A' + 'x'.repeat(100)]);
+  assert.equal(r.ok, false);
+  assert.ok(r.error.length < 200);
+  assert.ok(r.error.includes('...'));
+  const c = validatePackageNames('apt', ['bad;\n\u0000\u001b[31mname']);
+  assert.equal(c.ok, false);
+  assert.doesNotMatch(c.error, /[\u0000-\u001f]/);
+});

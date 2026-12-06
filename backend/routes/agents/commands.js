@@ -6,6 +6,7 @@ import { authenticateAgent, requireAgentMatch } from '../../middleware/agentAuth
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 import { websocketService } from '../../services/websocketService.js';
 import { policySchedulerService } from '../../services/policySchedulerService.js';
+import { validatePackageNames } from '../../utils/packageNames.js';
 
 const router = express.Router();
 
@@ -439,6 +440,32 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
       });
     }
 
+    // update_packages: package names end up in argv of a root/SYSTEM agent
+    // process. Validate at enqueue time (the agent re-validates too) and never
+    // store names that were not validated.
+    let paramsToStore = command_params;
+    if (command_type === 'update_packages') {
+      if (!command_params || typeof command_params !== 'object' || Array.isArray(command_params)) {
+        return res.status(400).json({
+          success: false,
+          message: 'command_params must be an object for update_packages',
+          code: 'INVALID_COMMAND_PARAMS'
+        });
+      }
+      if (command_params.scope === 'selected') {
+        const check = validatePackageNames(command_params.manager, command_params.packages);
+        if (!check.ok) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid package names: ${check.error}`,
+            code: 'INVALID_PACKAGE_NAMES'
+          });
+        }
+      } else {
+        paramsToStore = { ...command_params, packages: [] };
+      }
+    }
+
     // Verify agent exists. For non-employees we additionally constrain
     // to agents in the requester's own business so a client can only
     // act on their own devices.
@@ -477,7 +504,7 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
         commandId,
         agent_id,
         command_type,
-        command_params ? JSON.stringify(command_params) : null,
+        paramsToStore ? JSON.stringify(paramsToStore) : null,
         employeeId,
         requires_approval || false,
         requires_approval ? null : employeeId, // Auto-approve if not required
