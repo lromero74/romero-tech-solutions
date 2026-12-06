@@ -4,6 +4,7 @@ import { logger } from '../../utils/logger.js';
 import { query } from '../../config/database.js';
 import { ALLOWED_USER_TABLES, SECURITY_MESSAGES } from '../../config/security.js';
 import { sessionService } from '../../services/sessionService.js';
+import { revokeTrustedDevicesOnCredentialChange } from '../../utils/trustedDeviceUtils.js';
 import {
   validatePasswordComplexity,
   hashPassword,
@@ -186,6 +187,9 @@ router.post('/reset-password', async (req, res) => {
 
     // End all existing sessions for this user
     await sessionService.endAllUserSessions(tokenData.user_id);
+
+    // A reset invalidates every "remember this device" (re-trust once); never fails the reset
+    await revokeTrustedDevicesOnCredentialChange(tokenData.user_id, tokenData.user_type, 'password reset');
 
     logger.debug(`🔐 Password reset successful for ${email}`);
 
@@ -386,6 +390,7 @@ router.post('/claim-setup-invite', async (req, res) => {
     await query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [passwordHash, user.id]);
     await addPasswordToHistory(user.id, passwordHash);
     await updatePasswordChangeTimestamp(user.id, 'client');
+    await revokeTrustedDevicesOnCredentialChange(user.id, 'client', 'first password set');
 
     // Create a regular client session — same cookie + response shape as client-login
     const userAgent = req.get('User-Agent');
@@ -667,6 +672,9 @@ router.post('/change-password', async (req, res) => {
 
     // End all other sessions for this user
     await sessionService.endAllUserSessions(userId);
+
+    // Revoke all trusted devices (including this browser; it re-trusts once). Never fails the change.
+    await revokeTrustedDevicesOnCredentialChange(userId, user.user_type, 'password change');
 
     logger.debug(`🔐 Password changed successfully for user ${user.email}`);
 

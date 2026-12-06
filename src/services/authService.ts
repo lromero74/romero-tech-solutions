@@ -232,6 +232,7 @@ export class AuthService {
 
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/auth/admin-login-mfa`, {
         method: 'POST',
+        credentials: 'include', // send the HttpOnly trusted-device cookie
         headers: {
           'Content-Type': 'application/json',
         },

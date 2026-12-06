@@ -1,6 +1,7 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import { getPool } from '../../config/database.js';
+import { revokeTrustedDevicesOnCredentialChange } from '../../utils/trustedDeviceUtils.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 import { clientContextMiddleware } from '../../middleware/clientMiddleware.js';
 import { candleAggregationService } from '../../services/candleAggregationService.js';
@@ -203,6 +204,9 @@ router.post('/change-password', authenticateClient, async (req, res) => {
         updated_at = CURRENT_TIMESTAMP
       WHERE id = $2 AND role = 'client'
     `, [newPasswordHash, clientId]);
+
+    // Revoke all trusted devices (this browser re-trusts once). Never fails the change.
+    await revokeTrustedDevicesOnCredentialChange(clientId, 'client', 'password change');
 
     res.json({
       success: true,

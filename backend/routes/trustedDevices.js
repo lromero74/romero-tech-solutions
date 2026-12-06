@@ -8,23 +8,29 @@ import {
   extendTrustedDevice,
   shouldRequireMFA,
   getTrustedDeviceStats,
-  updateTrustedDeviceName
+  updateTrustedDeviceName,
+  getDeviceTokenFromRequest,
+  getTrustedDeviceCookieName,
+  getTrustedDeviceCookieOptions,
+  buildDeviceTokenCookieValue,
+  findUserByEmailForTrust
 } from '../utils/trustedDeviceUtils.js';
+import { validateDeviceFingerprint } from '../utils/inputValidation.js';
 
 const router = express.Router();
 
 /**
  * Resolve which trusted-device namespace (employee|client) this request acts on.
- * Client mount (/api/client/trusted-devices) is gated by requireClientSession, so
- * it is always 'client' regardless of email domain. Staff mount keeps the legacy
- * email-domain heuristic unchanged.
+ * The client mount (/api/client/trusted-devices) is gated by requireClientSession and is always
+ * 'client'. On the staff mount the type comes from the authenticated identity that authMiddleware
+ * resolved from the database (req.user.userType: employees table first, then users), never from
+ * the email domain. Anything other than an explicit 'employee' fails closed to 'client'.
  */
 export function resolveTrustedDeviceUserType(req) {
   if (typeof req.baseUrl === 'string' && req.baseUrl.endsWith('/client/trusted-devices')) {
     return 'client';
   }
-  const userEmail = req.session?.userEmail;
-  return userEmail && userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+  return req.user?.userType === 'employee' ? 'employee' : 'client';
 }
 
 /**
@@ -38,8 +44,12 @@ router.post('/register', async (req, res) => {
       deviceName,
       deviceInfo,
       isSharedDevice = false,
-      trustDurationDays = 30
+      trustDurationDays: requestedTrustDays = 30
     } = req.body;
+
+    // Clamp the client-supplied trust duration to a sane integer range (1-90 days)
+    const parsedDays = Math.floor(Number(requestedTrustDays));
+    const trustDurationDays = Number.isFinite(parsedDays) ? Math.min(Math.max(parsedDays, 1), 90) : 30;
 
     if (!deviceFingerprint || !deviceName || !deviceInfo) {
       return res.status(400).json({
@@ -60,6 +70,14 @@ router.post('/register', async (req, res) => {
       });
     }
 
+    const fingerprintValidation = validateDeviceFingerprint(deviceFingerprint);
+    if (!fingerprintValidation.isValid) {
+      return res.status(400).json({
+        success: false,
+        message: fingerprintValidation.error || 'Invalid device fingerprint'
+      });
+    }
+
     // Prevent registration on shared devices
     if (isSharedDevice) {
       return res.status(400).json({
@@ -68,6 +86,7 @@ router.post('/register', async (req, res) => {
       });
     }
 
+    const heldTokens = getDeviceTokenFromRequest(req);
     const trustedDevice = await registerTrustedDevice(
       userId,
       userType,
@@ -75,17 +94,26 @@ router.post('/register', async (req, res) => {
       deviceName,
       deviceInfo,
       isSharedDevice,
-      trustDurationDays
+      trustDurationDays,
+      heldTokens
+    );
+
+    // Server-issued token proves trust on later logins (HttpOnly: never readable by page JS)
+    const { deviceToken, ...deviceRecord } = trustedDevice;
+    res.cookie(
+      getTrustedDeviceCookieName(),
+      buildDeviceTokenCookieValue(heldTokens, deviceToken),
+      getTrustedDeviceCookieOptions(trustDurationDays)
     );
 
     res.json({
       success: true,
       message: 'Device registered as trusted successfully',
       data: {
-        id: trustedDevice.id,
-        deviceName: trustedDevice.device_name,
-        expiresAt: trustedDevice.expires_at,
-        isSharedDevice: trustedDevice.is_shared_device
+        id: deviceRecord.id,
+        deviceName: deviceRecord.device_name,
+        expiresAt: deviceRecord.expires_at,
+        isSharedDevice: deviceRecord.is_shared_device
       }
     });
 
@@ -104,27 +132,19 @@ router.post('/register', async (req, res) => {
  */
 router.post('/check-pre-auth', async (req, res) => {
   try {
-    const { deviceFingerprint, userEmail } = req.body;
+    const { userEmail } = req.body;
 
-    if (!deviceFingerprint || !userEmail) {
+    if (!userEmail || typeof userEmail !== 'string') {
       return res.status(400).json({
         success: false,
-        message: 'Device fingerprint and user email are required'
+        message: 'User email is required'
       });
     }
 
-    // Import db pool for direct query
-    const { pool } = await import('../config/database.js');
+    // Same resolution as login (employees first, then clients); not derived from the email domain
+    const found = await findUserByEmailForTrust(userEmail);
 
-    // Look up user by email to get user_id and user_type
-    const userQuery = `
-      SELECT id, 'client' as user_type FROM users WHERE email = $1
-      UNION
-      SELECT id, 'employee' as user_type FROM employees WHERE email = $1
-    `;
-    const userResult = await pool.query(userQuery, [userEmail]);
-
-    if (userResult.rows.length === 0) {
+    if (!found) {
       // User not found - return not trusted (don't reveal if email exists)
       return res.json({
         success: true,
@@ -133,10 +153,10 @@ router.post('/check-pre-auth', async (req, res) => {
       });
     }
 
-    const { id: userId, user_type: userType } = userResult.rows[0];
+    const { userId, userType } = found;
 
     // Check if device is trusted
-    const trustedDevice = await checkTrustedDevice(userId, userType, deviceFingerprint);
+    const trustedDevice = await checkTrustedDevice(userId, userType, getDeviceTokenFromRequest(req));
 
     if (trustedDevice) {
       res.json({
@@ -172,15 +192,6 @@ router.post('/check-pre-auth', async (req, res) => {
  */
 router.post('/check', async (req, res) => {
   try {
-    const { deviceFingerprint } = req.body;
-
-    if (!deviceFingerprint) {
-      return res.status(400).json({
-        success: false,
-        message: 'Device fingerprint is required'
-      });
-    }
-
     // Get user info from session
     const userId = req.session.userId;
 
@@ -193,7 +204,7 @@ router.post('/check', async (req, res) => {
       });
     }
 
-    const trustedDevice = await checkTrustedDevice(userId, userType, deviceFingerprint);
+    const trustedDevice = await checkTrustedDevice(userId, userType, getDeviceTokenFromRequest(req));
 
     if (trustedDevice) {
       res.json({
@@ -229,14 +240,7 @@ router.post('/check', async (req, res) => {
  */
 router.post('/mfa-required', async (req, res) => {
   try {
-    const { deviceFingerprint, action, newLocation } = req.body;
-
-    if (!deviceFingerprint) {
-      return res.status(400).json({
-        success: false,
-        message: 'Device fingerprint is required'
-      });
-    }
+    const { action, newLocation } = req.body;
 
     // Get user info from session
     const userId = req.session.userId;
@@ -256,7 +260,7 @@ router.post('/mfa-required', async (req, res) => {
       newLocation
     };
 
-    const mfaDecision = await shouldRequireMFA(userId, userType, deviceFingerprint, riskFactors);
+    const mfaDecision = await shouldRequireMFA(userId, userType, getDeviceTokenFromRequest(req), riskFactors);
 
     res.json({
       success: true,

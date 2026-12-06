@@ -7,8 +7,7 @@ import { apiService } from './apiService';
 import {
   DeviceInfo,
   TrustedDevice,
-  createDeviceFingerprint,
-  getCurrentDeviceFingerprint
+  createDeviceFingerprint
 } from '../utils/deviceFingerprinting';
 
 interface TrustedDeviceResponse {
@@ -88,11 +87,8 @@ export class TrustedDeviceService {
    */
   async checkCurrentDeviceTrust(): Promise<TrustedDeviceResponse & { trusted?: boolean }> {
     try {
-      const deviceFingerprint = getCurrentDeviceFingerprint();
-
-      const response = await apiService.post('/trusted-devices/check', {
-        deviceFingerprint
-      });
+      // Trust is proven by the server-issued HttpOnly cookie; nothing device-derived is sent
+      const response = await apiService.post('/trusted-devices/check', {});
 
       return response;
     } catch (error) {
@@ -112,10 +108,7 @@ export class TrustedDeviceService {
    */
   async checkPreAuthDeviceTrust(userEmail: string): Promise<TrustedDeviceResponse & { trusted?: boolean }> {
     try {
-      const deviceFingerprint = getCurrentDeviceFingerprint();
-
       const response = await apiService.post('/trusted-devices/check-pre-auth', {
-        deviceFingerprint,
         userEmail
       });
 
@@ -138,12 +131,9 @@ export class TrustedDeviceService {
    */
   async loginWithTrustedDevice(email: string, password: string): Promise<TrustedDeviceResponse & { user?: any }> {
     try {
-      const deviceFingerprint = getCurrentDeviceFingerprint();
-
       const response = await apiService.post('/auth/trusted-device-login', {
         email,
-        password,
-        deviceFingerprint
+        password
       });
 
       return response;
@@ -167,10 +157,7 @@ export class TrustedDeviceService {
     newLocation?: boolean
   ): Promise<TrustedDeviceResponse & MfaRequirement> {
     try {
-      const deviceFingerprint = getCurrentDeviceFingerprint();
-
       const response = await apiService.post('/trusted-devices/mfa-required', {
-        deviceFingerprint,
         action,
         newLocation
       });

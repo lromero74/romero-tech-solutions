@@ -7,7 +7,6 @@ import { sessionService } from '../../services/sessionService.js';
 import { verifyPassword } from '../../utils/passwordUtils.js';
 import {
   validateLoginInputs,
-  validateDeviceFingerprint,
   generateMfaCode
 } from '../../utils/inputValidation.js';
 import {
@@ -31,7 +30,7 @@ const router = express.Router();
 // POST /api/auth/trusted-device-login - Complete authentication for trusted devices (bypass MFA)
 router.post('/trusted-device-login', async (req, res) => {
   try {
-    const { email, password, deviceFingerprint } = req.body;
+    const { email, password } = req.body;
 
     // Validate and sanitize inputs
     const validation = validateLoginInputs({ email, password });
@@ -43,15 +42,6 @@ router.post('/trusted-device-login', async (req, res) => {
     }
 
     const sanitizedEmail = validation.sanitized.email;
-
-    // Validate device fingerprint
-    const fingerprintValidation = validateDeviceFingerprint(deviceFingerprint);
-    if (!fingerprintValidation.isValid) {
-      return res.status(400).json({
-        success: false,
-        message: fingerprintValidation.error || 'Invalid device fingerprint'
-      });
-    }
 
     // First check employees table for admin/sales/technician users
     let userResult = await query(`
@@ -122,8 +112,9 @@ router.post('/trusted-device-login', async (req, res) => {
     }
 
     // Verify device is actually trusted
-    const { checkTrustedDevice } = await import('../../utils/trustedDeviceUtils.js');
-    const trustedDevice = await checkTrustedDevice(user.id, user.user_type, deviceFingerprint);
+    // Trust is proven only by the server-issued HttpOnly device-token cookie (user_type is part of the match)
+    const { checkTrustedDevice, getDeviceTokenFromRequest } = await import('../../utils/trustedDeviceUtils.js');
+    const trustedDevice = await checkTrustedDevice(user.id, user.user_type, getDeviceTokenFromRequest(req));
 
     if (!trustedDevice) {
       return res.status(403).json({

@@ -1,5 +1,6 @@
 import express from 'express';
 import { getPool } from '../../config/database.js';
+import { revokeTrustedDevicesOnCredentialChange } from '../../utils/trustedDeviceUtils.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 import { clientContextMiddleware } from '../../middleware/clientMiddleware.js';
 import { mfaVerifyLimiter } from '../../middleware/mfaVerifyRateLimiter.js';
@@ -191,6 +192,9 @@ router.post('/verify-setup', authenticateClient, async (req, res) => {
     // Clean up the verification code
     await markClientMfaCodeAsUsed(clientId, 'client_mfa_setup');
 
+    // New MFA enrollment (new backup codes): previously trusted devices must re-trust
+    await revokeTrustedDevicesOnCredentialChange(clientId, 'client', 'MFA enrollment');
+
     res.json({
       success: true,
       message: 'MFA enabled successfully',
@@ -227,6 +231,8 @@ router.post('/disable', authenticateClient, async (req, res) => {
 
     // Clean up any pending verification codes
     await markClientMfaCodeAsUsed(clientId, 'client_mfa_setup');
+
+    await revokeTrustedDevicesOnCredentialChange(clientId, 'client', 'MFA disable');
 
     res.json({
       success: true,

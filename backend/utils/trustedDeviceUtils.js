@@ -1,9 +1,72 @@
+import crypto from 'crypto';
 import { query } from '../config/database.js';
 
 /**
  * Trusted Device Management Utilities
  * Functions for managing trusted device registration and validation
+ *
+ * Trust is proven by a server-issued random token in an HttpOnly cookie. Only the sha256 of
+ * the token is stored (trusted_devices.device_token_hash). The client-computed fingerprint is
+ * NEVER sufficient to skip MFA; it is kept only as a display/UPSERT key.
  */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// 32 random bytes, base64url, no padding = 43 chars
+const DEVICE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/** Cookie name: __Host- prefix in production (requires Secure, Path=/, no Domain), plain in dev. */
+export function getTrustedDeviceCookieName(env = process.env.NODE_ENV) {
+  return env === 'production' ? '__Host-rts_td' : 'rts_td';
+}
+
+/** Cookie options for the trusted-device cookie; maxAge equals the trust duration. */
+export function getTrustedDeviceCookieOptions(trustDurationDays = 30, env = process.env.NODE_ENV) {
+  return {
+    httpOnly: true,
+    secure: env === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: trustDurationDays * DAY_MS
+  };
+}
+
+/** Generate a new random device token (raw value goes only into the cookie). */
+export function generateDeviceToken() {
+  return crypto.randomBytes(32).toString('base64url');
+}
+
+/** sha256 hex digest of a device token (what is stored in the database). */
+export function hashDeviceToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export const MAX_DEVICE_TOKENS = 5;
+
+/**
+ * Normalize a cookie value / list into validated tokens. The cookie holds up to
+ * MAX_DEVICE_TOKENS tokens joined by '.' (base64url never contains '.'), newest last, so one
+ * browser can stay trusted for several accounts. Malformed parts are dropped, duplicates removed.
+ */
+export function parseDeviceTokens(value) {
+  const parts = Array.isArray(value) ? value : (typeof value === 'string' ? value.split('.') : []);
+  const valid = [];
+  for (const part of parts) {
+    if (typeof part === 'string' && DEVICE_TOKEN_PATTERN.test(part) && !valid.includes(part)) valid.push(part);
+  }
+  return valid.slice(-MAX_DEVICE_TOKENS);
+}
+
+/** Read the validated device tokens (array, possibly empty) from a request's cookies. */
+export function getDeviceTokenFromRequest(req) {
+  return parseDeviceTokens(req?.cookies?.[getTrustedDeviceCookieName()]);
+}
+
+/** Cookie value: existing tokens with `token` moved/added at the end, capped (oldest evicted). */
+export function buildDeviceTokenCookieValue(existingTokens, token) {
+  return [...parseDeviceTokens(existingTokens).filter(t => t !== token), token]
+    .slice(-MAX_DEVICE_TOKENS)
+    .join('.');
+}
 
 /**
  * Register a new trusted device for a user
@@ -14,7 +77,9 @@ import { query } from '../config/database.js';
  * @param {Object} deviceInfo - Device information object
  * @param {boolean} isSharedDevice - Whether device is shared/public
  * @param {number} trustDurationDays - Days to trust device (default: 30)
- * @returns {Promise<Object>} Created trusted device record
+ * @param {string[]} existingDeviceTokens - Tokens already held by this browser (a valid one for this user+type is refreshed in place and kept)
+ * @param {Function} queryFn - DB query function (injectable for tests)
+ * @returns {Promise<Object>} Trusted device record plus the raw `deviceToken` (for the cookie only)
  */
 export async function registerTrustedDevice(
   userId,
@@ -23,41 +88,76 @@ export async function registerTrustedDevice(
   deviceName,
   deviceInfo,
   isSharedDevice = false,
-  trustDurationDays = 30
+  trustDurationDays = 30,
+  existingDeviceTokens = [],
+  queryFn = query
 ) {
   try {
-    const expiresAt = new Date(Date.now() + (trustDurationDays * 24 * 60 * 60 * 1000));
+    const expiresAt = new Date(Date.now() + (trustDurationDays * DAY_MS));
+    let deviceToken = null;
+    let row = null;
 
-    // Use UPSERT to handle existing devices gracefully
-    const result = await query(`
-      INSERT INTO trusted_devices (
-        user_id, user_type, device_fingerprint, device_name,
-        device_info, is_shared_device, expires_at, revoked, revoked_at
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE, NULL)
-      ON CONFLICT (user_id, user_type, device_fingerprint)
-      DO UPDATE SET
-        device_name = EXCLUDED.device_name,
-        device_info = EXCLUDED.device_info,
-        is_shared_device = EXCLUDED.is_shared_device,
-        expires_at = EXCLUDED.expires_at,
-        revoked = FALSE,
-        revoked_at = NULL,
-        last_used = CURRENT_TIMESTAMP,
-        created_at = CURRENT_TIMESTAMP
-      RETURNING *
-    `, [
-      userId,
-      userType,
-      deviceFingerprint,
-      deviceName,
-      JSON.stringify(deviceInfo),
-      isSharedDevice,
-      expiresAt
-    ]);
+    // If this browser already holds a token that maps to a non-revoked row for THIS user+type,
+    // refresh that row in place and keep its token (no duplicate device entry).
+    const held = parseDeviceTokens(existingDeviceTokens);
+    if (held.length > 0) {
+      const updated = await queryFn(`
+        UPDATE trusted_devices
+        SET device_name = $4,
+            device_info = $5,
+            is_shared_device = $6,
+            expires_at = $7,
+            last_used = CURRENT_TIMESTAMP
+        WHERE device_token_hash = ANY($1::text[]) AND user_id = $2 AND user_type = $3
+          AND revoked = FALSE
+        RETURNING *
+      `, [
+        held.map(hashDeviceToken), userId, userType,
+        deviceName, JSON.stringify(deviceInfo), isSharedDevice, expiresAt
+      ]);
+      row = updated.rows?.[0] || null;
+      if (row) deviceToken = held.find(t => hashDeviceToken(t) === row.device_token_hash) || null;
+    }
+
+    if (!row) {
+      // No usable token held for this user+type: mint a new one (only its hash is stored)
+      deviceToken = generateDeviceToken();
+      const deviceTokenHash = hashDeviceToken(deviceToken);
+      // UPSERT to handle an existing (user, type, fingerprint) row gracefully
+      const result = await queryFn(`
+        INSERT INTO trusted_devices (
+          user_id, user_type, device_fingerprint, device_name,
+          device_info, is_shared_device, expires_at, revoked, revoked_at, device_token_hash
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE, NULL, $8)
+        ON CONFLICT (user_id, user_type, device_fingerprint)
+        DO UPDATE SET
+          device_name = EXCLUDED.device_name,
+          device_info = EXCLUDED.device_info,
+          is_shared_device = EXCLUDED.is_shared_device,
+          expires_at = EXCLUDED.expires_at,
+          device_token_hash = EXCLUDED.device_token_hash,
+          revoked = FALSE,
+          revoked_at = NULL,
+          last_used = CURRENT_TIMESTAMP,
+          created_at = CURRENT_TIMESTAMP
+        RETURNING *
+      `, [
+        userId,
+        userType,
+        deviceFingerprint,
+        deviceName,
+        JSON.stringify(deviceInfo),
+        isSharedDevice,
+        expiresAt,
+        deviceTokenHash
+      ]);
+      row = result.rows[0];
+    }
 
     console.log(`🔐 Trusted device registered for ${userType} ${userId}: ${deviceName} (expires: ${expiresAt.toISOString()})`);
-    return result.rows[0];
+    // deviceToken is returned ONLY so the route can set the HttpOnly cookie; never log or persist it.
+    return { ...row, deviceToken };
 
   } catch (error) {
     console.error('Error registering trusted device:', error);
@@ -66,30 +166,31 @@ export async function registerTrustedDevice(
 }
 
 /**
- * Check if a device is trusted for a user
+ * Check if a device is trusted for a user, by the server-issued device token (cookie value).
  * @param {string} userId - User ID
- * @param {string} userType - User type ('employee' or 'client')
- * @param {string} deviceFingerprint - Device fingerprint hash
+ * @param {string} userType - User type ('employee' or 'client'); part of the match
+ * @param {string[]|string|null} deviceTokens - Raw tokens from the HttpOnly cookie (array from getDeviceTokenFromRequest)
+ * @param {Function} queryFn - DB query function (injectable for tests)
  * @returns {Promise<Object|null>} Trusted device record if valid, null if not trusted
  */
-export async function checkTrustedDevice(userId, userType, deviceFingerprint) {
+export async function checkTrustedDevice(userId, userType, deviceTokens, queryFn = query) {
   try {
-    console.log(`🔍 Checking trusted device: userId=${userId}, userType=${userType}, fingerprint=${deviceFingerprint.substring(0, 20)}...`);
+    const tokens = parseDeviceTokens(deviceTokens);
+    if (tokens.length === 0) {
+      return null; // no/garbled cookie: not trusted
+    }
 
-    const result = await query(`
+    const result = await queryFn(`
       SELECT id, device_name, device_info, is_shared_device,
              last_used, expires_at, created_at
       FROM trusted_devices
       WHERE user_id = $1
         AND user_type = $2
-        AND device_fingerprint = $3
+        AND device_token_hash = ANY($3::text[])
         AND revoked = FALSE
         AND expires_at > CURRENT_TIMESTAMP
-      ORDER BY created_at DESC
       LIMIT 1
-    `, [userId, userType, deviceFingerprint]);
-
-    console.log(`📊 Trusted device query returned ${result.rows.length} rows`);
+    `, [userId, userType, tokens.map(hashDeviceToken)]);
 
     if (result.rows.length === 0) {
       console.log(`🔓 No trusted device found for userId=${userId}, userType=${userType}`);
@@ -99,7 +200,7 @@ export async function checkTrustedDevice(userId, userType, deviceFingerprint) {
     const trustedDevice = result.rows[0];
 
     // Update last_used timestamp
-    await query(`
+    await queryFn(`
       UPDATE trusted_devices
       SET last_used = CURRENT_TIMESTAMP
       WHERE id = $1
@@ -151,9 +252,9 @@ export async function getUserTrustedDevices(userId, userType, includeRevoked = f
  * @param {string} userType - User type (for authorization)
  * @returns {Promise<boolean>} True if revoked successfully
  */
-export async function revokeTrustedDevice(deviceId, userId, userType) {
+export async function revokeTrustedDevice(deviceId, userId, userType, queryFn = query) {
   try {
-    const result = await query(`
+    const result = await queryFn(`
       UPDATE trusted_devices
       SET revoked = TRUE, revoked_at = CURRENT_TIMESTAMP
       WHERE id = $1 AND user_id = $2 AND user_type = $3
@@ -174,14 +275,46 @@ export async function revokeTrustedDevice(deviceId, userId, userType) {
 }
 
 /**
+ * Resolve a login email to { userId, userType } the same way login does: employees first, then
+ * client users. Never derives the type from the email domain.
+ * @returns {Promise<{userId: string, userType: 'employee'|'client'}|null>}
+ */
+export async function findUserByEmailForTrust(email, queryFn = query) {
+  if (typeof email !== 'string' || !email.trim()) return null;
+  const e = email.trim();
+  const emp = await queryFn('SELECT id FROM employees WHERE email = $1 LIMIT 1', [e]);
+  if (emp.rows.length > 0) return { userId: emp.rows[0].id, userType: 'employee' };
+  const cli = await queryFn('SELECT id FROM users WHERE email = $1 LIMIT 1', [e]);
+  if (cli.rows.length > 0) return { userId: cli.rows[0].id, userType: 'client' };
+  return null;
+}
+
+/**
+ * Revoke every trusted device for a user after a credential change (password change/reset,
+ * MFA enable/disable/re-enroll). Awaited by callers but never throws: a revocation failure is
+ * logged and must not break the credential change that already succeeded.
+ * @returns {Promise<number>} devices revoked (0 on failure)
+ */
+export async function revokeTrustedDevicesOnCredentialChange(userId, userType, reason, queryFn = query) {
+  try {
+    const n = await revokeAllTrustedDevices(userId, userType, queryFn);
+    console.log(`🔐 Trusted devices revoked after ${reason} for ${userType} ${userId}: ${n}`);
+    return n;
+  } catch (error) {
+    console.error(`Failed to revoke trusted devices after ${reason} for ${userType} ${userId}:`, error.message);
+    return 0;
+  }
+}
+
+/**
  * Revoke all trusted devices for a user
  * @param {string} userId - User ID
  * @param {string} userType - User type ('employee' or 'client')
  * @returns {Promise<number>} Number of devices revoked
  */
-export async function revokeAllTrustedDevices(userId, userType) {
+export async function revokeAllTrustedDevices(userId, userType, queryFn = query) {
   try {
-    const result = await query(`
+    const result = await queryFn(`
       UPDATE trusted_devices
       SET revoked = TRUE, revoked_at = CURRENT_TIMESTAMP
       WHERE user_id = $1 AND user_type = $2 AND revoked = FALSE
@@ -256,16 +389,16 @@ export async function extendTrustedDevice(deviceId, userId, userType, additional
  * Determine if MFA should be required based on trusted device status and risk factors
  * @param {string} userId - User ID
  * @param {string} userType - User type ('employee' or 'client')
- * @param {string} deviceFingerprint - Device fingerprint hash
+ * @param {string[]|null} deviceToken - Raw device tokens from the cookie
  * @param {Object} riskFactors - Additional risk factors
  * @param {string} riskFactors.action - Action being performed
  * @param {string} riskFactors.ipAddress - Client IP address
  * @param {boolean} riskFactors.newLocation - Whether this is a new location
  * @returns {Promise<Object>} MFA requirement decision with reasons
  */
-export async function shouldRequireMFA(userId, userType, deviceFingerprint, riskFactors = {}) {
+export async function shouldRequireMFA(userId, userType, deviceTokens, riskFactors = {}, queryFn = query) {
   try {
-    const trustedDevice = await checkTrustedDevice(userId, userType, deviceFingerprint);
+    const trustedDevice = await checkTrustedDevice(userId, userType, deviceTokens, queryFn);
 
     const decision = {
       requireMFA: true,

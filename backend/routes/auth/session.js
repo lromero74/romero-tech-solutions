@@ -667,11 +667,12 @@ router.post('/admin-login-mfa', employeeLoginLimiter, async (req, res) => {
     clearEmployeeLoginAttempts(clientIP, email);
     await resetFailedLoginAttempts(sanitizedEmail, 'employee');
 
-    // Check if device is trusted (skip MFA if trusted)
-    if (deviceFingerprint) {
+    // Check if device is trusted (skip MFA if trusted). Trust comes ONLY from the server-issued
+    // HttpOnly device-token cookie; the client-sent fingerprint is never enough to skip MFA.
+    {
       try {
-        const { checkTrustedDevice } = await import('../../utils/trustedDeviceUtils.js');
-        const trustedDevice = await checkTrustedDevice(user.id, 'employee', deviceFingerprint);
+        const { checkTrustedDevice, getDeviceTokenFromRequest } = await import('../../utils/trustedDeviceUtils.js');
+        const trustedDevice = await checkTrustedDevice(user.id, 'employee', getDeviceTokenFromRequest(req));
 
         if (trustedDevice) {
           logger.debug(`🔐 Trusted device detected for ${user.email}, skipping MFA and creating session`);

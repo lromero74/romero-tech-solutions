@@ -620,33 +620,21 @@ app.use('/api/subscription', generalLimiter, subscriptionRoutes); // Subscriptio
 // Pre-authentication trusted device check (no auth required)
 app.post('/api/trusted-devices/check-pre-auth', generalLimiter, async (req, res) => {
   try {
-    const { checkTrustedDevice } = await import('./utils/trustedDeviceUtils.js');
-    const db = await import('./config/database.js');
+    const { checkTrustedDevice, getDeviceTokenFromRequest, findUserByEmailForTrust } = await import('./utils/trustedDeviceUtils.js');
 
-    const { deviceFingerprint, userEmail } = req.body;
+    const { userEmail } = req.body;
 
-    if (!deviceFingerprint || !userEmail) {
+    if (!userEmail || typeof userEmail !== 'string') {
       return res.status(400).json({
         success: false,
-        message: 'Device fingerprint and user email are required'
+        message: 'User email is required'
       });
     }
 
-    // Determine user type based on email domain
-    const userType = userEmail.includes('@romerotechsolutions.com') ? 'employee' : 'client';
+    // Resolve the user exactly as login does (employees first, then clients); never by email domain
+    const found = await findUserByEmailForTrust(userEmail);
 
-    // Find user by email to get userId
-    let userQuery;
-    if (userType === 'employee') {
-      userQuery = 'SELECT id FROM employees WHERE email = $1';
-    } else {
-      userQuery = 'SELECT id FROM users WHERE email = $1';
-    }
-
-    const pool = await db.getPool();
-    const userResult = await pool.query(userQuery, [userEmail]);
-
-    if (userResult.rows.length === 0) {
+    if (!found) {
       return res.json({
         success: true,
         trusted: false,
@@ -654,8 +642,8 @@ app.post('/api/trusted-devices/check-pre-auth', generalLimiter, async (req, res)
       });
     }
 
-    const userId = userResult.rows[0].id;
-    const trustedDevice = await checkTrustedDevice(userId, userType, deviceFingerprint);
+    const { userId, userType } = found;
+    const trustedDevice = await checkTrustedDevice(userId, userType, getDeviceTokenFromRequest(req));
 
     if (trustedDevice) {
       res.json({
