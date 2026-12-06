@@ -4,6 +4,7 @@ import notesRoutes from './notes.js';
 import queriesRoutes from './serviceRequests/queries.js';
 import lifecycleRoutes, { detailsRoutes, rescheduleRoutes } from './serviceRequests/lifecycle.js';
 import pricingOverrideRoutes from './serviceRequests/pricingOverride.js';
+import timeEntriesRoutes from './serviceRequests/timeEntries.js';
 import lookupsRoutes from './serviceRequests/lookups.js';
 import attachmentsRoutes from './serviceRequests/attachments.js';
 import presetsRoutes from './serviceRequests/presets.js';
@@ -26,6 +27,9 @@ router.use(lifecycleRoutes);
 
 // Per-request pricing override lives in ./serviceRequests/pricingOverride.js.
 router.use(pricingOverrideRoutes);
+
+// Manual time entry add/edit/delete lives in ./serviceRequests/timeEntries.js.
+router.use(timeEntriesRoutes);
 
 // Urgency/priority option lists live in ./serviceRequests/lookups.js.
 router.use(lookupsRoutes);

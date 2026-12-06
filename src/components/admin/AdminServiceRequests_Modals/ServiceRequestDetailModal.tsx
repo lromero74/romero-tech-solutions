@@ -22,6 +22,7 @@ import { useTheme, themeClasses } from '../../../contexts/ThemeContext';
 import { ServiceRequest, ServiceRequestFile, ServiceRequestNote } from './types';
 import { ServiceRequestFilesSection, ServiceRequestNotesSection } from './';
 import PricingOverridePanel from './PricingOverridePanel';
+import TimeEntriesPanel from './TimeEntriesPanel';
 import { FileUploadProgress } from '../../../hooks/useFileUploadWithProgress';
 
 interface ServiceRequestDetailModalProps {
@@ -52,6 +53,8 @@ interface ServiceRequestDetailModalProps {
   canOverridePricing?: boolean;
   /** Reload the request list/selected request (estimate) after a pricing override change */
   onPricingChanged?: () => void;
+  /** modify.service_request_time_entries.enable: may manually add/edit/delete time entries */
+  canModifyTimeEntries?: boolean;
   canCompleteRequest: boolean;
   isDark: boolean;
   userTimeFormatPreference: '12h' | '24h';
@@ -114,6 +117,7 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
   canViewCosts,
   canOverridePricing = false,
   onPricingChanged,
+  canModifyTimeEntries = false,
   canCompleteRequest,
   isDark,
   userTimeFormatPreference,
@@ -350,6 +354,15 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
                   />
                 )}
               </div>
+            )}
+
+            {/* Manual time entry correction (before the invoice is cut) */}
+            {canModifyTimeEntries && (
+              <TimeEntriesPanel
+                requestId={selectedRequest.id}
+                onChanged={onPricingChanged}
+                locked={!!selectedRequest.invoice_id}
+              />
             )}
           </div>
 

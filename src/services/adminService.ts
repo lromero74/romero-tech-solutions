@@ -577,6 +577,61 @@ export class AdminService {
     }
   }
 
+  // Manual time entries (backend: /admin/service-requests/:id/time-entries). start/end are UTC ISO instants.
+  async getServiceRequestTimeEntries(serviceRequestId: string): Promise<any> {
+    try {
+      const apiService = await this.getApiService();
+      const result = await apiService.get(`/admin/service-requests/${serviceRequestId}/time-entries`);
+      return result.data;
+    } catch (error) {
+      console.error('Error fetching time entries:', error);
+      throw error;
+    }
+  }
+
+  async addServiceRequestTimeEntry(
+    serviceRequestId: string,
+    body: { start: string; end: string; reason: string; workDescription?: string }
+  ): Promise<any> {
+    try {
+      const apiService = await this.getApiService();
+      const result = await apiService.post(`/admin/service-requests/${serviceRequestId}/time-entries`, body);
+      return result.data;
+    } catch (error) {
+      console.error('Error adding time entry:', error);
+      throw error;
+    }
+  }
+
+  async updateServiceRequestTimeEntry(
+    serviceRequestId: string,
+    entryId: string,
+    body: { start: string; end: string; reason: string }
+  ): Promise<any> {
+    try {
+      const apiService = await this.getApiService();
+      const result = await apiService.put(`/admin/service-requests/${serviceRequestId}/time-entries/${entryId}`, body);
+      return result.data;
+    } catch (error) {
+      console.error('Error updating time entry:', error);
+      throw error;
+    }
+  }
+
+  async deleteServiceRequestTimeEntry(serviceRequestId: string, entryId: string, reason: string): Promise<any> {
+    try {
+      const apiService = await this.getApiService();
+      const result = await apiService.delete(
+        `/admin/service-requests/${serviceRequestId}/time-entries/${entryId}`,
+        { body: JSON.stringify({ reason }) }
+      );
+      return result.data;
+    } catch (error) {
+      console.error('Error deleting time entry:', error);
+      throw error;
+    }
+  }
+
   // Soft-delete a service request (backend: DELETE
   // /admin/service-requests/:id)
   async deleteServiceRequest(serviceRequestId: string): Promise<void> {

@@ -570,3 +570,22 @@ test('toAdminOverride: admin view without internal ids; null when inactive', () 
   assert.equal(toAdminOverride({ firstHourPrice: null, laterHourRate: null }), null);
   assert.equal(toAdminOverride('not json'), null);
 });
+
+test('a manual time entry spanning a Pacific tier boundary is priced exactly like a recorded one', async () => {
+  const start = z('2026-02-08T05:00:00Z'); // Sat 21:00 PST -> Premium until 22:00, then Emergency
+  const end = new Date(start.getTime() + 120 * MIN);
+  const run = (extra) => computeRequestPricing(async (sql) => {
+    if (/FROM service_requests WHERE id/.test(sql) && /business_id/.test(sql)) return { rows: [{ business_id: 'b1', client_id: 'c1' }] };
+    if (/FROM businesses/.test(sql)) return { rows: [{ base_hourly_rate: '150.00', category_name: 'Standard' }] };
+    if (/COUNT\(\*\)/.test(sql)) return { rows: [{ count: '1' }] }; // not a first engagement
+    if (/system_settings/.test(sql)) return { rows: [{ setting_value: OFFER }] };
+    if (/service_hour_rate_tiers/.test(sql)) return { rows: TIERS };
+    if (/service_request_time_entries/.test(sql)) return { rows: [{ start_time: start, end_time: end, ...extra }] };
+    throw new Error(`unexpected sql: ${sql}`);
+  }, 'sr1', { deps: { initTimezone: async () => {} } });
+  const recorded = await run({});
+  const manual = await run({ is_manual: true, manual_reason: 'forgot to stop', duration_minutes: 120 });
+  assert.deepEqual(manual.result, recorded.result);
+  assert.deepEqual(recorded.result.actualTierMinutes, { Premium: 60, Emergency: 60 });
+  assert.equal(recorded.result.total, 525); // 60min*150*1.5 + 60min*150*2
+});
