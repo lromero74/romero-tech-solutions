@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { AlertTriangle, Filter, CheckCircle, XCircle, Clock, TrendingUp, TrendingDown, Activity, Trash2 } from 'lucide-react';
 import { themeClasses } from '../../contexts/ThemeContext';
 import api from '../../services/apiService';
+import { formatAlertMetric } from '../../utils/alertMetricLabel';
 
 interface AlertHistoryDashboardProps {
   onNavigateToAgent?: (context: {
@@ -21,6 +22,8 @@ interface AlertHistoryItem {
   alert_name: string;
   alert_type: string;
   severity: string;
+  metric_type?: string;
+  metric_value?: number | string;
   indicator_count: number;
   contributing_indicators: any;
   metric_values: any;
@@ -543,6 +546,11 @@ const AlertHistoryDashboard: React.FC<AlertHistoryDashboardProps> = ({ onNavigat
                         <span className={`px-2 py-1 text-xs font-medium rounded ${getSeverityColor(alert.severity)}`}>
                           {alert.severity.toUpperCase()}
                         </span>
+                        {formatAlertMetric(alert.metric_type, alert.metric_value) && (
+                          <span className="px-2 py-1 text-xs font-medium rounded text-blue-700 bg-blue-50 border border-blue-200 dark:bg-blue-900/20 dark:border-blue-800 dark:text-blue-300">
+                            {formatAlertMetric(alert.metric_type, alert.metric_value)}
+                          </span>
+                        )}
                         {alert.acknowledged_at && !alert.resolved_at && (
                           <span className="px-2 py-1 text-xs font-medium rounded text-yellow-600 bg-yellow-50 border border-yellow-200">
                             ACKNOWLEDGED

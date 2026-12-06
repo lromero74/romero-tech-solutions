@@ -475,6 +475,16 @@ function analyzeConfluence(indicators, configurations) {
 }
 
 const ANALYZED_METRICS = ['cpu', 'memory', 'disk'];
+const METRIC_LABELS = { cpu: 'CPU', memory: 'Memory', disk: 'Disk' };
+
+// "High Utilization Alert" -> "CPU – High Utilization Alert". Unknown metric or
+// already-prefixed names are returned unchanged.
+export function titleWithMetric(name, metricType) {
+  const label = METRIC_LABELS[metricType];
+  if (!label || !name) return name;
+  if (name.startsWith(`${label} – `)) return name;
+  return `${label} – ${name}`;
+}
 
 /**
  * Process metrics and detect confluence alerts
@@ -527,7 +537,7 @@ export async function detectAndCreateAlerts(agentId, currentMetric, deps = {}) {
             agent_id: agentId,
             metric_type: metricType,
             configuration_id: alert.configurationId,
-            alert_name: alert.alertName,
+            alert_name: titleWithMetric(alert.alertName, metricType),
             alert_type: alert.alertType,
             severity: alert.severity,
             indicator_count: alert.indicatorCount,
