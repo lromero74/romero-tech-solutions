@@ -14,6 +14,7 @@ import {
   sendMfaEmail,
   sendMfaCode
 } from '../../utils/mfaUtils.js';
+import { mintMfaResendToken } from '../../utils/mfaResendToken.js';
 import { mfaSettingsService } from '../../services/mfaSettingsService.js';
 import { auditLogService, AUDIT_EVENTS } from '../../services/auditLogService.js';
 import { SECURITY_MESSAGES, DUMMY_BCRYPT_HASH } from '../../config/security.js';
@@ -216,7 +217,9 @@ router.post('/login', async (req, res) => {
             userType: 'client',
             message,
             email: user.email,
-            mfaEmail: user.mfa_email || user.email
+            mfaEmail: user.mfa_email || user.email,
+            // Proof of the password step; required by POST /resend-client-mfa
+            mfaResendToken: mintMfaResendToken(user.id, user.email, 'client')
           });
         } catch (error) {
           logger.error('Error sending client MFA code:', error);

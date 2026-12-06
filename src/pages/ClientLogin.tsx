@@ -29,6 +29,8 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
   const [mfaCode, setMfaCode] = useState('');
   const [mfaEmail, setMfaEmail] = useState('');
   const [mfaPassword, setMfaPassword] = useState('');
+  // Proof of the password step for resend; memory only (never persisted/restored)
+  const [mfaResendToken, setMfaResendToken] = useState('');
   const [showTrustedDevicePrompt, setShowTrustedDevicePrompt] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(false);
   const [emailError, setEmailError] = useState('');
@@ -45,10 +47,8 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
     const savedData = formPersistence.restoreFormData();
     if (savedData) {
       setEmail(savedData.email || '');
-      setPassword(savedData.password || '');
       setMfaCode(savedData.mfaCode || '');
       setMfaEmail(savedData.mfaEmail || '');
-      setMfaPassword(savedData.mfaPassword || '');
       setShowMfaVerification(savedData.showMfaVerification || false);
       console.log('📱 Restored form data after app switch');
     }
@@ -60,11 +60,10 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
 
     // Setup auto-save when switching apps
     const cleanup = formPersistence.setupAutoSave(() => ({
+      // SECURITY: never hand credentials to storage (also stripped in the util)
       email,
-      password,
       mfaCode,
       mfaEmail,
-      mfaPassword,
       showMfaVerification
     }));
 
@@ -212,6 +211,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
         // Client user needs MFA verification (code already sent by backend)
         setMfaEmail(email);
         setMfaPassword(password);
+        setMfaResendToken((error as Error & { mfaResendToken?: string }).mfaResendToken || '');
         setShowMfaVerification(true);
         setIsLoading(false);
         setError(''); // Clear any previous errors
@@ -265,6 +265,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
     setMfaCode('');
     setMfaEmail('');
     setMfaPassword('');
+    setMfaResendToken('');
     setError('');
   };
 
@@ -275,8 +276,33 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
     setError('');
 
     try {
-      // Use the dedicated client MFA resend endpoint
-      await authService.resendClientMfaCode(mfaEmail);
+      if (mfaResendToken) {
+        // Use the dedicated client MFA resend endpoint
+        await authService.resendClientMfaCode(mfaEmail, mfaResendToken);
+      } else if (!mfaPassword) {
+        // Restored after an app switch: neither the token nor the password is
+        // (or may be) persisted. Send the user back to the password step with
+        // their email prefilled; signing in issues a new code.
+        setShowMfaVerification(false);
+        setMfaCode('');
+        setPassword('');
+        setEmail(mfaEmail);
+        setMfaEmail('');
+        setError(t('login.mfa.signInAgain', 'For your security, please sign in again to get a new verification code.'));
+        return;
+      } else {
+        // No token but the password is still in memory: repeat the password
+        // step, which itself issues a fresh code and a fresh token.
+        try {
+          await signIn(mfaEmail, mfaPassword);
+        } catch (signInError: unknown) {
+          if (signInError instanceof Error && signInError.message === 'MFA_REQUIRED') {
+            setMfaResendToken((signInError as Error & { mfaResendToken?: string }).mfaResendToken || '');
+          } else {
+            throw signInError;
+          }
+        }
+      }
       setError(t('login.mfa.codeSentSuccess'));
       setTimeout(() => setError(''), 3000);
     } catch (error: unknown) {

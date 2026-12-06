@@ -391,6 +391,7 @@ export const esTranslations = {
   'login.mfa.verificationFailed': 'Verificación fallida',
   'login.mfa.codeSentSuccess': 'Código de verificación enviado exitosamente',
   'login.mfa.codeResendFailed': 'Falló el reenvío del código de verificación',
+  'login.mfa.signInAgain': 'Por su seguridad, inicie sesión de nuevo para recibir un nuevo código de verificación.',
 
   // Client setup invitation (/clogin/setup)
   'setupInvite.title': 'Configura Tu Acceso',

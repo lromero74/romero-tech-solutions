@@ -161,6 +161,9 @@ export class AuthService {
           mfaEmail?: string;
           phoneNumber?: string;
         }).phoneNumber = data.phoneNumber;
+        // Proof of the password step, needed to resend the client MFA code.
+        // Held in component state only; never persisted.
+        (mfaError as Error & { mfaResendToken?: string }).mfaResendToken = data.mfaResendToken;
         throw mfaError;
       }
 
@@ -322,22 +325,11 @@ export class AuthService {
     }
   }
 
-  // Resend MFA code for client login
-  async resendClientMfaCode(email: string): Promise<void> {
+  // Resend MFA code for client login. The token is the mfaResendToken returned
+  // by the login step that just verified the password (see signIn).
+  async resendClientMfaCode(email: string, mfaResendToken: string): Promise<void> {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/auth/resend-client-mfa`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        body: JSON.stringify({ email })
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Failed to resend MFA code');
-      }
+      await apiService.post('/auth/resend-client-mfa', { email, mfaResendToken }, { skipAuth: true });
     } catch (error) {
       console.error('Error resending client MFA code:', error);
       throw error;

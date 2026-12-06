@@ -17,6 +17,7 @@ import {
   getSMSStats,
   sendPhoneVerificationSMS
 } from '../../utils/mfaUtils.js';
+import { verifyMfaResendToken } from '../../utils/mfaResendToken.js';
 import { mfaVerifyLimiter } from '../../middleware/mfaVerifyRateLimiter.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 import { requirePermission } from '../../middleware/permissionMiddleware.js';
@@ -301,24 +302,41 @@ mfaVerifyRouter.post('/verify-client-mfa', mfaVerifyLimiter, async (req, res) =>
 
 const router = express.Router();
 
-// Resend MFA code for client login
+// Resend MFA code for client login.
+//
+// SECURITY: this route is pre-session, so identity cannot come from a session.
+// The caller must present the mfaResendToken that the client login endpoint
+// returned together with its "MFA required" response, i.e. proof that the
+// password step just succeeded. The user is resolved from the TOKEN only; a
+// body email that conflicts with the token is rejected. Without this, anyone
+// who knew an email could spam that user and overwrite their pending code.
 router.post('/resend-client-mfa', mfaVerifyLimiter, async (req, res) => {
   try {
-    const { email } = req.body;
+    const { email, mfaResendToken } = req.body || {};
 
-    if (!email) {
-      return res.status(400).json({
+    const proof = verifyMfaResendToken(mfaResendToken, 'client');
+    if (!proof) {
+      return res.status(401).json({
         success: false,
-        message: 'Email is required'
+        message: 'Your sign-in session has expired. Please sign in again.',
+        code: 'MFA_RESEND_TOKEN_INVALID'
       });
     }
 
-    // Find client user with MFA enabled
+    if (email !== undefined && email !== null &&
+        (typeof email !== 'string' || email.trim().toLowerCase() !== proof.email.toLowerCase())) {
+      return res.status(403).json({
+        success: false,
+        message: 'Request does not match the signed-in account'
+      });
+    }
+
+    // Find client user with MFA enabled (by token identity, never by body)
     const clientResult = await query(`
       SELECT u.id, u.email, u.first_name, u.last_name, u.mfa_enabled, u.mfa_email, u.is_test_account
       FROM users u
-      WHERE u.email = $1 AND u.mfa_enabled = true
-    `, [email]);
+      WHERE u.id = $1 AND u.mfa_enabled = true
+    `, [proof.userId]);
 
     if (clientResult.rows.length === 0) {
       return res.status(404).json({
@@ -630,16 +648,17 @@ router.post('/update-mfa-method', authMiddleware, async (req, res) => {
 });
 
 // POST /api/auth/send-mfa-code - Send MFA code via selected method(s)
-router.post('/send-mfa-code', mfaVerifyLimiter, async (req, res) => {
+//
+// SECURITY: previously unauthenticated with a body userId (anyone knowing a
+// user id could trigger email/SMS codes to that user). No frontend code calls
+// it (verified: no caller in src/ or backend/), and the first login code is
+// already issued by the login step itself, so it is now a signed-in client
+// action on the caller's own id only (same pattern as verify-phone).
+router.post('/send-mfa-code', authMiddleware, mfaVerifyLimiter, async (req, res) => {
   try {
-    const { userId, deliveryMethod } = req.body;
-
-    if (!userId) {
-      return res.status(400).json({
-        success: false,
-        message: 'User ID is required'
-      });
-    }
+    const userId = resolveSelfClientId(req, res);
+    if (!userId) return;
+    const { deliveryMethod } = req.body;
 
     // Get user details
     const userResult = await query(`

@@ -55,10 +55,9 @@ const AdminRegistration: React.FC<AdminRegistrationProps> = ({ onSuccess, curren
     // Restore saved form data on mount
     const savedData = formPersistence.restoreFormData();
     if (savedData) {
-      setFormData(savedData.formData || { name: '', email: '', password: '', confirmPassword: '' });
+      setFormData({ name: '', email: '', password: '', confirmPassword: '', ...(savedData.formData || {}) });
       setMfaCode(savedData.mfaCode || '');
       setMfaEmail(savedData.mfaEmail || '');
-      setMfaPassword(savedData.mfaPassword || '');
       setMfaPhoneNumber(savedData.mfaPhoneNumber || '');
       setShowMfaVerification(savedData.showMfaVerification || false);
       setIsSignUp(savedData.isSignUp !== undefined ? savedData.isSignUp : true);
@@ -75,7 +74,6 @@ const AdminRegistration: React.FC<AdminRegistrationProps> = ({ onSuccess, curren
       formData,
       mfaCode,
       mfaEmail,
-      mfaPassword,
       mfaPhoneNumber,
       showMfaVerification,
       isSignUp
@@ -423,7 +421,18 @@ const AdminRegistration: React.FC<AdminRegistrationProps> = ({ onSuccess, curren
   };
 
   const handleResendMfaCode = async () => {
-    if (!mfaEmail || !mfaPassword) return;
+    if (!mfaEmail) return;
+    if (!mfaPassword) {
+      // Restored after an app switch: the password is never persisted. Return
+      // to the password step with the email prefilled; signing in sends a new code.
+      setShowMfaVerification(false);
+      setMfaCode('');
+      setFormData(prev => ({ ...prev, email: mfaEmail, password: '', confirmPassword: '' }));
+      setMfaEmail('');
+      setMfaPhoneNumber('');
+      setErrors({ general: 'For your security, please sign in again to get a new verification code.' });
+      return;
+    }
 
     setIsLoading(true);
     setErrors({});

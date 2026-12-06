@@ -14,6 +14,7 @@ import {
   sendMfaEmail
 } from '../../utils/mfaUtils.js';
 import { sanitizeRelativeRedirectPath } from '../../utils/redirectSafety.js';
+import { mintMfaResendToken } from '../../utils/mfaResendToken.js';
 import {
   checkAccountLockStatus,
   recordFailedLoginAttempt,
@@ -334,7 +335,9 @@ router.post('/client-login', async (req, res) => {
           userType: 'client',
           message,
           email: user.email,
-          mfaEmail: user.mfa_email || user.email
+          mfaEmail: user.mfa_email || user.email,
+          // Proof of the password step; required by POST /resend-client-mfa
+          mfaResendToken: mintMfaResendToken(user.id, user.email, 'client')
         });
       } catch (error) {
         logger.error('Error sending client MFA code:', error);

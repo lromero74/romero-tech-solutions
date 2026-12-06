@@ -391,6 +391,7 @@ export const enTranslations = {
   'login.mfa.verificationFailed': 'Verification failed',
   'login.mfa.codeSentSuccess': 'Verification code sent successfully',
   'login.mfa.codeResendFailed': 'Failed to resend verification code',
+  'login.mfa.signInAgain': 'For your security, please sign in again to get a new verification code.',
 
   // Client setup invitation (/clogin/setup)
   'setupInvite.title': 'Set Up Your Login',

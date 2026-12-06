@@ -6,6 +6,72 @@
 const STORAGE_PREFIX = 'rts_form_';
 const STORAGE_DURATION = 5 * 60 * 1000; // 5 minutes
 
+/**
+ * SECURITY: credentials must never be written to web storage (readable by any
+ * script on the origin, persists on shared devices). Any key that looks like a
+ * password / secret / token is dropped, at any nesting depth, on save AND on
+ * restore. Restore also rewrites the stored blob so values stored by older
+ * versions are deleted on the user's next visit.
+ */
+export const SENSITIVE_FIELD_PATTERN = /pass(word)?|pwd|secret|token/i;
+
+export function stripSensitiveFields<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((v) => stripSensitiveFields(v)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_FIELD_PATTERN.test(k)) continue;
+      out[k] = stripSensitiveFields(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/**
+ * Rewrite every persisted rts_form_* blob in local/sessionStorage without
+ * sensitive fields (one-time cleanup of values stored by earlier versions).
+ */
+export function purgeSensitiveFormData() {
+  for (const storage of [safeStorage('localStorage'), safeStorage('sessionStorage')]) {
+    if (!storage) continue;
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (k && k.startsWith(STORAGE_PREFIX)) keys.push(k);
+      }
+      for (const k of keys) {
+        const raw = storage.getItem(k);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && 'data' in parsed) {
+            parsed.data = stripSensitiveFields(parsed.data);
+            storage.setItem(k, JSON.stringify(parsed));
+          } else {
+            storage.removeItem(k);
+          }
+        } catch {
+          storage.removeItem(k); // unparseable blob: delete rather than keep
+        }
+      }
+    } catch {
+      // storage unavailable
+    }
+  }
+}
+
+function safeStorage(name: 'localStorage' | 'sessionStorage'): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window[name] : null;
+  } catch {
+    return null;
+  }
+}
+
 interface StoredFormData {
   data: Record<string, any>;
   timestamp: number;
@@ -25,7 +91,7 @@ class FormStatePersistence {
   saveFormData(data: Record<string, any>) {
     try {
       const storedData: StoredFormData = {
-        data,
+        data: stripSensitiveFields(data),
         timestamp: Date.now(),
         path: window.location.pathname
       };
@@ -61,6 +127,9 @@ class FormStatePersistence {
 
       if (!stored) return null;
 
+      // Delete any credentials stored by older versions before using the blob
+      purgeSensitiveFormData();
+
       const parsed: StoredFormData = JSON.parse(stored);
 
       // Check if data is expired
@@ -74,7 +143,7 @@ class FormStatePersistence {
         return null;
       }
 
-      return parsed.data;
+      return stripSensitiveFields(parsed.data);
     } catch (error) {
       console.error('Failed to restore form data:', error);
       return null;
@@ -217,6 +286,7 @@ export function preserveScrollPosition() {
 
 // Auto-initialize scroll preservation
 if (typeof window !== 'undefined') {
+  purgeSensitiveFormData(); // runs at app start (imported by main.tsx)
   preserveScrollPosition();
 }
 
