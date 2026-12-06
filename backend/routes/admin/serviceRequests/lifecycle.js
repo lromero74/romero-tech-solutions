@@ -1000,6 +1000,39 @@ router.put('/service-requests/:id/status', async (req, res) => {
   }
 });
 
+export const CLOSE_NEEDS_TIME_MESSAGE = 'Record time (Start/Stop or add a manual time entry) before completing';
+const CLOSE_FROM_ACTIVE = new Set(['started', 'in progress', 'paused']);
+const CLOSE_ALREADY_FINAL = new Set(['closed', 'cancelled', 'completed']);
+
+// Guard for the close route. Active work (Started/In Progress/Paused) closes as before;
+// any not-yet-started request (Acknowledged, Submitted, ...) may close only when at least
+// one closed time entry exists (e.g. a manual entry after a forgotten Start/Stop).
+// Final statuses are refused. Unknown request -> ok (the UPDATE yields the 404).
+export async function checkCloseAllowed(query, id) {
+  const cur = await query(
+    `SELECT srs.name AS status
+       FROM service_requests sr
+       JOIN service_request_statuses srs ON srs.id = sr.status_id
+      WHERE sr.id = $1 AND sr.soft_delete = false`,
+    [id]
+  );
+  if (cur.rows.length === 0) return { ok: true };
+  const status = String(cur.rows[0].status || '').toLowerCase();
+  if (CLOSE_FROM_ACTIVE.has(status)) return { ok: true };
+  if (CLOSE_ALREADY_FINAL.has(status)) {
+    return { ok: false, code: 409, message: `Service request is already ${cur.rows[0].status}` };
+  }
+  const t = await query(
+    `SELECT EXISTS (
+       SELECT 1 FROM service_request_time_entries
+        WHERE service_request_id = $1 AND end_time IS NOT NULL
+     ) AS has_time`,
+    [id]
+  );
+  if (!t.rows[0]?.has_time) return { ok: false, code: 400, message: CLOSE_NEEDS_TIME_MESSAGE };
+  return { ok: true };
+}
+
 /**
  * PUT /api/admin/service-requests/:id/close
  * Close/complete a service request with closure reason and resolution summary
@@ -1025,6 +1058,11 @@ router.put('/service-requests/:id/close', async (req, res) => {
         success: false,
         message: 'Closure reason and resolution summary are required'
       });
+    }
+
+    const closeCheck = await checkCloseAllowed((sql, params) => pool.query(sql, params), id);
+    if (!closeCheck.ok) {
+      return res.status(closeCheck.code).json({ success: false, message: closeCheck.message });
     }
 
     // Get the "Closed" status ID

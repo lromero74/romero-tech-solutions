@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { isFirstHourPriced } from '../../../utils/engagementEstimate';
 import { FirstEngagementEstimateLines } from '../../shared/FirstEngagementInvoiceParts';
 import {
@@ -19,6 +19,8 @@ import {
   Calendar
 } from 'lucide-react';
 import { useTheme, themeClasses } from '../../../contexts/ThemeContext';
+import { adminService } from '../../../services/adminService';
+import { formatMoney } from '../../../utils/engagementEstimate';
 import { ServiceRequest, ServiceRequestFile, ServiceRequestNote } from './types';
 import { ServiceRequestFilesSection, ServiceRequestNotesSection } from './';
 import PricingOverridePanel from './PricingOverridePanel';
@@ -154,6 +156,30 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
   getStatusIcon
 }) => {
   const { isDark: themeDark } = useTheme();
+
+  // Recorded-time pricing (manual or Start/Stop entries) for the Estimated Cost card
+  const showCostCard = canViewCosts || canOverridePricing;
+  const hasRecordedTime = !!selectedRequest.hasRecordedTime;
+  const [recorded, setRecorded] = useState<any>(null);
+  const [recordedError, setRecordedError] = useState(false);
+  const [recordedLoading, setRecordedLoading] = useState(false);
+  const [recordedTick, setRecordedTick] = useState(0);
+  const requestId = selectedRequest.id;
+  useEffect(() => {
+    if (!showCostCard || !hasRecordedTime) { setRecorded(null); setRecordedError(false); return; }
+    let cancelled = false;
+    setRecordedLoading(true);
+    setRecordedError(false);
+    adminService.getServiceRequestTimeBreakdown(requestId)
+      .then((bd) => { if (!cancelled) setRecorded(bd); })
+      .catch(() => { if (!cancelled) { setRecorded(null); setRecordedError(true); } })
+      .finally(() => { if (!cancelled) setRecordedLoading(false); });
+    return () => { cancelled = true; };
+  }, [showCostCard, hasRecordedTime, requestId, recordedTick]);
+  const handlePricingChanged = useCallback(() => {
+    setRecordedTick((n) => n + 1);
+    onPricingChanged?.();
+  }, [onPricingChanged]);
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -326,9 +352,42 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
             )}
 
             {/* Cost Estimate - users who may view costs or override pricing */}
-            {(canViewCosts || canOverridePricing) && selectedRequest.cost && (
+            {showCostCard && (selectedRequest.cost || hasRecordedTime) && (
               <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
                 <h4 className={`text-sm font-semibold ${themeClasses.text.primary} mb-2`}>Estimated Cost</h4>
+                {hasRecordedTime && (
+                  <div className="mb-3 pb-3 border-b border-green-200 dark:border-green-700">
+                    <div className={`text-sm font-medium ${themeClasses.text.primary}`}>Based on recorded time</div>
+                    {recordedLoading && <div className={`text-sm ${themeClasses.text.muted}`}>Loading recorded time pricing...</div>}
+                    {recordedError && !recordedLoading && (
+                      <div data-testid="recorded-error" role="status" className="text-sm text-red-600 dark:text-red-400">
+                        Could not load pricing from recorded time.
+                      </div>
+                    )}
+                    {recorded && !recordedLoading && (
+                      <>
+                        <div data-testid="recorded-total" className={`text-base font-semibold ${themeClasses.text.primary}`}>
+                          {formatMoney(Number(recorded.totalCost) || 0)}
+                          <span className={`ml-2 text-xs font-normal ${themeClasses.text.muted}`}>
+                            ({Number(recorded.totalBillableHours || 0)}h billable)
+                          </span>
+                        </div>
+                        {recorded.firstEngagement?.applied && (
+                          <div className="text-xs text-green-700 dark:text-green-300">First-engagement offer applied</div>
+                        )}
+                        {recorded.override?.applied && (
+                          <div className="text-xs text-green-700 dark:text-green-300">Pricing override applied</div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+                {hasRecordedTime && selectedRequest.cost && (
+                  <div data-testid="original-estimate" className={`text-sm ${themeClasses.text.muted} mb-2`}>
+                    <span>Original booking estimate</span>: {formatMoney(selectedRequest.cost.total)}
+                  </div>
+                )}
+                {selectedRequest.cost && (<>
                 <div className={`text-sm ${themeClasses.text.secondary} mb-2`}>
                   Base Rate: ${selectedRequest.cost.baseRate}/hr
                 </div>
@@ -345,11 +404,12 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
                 <div className={`text-xs ${themeClasses.text.muted} mt-1 italic`}>
                   * Actual cost may vary based on time required to complete the service
                 </div>
+                </>)}
                 {canOverridePricing && (
                   <PricingOverridePanel
                     requestId={selectedRequest.id}
                     onBreakdownChange={() => { /* the estimate card is refreshed through onChanged */ }}
-                    onChanged={onPricingChanged}
+                    onChanged={handlePricingChanged}
                     locked={!!selectedRequest.invoice_id}
                   />
                 )}
@@ -360,7 +420,7 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
             {canModifyTimeEntries && (
               <TimeEntriesPanel
                 requestId={selectedRequest.id}
-                onChanged={onPricingChanged}
+                onChanged={handlePricingChanged}
                 locked={!!selectedRequest.invoice_id}
               />
             )}
@@ -511,8 +571,9 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
                 </>
               )}
 
-              {/* Complete Request button - only show when work has been started and not paused */}
-              {(selectedRequest.status === 'Started' || selectedRequest.status === 'In Progress') &&
+              {/* Complete Request button - only show when work has been started and not paused, or recorded time exists on an Acknowledged request */}
+              {(selectedRequest.status === 'Started' || selectedRequest.status === 'In Progress' ||
+                (selectedRequest.status === 'Acknowledged' && hasRecordedTime)) &&
                canCompleteRequest && (
                 <button
                   onClick={onShowCompleteModal}

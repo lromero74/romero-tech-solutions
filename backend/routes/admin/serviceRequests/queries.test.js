@@ -18,3 +18,13 @@ test('queries router exposes all read endpoints', () => {
     'GET /service-requests/technicians'
   ]);
 });
+
+import { HAS_RECORDED_TIME_SQL } from './queries.js';
+
+test('list exposes hasRecordedTime via one EXISTS on closed entries (no N+1)', () => {
+  assert.match(HAS_RECORDED_TIME_SQL, /EXISTS\s*\(/);
+  assert.match(HAS_RECORDED_TIME_SQL, /service_request_time_entries/);
+  assert.match(HAS_RECORDED_TIME_SQL, /end_time IS NOT NULL/);
+  assert.match(HAS_RECORDED_TIME_SQL, /te\.service_request_id = sr\.id/);
+  assert.match(HAS_RECORDED_TIME_SQL, /AS has_recorded_time/);
+});

@@ -51,6 +51,8 @@ export interface ServiceRequest {
     contact_person: string | null;
     contact_email: string | null;
   } | null;
+  /** true when at least one closed time entry exists (list query EXISTS) */
+  hasRecordedTime?: boolean;
   cost?: {
     baseRate: number;
     durationHours: number;

@@ -19,6 +19,11 @@ const router = express.Router();
  * GET /api/admin/service-requests
  * Get all service requests with full details (admin view)
  */
+export const HAS_RECORDED_TIME_SQL = `EXISTS (
+          SELECT 1 FROM service_request_time_entries te
+          WHERE te.service_request_id = sr.id AND te.end_time IS NOT NULL
+        ) AS has_recorded_time`;
+
 router.get('/service-requests', async (req, res) => {
   try {
     const pool = await getPool();
@@ -177,6 +182,7 @@ router.get('/service-requests', async (req, res) => {
         inv.invoice_number,
         inv.total_amount as invoice_total,
         inv.payment_status as invoice_payment_status,
+        ${HAS_RECORDED_TIME_SQL},
         COUNT(*) OVER() as total_count
       FROM service_requests sr
       LEFT JOIN service_request_statuses srs ON sr.status_id = srs.id
@@ -281,6 +287,7 @@ router.get('/service-requests', async (req, res) => {
           street_address_2,
           zip_code,
           pricing_override,
+          has_recorded_time,
           location_contact_phone,
           location_contact_person,
           location_contact_email,
@@ -291,6 +298,7 @@ router.get('/service-requests', async (req, res) => {
           ...cleanRow,
           locationDetails,
           cost: costInfo,
+          hasRecordedTime: !!has_recorded_time,
           pricingOverride: toAdminOverride(pricing_override)
         };
       })
