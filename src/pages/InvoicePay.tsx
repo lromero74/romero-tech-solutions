@@ -24,6 +24,7 @@ export const PAY_STRINGS = {
   issued: 'Issued',
   due: 'Due',
   billedTo: 'Billed to',
+  resolution: 'Resolution summary',
   workSessions: 'Work sessions',
   rateTierHeading: 'Cost breakdown by rate tier',
   tierCols: { tier: 'Rate tier', hours: 'Hours', rate: 'Rate', amount: 'Amount' },
@@ -255,8 +256,14 @@ const InvoicePay: React.FC = () => {
         {invoice.billedTo && (
           <p className="mt-3 text-sm"><span className={muted}>{PAY_STRINGS.billedTo}: </span><span className="font-semibold">{invoice.billedTo}</span></p>
         )}
-        {invoice.workDescription && <p className={`mt-2 text-sm ${muted}`}>{invoice.workDescription}</p>}
       </div>
+
+      {invoice.workDescription && (
+        <div className={`rounded-lg border p-4 mb-4 ${card}`}>
+          <h2 className="text-sm font-semibold mb-2">{PAY_STRINGS.resolution}</h2>
+          <p className={`text-sm whitespace-pre-wrap ${muted}`}>{invoice.workDescription}</p>
+        </div>
+      )}
 
       {sessions.length > 0 && (
         <div className={`rounded-lg border p-4 mb-4 ${card}`}>

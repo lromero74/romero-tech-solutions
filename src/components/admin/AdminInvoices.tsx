@@ -402,7 +402,7 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
 
         <button
           onClick={() => setShowFilters(!showFilters)}
-          className={`flex items-center space-x-2 px-4 py-2 rounded-lg ${themeClasses.bg.hover} transition-colors`}
+          className={`flex items-center space-x-2 px-4 py-2 rounded-lg ${themeClasses.button.secondary} transition-colors`}
         >
           <Filter className="h-5 w-5" />
           <span>Filters</span>
@@ -678,14 +678,14 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                   <button
                     onClick={() => setPagination(prev => ({ ...prev, page: prev.page - 1 }))}
                     disabled={pagination.page === 1}
-                    className={`px-3 py-1 rounded ${pagination.page === 1 ? 'opacity-50 cursor-not-allowed' : themeClasses.bg.hover}`}
+                    className={`px-3 py-1 rounded ${themeClasses.button.secondary} ${pagination.page === 1 ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
                     Previous
                   </button>
                   <button
                     onClick={() => setPagination(prev => ({ ...prev, page: prev.page + 1 }))}
                     disabled={pagination.page === pagination.totalPages}
-                    className={`px-3 py-1 rounded ${pagination.page === pagination.totalPages ? 'opacity-50 cursor-not-allowed' : themeClasses.bg.hover}`}
+                    className={`px-3 py-1 rounded ${themeClasses.button.secondary} ${pagination.page === pagination.totalPages ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
                     Next
                   </button>
@@ -771,7 +771,7 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                   setPaymentNotes('');
                 }}
                 disabled={updatingPayment}
-                className={`flex-1 px-4 py-2 ${themeClasses.bg.secondary} rounded-lg hover:opacity-80 disabled:opacity-50`}
+                className={`flex-1 px-4 py-2 ${themeClasses.button.secondary} rounded-lg hover:opacity-80 disabled:opacity-50`}
               >
                 Cancel
               </button>

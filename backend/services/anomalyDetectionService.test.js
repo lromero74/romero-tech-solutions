@@ -138,3 +138,48 @@ test('Tunables match PRP', () => {
   assert.equal(BASELINE_WINDOW_DAYS, 7);
   assert.ok(MIN_BASELINE_SAMPLES >= 100, 'too few samples → noisy baselines');
 });
+
+// ----- recomputeAllBaselines resilience -----
+
+import { recomputeAllBaselines } from './anomalyDetectionService.js';
+
+test('recomputeAllBaselines: overflow on one metric is logged with the metric name and the rest still run', async () => {
+  const failing = TRACKED_METRICS[1];
+  const seenSelects = [];
+  const logged = [];
+  const fakeQuery = async (sql, params) => {
+    if (/FROM agent_metrics/.test(sql)) {
+      const metric = TRACKED_METRICS.find(m => sql.includes(`avg(${m}::numeric)`));
+      seenSelects.push(metric);
+      return { rows: [{ agent_device_id: 'a1', mean: 1, stddev: 1, sample_count: 50 }] };
+    }
+    if (params[1] === failing) {
+      const e = new Error('numeric field overflow');
+      e.code = '22003';
+      throw e;
+    }
+    return { rows: [] };
+  };
+  const result = await recomputeAllBaselines({
+    query: fakeQuery,
+    logError: (...args) => logged.push(args.join(' ')),
+  });
+  assert.deepEqual(seenSelects, TRACKED_METRICS);
+  assert.equal(result.upserted, TRACKED_METRICS.length - 1);
+  assert.equal(result.failed, 1);
+  assert.ok(logged.some(l => l.includes(failing) && l.includes('numeric field overflow')));
+});
+
+test('recomputeAllBaselines: a failing SELECT for one metric does not abort the others', async () => {
+  const failing = TRACKED_METRICS[0];
+  const fakeQuery = async (sql) => {
+    if (/FROM agent_metrics/.test(sql)) {
+      if (sql.includes(`avg(${failing}::numeric)`)) throw new Error('boom');
+      return { rows: [{ agent_device_id: 'a1', mean: 1, stddev: 1, sample_count: 50 }] };
+    }
+    return { rows: [] };
+  };
+  const result = await recomputeAllBaselines({ query: fakeQuery, logError: () => {} });
+  assert.equal(result.upserted, TRACKED_METRICS.length - 1);
+  assert.equal(result.failed, 1);
+});

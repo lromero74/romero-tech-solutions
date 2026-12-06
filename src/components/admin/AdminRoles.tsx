@@ -560,7 +560,7 @@ const AdminRoles: React.FC<AdminRolesProps> = ({
               <div className="flex space-x-3 justify-end">
                 <button
                   onClick={cancelDelete}
-                  className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md transition-colors"
+                  className={`px-4 py-2 text-sm font-medium ${themeClasses.button.secondary} rounded-md transition-colors`}
                 >
                   Cancel
                 </button>

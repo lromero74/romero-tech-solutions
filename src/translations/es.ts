@@ -489,6 +489,15 @@ export const esTranslations = {
   'about.stats.satisfaction': 'Satisfacción del',
   'about.stats.satisfactionLabel': 'Cliente Prioritaria',
 
+  // Calendar translations
+  'calendar.daysShort.0': 'Dom',
+  'calendar.daysShort.1': 'Lun',
+  'calendar.daysShort.2': 'Mar',
+  'calendar.daysShort.3': 'Mié',
+  'calendar.daysShort.4': 'Jue',
+  'calendar.daysShort.5': 'Vie',
+  'calendar.daysShort.6': 'Sáb',
+
   // Client Registration Form
   'registration.business.title': 'Información del Negocio',
   'registration.business.subtitle': 'Comencemos con los detalles de su negocio',

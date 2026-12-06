@@ -59,6 +59,17 @@ describe('InvoicePay page', () => {
     expect(document.title).toBe('Pay invoice - Romero Tech Solutions');
   });
 
+  it('shows the resolution summary as a labeled block that keeps line breaks (and escapes markup)', async () => {
+    get.mockResolvedValue({ ...PAYLOAD, workDescription: 'Walked the home.\nSecond line <b>bold</b>' });
+    const { container } = render(<InvoicePay />);
+    await screen.findByText('INV-20261206-0001');
+    expect(screen.getByText('Resolution summary')).toBeInTheDocument();
+    const body = screen.getByText(/Walked the home/);
+    expect(body.className).toContain('whitespace-pre-wrap');
+    expect(body.textContent).toBe('Walked the home.\nSecond line <b>bold</b>');
+    expect(container.querySelector('b')).toBeNull();
+  });
+
   it('never renders the token or stores it', async () => {
     get.mockResolvedValue(PAYLOAD);
     const { container } = render(<InvoicePay />);

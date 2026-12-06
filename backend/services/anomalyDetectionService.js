@@ -121,46 +121,64 @@ export function nextAnomalyState(currentState, value, anomalous, now = new Date(
  * per (agent, metric). Cheap when run nightly; runs as part of
  * agentMonitoringService.computeNightlyTrends().
  */
-export async function recomputeAllBaselines() {
+export async function recomputeAllBaselines(deps = {}) {
+  const run = deps.query || query;
+  const logError = deps.logError || ((...args) => console.error(...args));
   let upserted = 0;
+  let failed = 0;
   // Run one query per metric — Postgres' avg/stddev_samp are simple
   // aggregates, and per-metric NULL handling is easier this way.
+  // A failure for one metric (or one agent row) is logged with the metric
+  // name and must not abort the remaining ones (a numeric overflow once
+  // killed the whole nightly run).
   for (const metric of TRACKED_METRICS) {
-    const sql = `
-      SELECT agent_device_id,
-             avg(${metric}::numeric) AS mean,
-             coalesce(stddev_samp(${metric}::numeric), 0) AS stddev,
-             count(${metric}) AS sample_count
-        FROM agent_metrics
-       WHERE collected_at >= now() - INTERVAL '${BASELINE_WINDOW_DAYS} days'
-         AND ${metric} IS NOT NULL
-       GROUP BY agent_device_id
-      HAVING count(${metric}) >= $1
-    `;
-    const result = await query(sql, [MIN_BASELINE_SAMPLES]);
-    for (const row of result.rows) {
-      await query(`
-        INSERT INTO agent_metric_baselines
-          (agent_device_id, metric_type, mean, stddev, sample_count, window_days, computed_at)
-        VALUES ($1, $2, $3, $4, $5, $6, now())
-        ON CONFLICT (agent_device_id, metric_type) DO UPDATE
-          SET mean = EXCLUDED.mean,
-              stddev = EXCLUDED.stddev,
-              sample_count = EXCLUDED.sample_count,
-              window_days = EXCLUDED.window_days,
-              computed_at = now()
-      `, [
-        row.agent_device_id,
-        metric,
-        row.mean,
-        row.stddev,
-        row.sample_count,
-        BASELINE_WINDOW_DAYS,
-      ]);
-      upserted++;
+    let rows;
+    try {
+      const sql = `
+        SELECT agent_device_id,
+               avg(${metric}::numeric) AS mean,
+               coalesce(stddev_samp(${metric}::numeric), 0) AS stddev,
+               count(${metric}) AS sample_count
+          FROM agent_metrics
+         WHERE collected_at >= now() - INTERVAL '${BASELINE_WINDOW_DAYS} days'
+           AND ${metric} IS NOT NULL
+         GROUP BY agent_device_id
+        HAVING count(${metric}) >= $1
+      `;
+      ({ rows } = await run(sql, [MIN_BASELINE_SAMPLES]));
+    } catch (err) {
+      failed++;
+      logError(`[anomalyDetection] baseline aggregate failed for metric ${metric}: ${err.message}`);
+      continue;
+    }
+    for (const row of rows) {
+      try {
+        await run(`
+          INSERT INTO agent_metric_baselines
+            (agent_device_id, metric_type, mean, stddev, sample_count, window_days, computed_at)
+          VALUES ($1, $2, $3, $4, $5, $6, now())
+          ON CONFLICT (agent_device_id, metric_type) DO UPDATE
+            SET mean = EXCLUDED.mean,
+                stddev = EXCLUDED.stddev,
+                sample_count = EXCLUDED.sample_count,
+                window_days = EXCLUDED.window_days,
+                computed_at = now()
+        `, [
+          row.agent_device_id,
+          metric,
+          row.mean,
+          row.stddev,
+          row.sample_count,
+          BASELINE_WINDOW_DAYS,
+        ]);
+        upserted++;
+      } catch (err) {
+        failed++;
+        logError(`[anomalyDetection] baseline upsert failed for metric ${metric} agent ${row.agent_device_id}: ${err.message}`);
+      }
     }
   }
-  return { upserted };
+  return { upserted, failed };
 }
 
 /**

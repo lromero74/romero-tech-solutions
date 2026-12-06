@@ -184,7 +184,7 @@ export async function computeNightlyTrends() {
   }
   try {
     baselineResult = await recomputeAllBaselines();
-    console.log(`📈   metric baselines: ${baselineResult.upserted} upserted across ${TRACKED_METRIC_COUNT} metric types`);
+    console.log(`📈   metric baselines: ${baselineResult.upserted} upserted (${baselineResult.failed || 0} failed) across ${TRACKED_METRIC_COUNT} metric types`);
   } catch (err) {
     console.error('❌ baseline computation failed:', err);
   }
