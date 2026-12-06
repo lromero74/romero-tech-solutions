@@ -18,6 +18,8 @@ import { CurrentMetrics, SystemEventLogs, DiskHealthStatus, OSPatchStatus, Packa
 import AssetInventory from './agent-details/AssetInventory';
 import AlertHistory from './agent-details/AlertHistory';
 import { mergeAgentMetrics, coerceMetricNumerics } from './agent-details/agentMetricMerge';
+import { useOlderMetricsHistory } from '../../hooks/useOlderMetricsHistory';
+import { mergeMetricSeries } from '../../utils/metricsHistoryPaging';
 import { websocketService } from '../../services/websocketService';
 import { useSharedChartSettings } from './MetricsChartECharts/hooks/useSharedChartSettings';
 import ExecutionDetailsModal from './modals/ExecutionDetailsModal';
@@ -300,29 +302,57 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
     };
   }, [agentId, METRICS_FETCH_WINDOW]);
 
+  // Older history (beyond the initial METRICS_FETCH_WINDOW) is loaded on demand as the user pans the
+  // chart back in time. It lives apart from metricsHistory so the live-append trim above and the other
+  // metricsHistory consumers (temperature, event logs) are unaffected.
+  const baseOldestMs = useMemo(
+    () => (metricsHistory.length > 0 ? new Date(metricsHistory[0].collected_at).getTime() : null),
+    [metricsHistory]
+  );
+  const olderHistory = useOlderMetricsHistory(agentId, baseOldestMs);
+  const chartHistory = useMemo(
+    () => mergeMetricSeries(olderHistory.older, metricsHistory),
+    [olderHistory.older, metricsHistory]
+  );
+  const historyPaging = useMemo(() => ({
+    loadOlder: olderHistory.loadOlder,
+    isLoading: olderHistory.isLoading,
+    exhausted: olderHistory.exhausted,
+    failed: olderHistory.failed,
+    coverageStartMs: olderHistory.coverageStartMs,
+    earliestAvailableMs: olderHistory.earliestAvailableMs,
+  }), [
+    olderHistory.loadOlder,
+    olderHistory.isLoading,
+    olderHistory.exhausted,
+    olderHistory.failed,
+    olderHistory.coverageStartMs,
+    olderHistory.earliestAvailableMs,
+  ]);
+
   // Memoize chart data to prevent unnecessary re-renders
   const cpuChartData = useMemo(() =>
-    metricsHistory.map(m => ({
+    chartHistory.map(m => ({
       timestamp: m.collected_at,
       value: m.cpu_percent
     })),
-    [metricsHistory]
+    [chartHistory]
   );
 
   const memoryChartData = useMemo(() =>
-    metricsHistory.map(m => ({
+    chartHistory.map(m => ({
       timestamp: m.collected_at,
       value: m.memory_percent
     })),
-    [metricsHistory]
+    [chartHistory]
   );
 
   const diskChartData = useMemo(() =>
-    metricsHistory.map(m => ({
+    chartHistory.map(m => ({
       timestamp: m.collected_at,
       value: m.disk_percent
     })),
-    [metricsHistory]
+    [chartHistory]
   );
 
   // Get device icon
@@ -1028,6 +1058,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                 }
                 agentId={agentId}
                 resourceType="cpu"
+                historyPaging={historyPaging}
               />
             </div>
           )}
@@ -1057,6 +1088,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                 }
                 agentId={agentId}
                 resourceType="memory"
+                historyPaging={historyPaging}
               />
             </div>
           )}
@@ -1086,6 +1118,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                 }
                 agentId={agentId}
                 resourceType="disk"
+                historyPaging={historyPaging}
               />
             </div>
           )}

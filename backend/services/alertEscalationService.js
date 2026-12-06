@@ -11,6 +11,8 @@ import { alertNotificationService } from './alertNotificationService.js';
 import { processBackupMetric, processCertificatePayload, CERT_CHECK_TYPE } from './backupCertAlerts.js';
 import { markAlertIfSuppressed } from './maintenanceWindowService.js';
 import { fireIncidentForAlert } from './alertIncidentService.js';
+import { normalizeEscalationSteps } from './escalationSteps.js';
+import { getEscalationSettings } from './alertRuleSettings.js';
 import { buildEmployeeAlertHTML, buildEmployeeAlertText } from '../templates/alertEmailTemplates.js';
 
 // Severity → channel default for health-check alerts. The actual delivery is
@@ -41,47 +43,17 @@ const HEALTH_CHECK_LABELS = Object.freeze({
   stat_trend_memory_percent: 'Memory climbing',
 });
 
-/**
- * Normalise a policy's escalation steps into a clean array.
- * Accepts an array, a JSON string (jsonb read back as text), or anything else
- * (null/undefined/{}/garbage -> []). Each step must have a finite numeric
- * `order` and a non-empty `escalate_to_roles` array, because the escalation code
- * reads those; `wait_minutes` defaults to 0. Invalid steps are dropped.
- */
-export function normalizeEscalationSteps(raw) {
-  let value = raw;
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return [];
-    }
-  }
-  if (!Array.isArray(value)) return [];
-  const steps = [];
-  for (const s of value) {
-    if (!s || typeof s !== 'object') continue;
-    const order = Number(s.order);
-    const roles = Array.isArray(s.escalate_to_roles)
-      ? s.escalate_to_roles.filter(r => typeof r === 'string' && r.length > 0)
-      : [];
-    if (!Number.isFinite(order) || roles.length === 0) continue;
-    const wait = Number(s.wait_minutes);
-    steps.push({
-      ...s,
-      order,
-      escalate_to_roles: roles,
-      wait_minutes: Number.isFinite(wait) && wait >= 0 ? wait : 0,
-    });
-  }
-  return steps;
-}
+export { normalizeEscalationSteps };
 
 class AlertEscalationService {
   constructor() {
     // Keys we've already warned about this process, so a broken policy/alert
     // does not spam the log every 5 minutes.
     this._warnedNoSteps = new Set();
+  }
+
+  async _escalationEnabled() {
+    return (await getEscalationSettings((text, params) => query(text, params))).enabled === true;
   }
 
   _warnOnce(key, message) {
@@ -96,6 +68,13 @@ class AlertEscalationService {
    */
   async checkForEscalation() {
     try {
+      // Master switch (system_settings 'alert_escalation', seeded OFF by migration 102): while off,
+      // nothing is escalated or sent. Fail-safe: a read error also means OFF.
+      if (!(await this._escalationEnabled())) {
+        this._warnOnce('escalation-switch-off', 'ℹ️  Alert escalation is switched off (system_settings alert_escalation); no escalations will be sent');
+        return { checked: 0, escalated: 0, disabled: true };
+      }
+
       console.log('🔍 Checking for alerts needing escalation...');
 
       // Get all enabled escalation policies

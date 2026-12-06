@@ -111,3 +111,37 @@ describe('statistical alerting switch', () => {
     await waitFor(() => expect(api.put).toHaveBeenCalledWith(STAT, { enabled: true, sigmaWarn: 3.5, sigmaCritical: 5 }));
   });
 });
+
+describe('alert escalation master switch', () => {
+  const ESC = '/admin/alert-rules/escalation';
+  const withEsc = (esc: unknown) =>
+    api.get.mockImplementation(((url: string) => (url === ESC
+      ? (esc === 'fail' ? Promise.reject(new Error('x')) : Promise.resolve({ success: true, data: esc }))
+      : Promise.resolve({ success: true, data: { backupEnabled: true, certificateEnabled: true } }))) as never);
+
+  test('shows Off without controls when lacking manage permission', async () => {
+    perms(true, false);
+    withEsc({ enabled: false });
+    render(<AlertRuleSwitches />);
+    expect(await screen.findByTestId('rule-escalation')).toHaveTextContent('Off');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  test('toggle PUTs enabled true and shows On', async () => {
+    perms(true, true);
+    withEsc({ enabled: false });
+    api.put.mockResolvedValue({ success: true, data: { enabled: true } });
+    render(<AlertRuleSwitches />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn on alert escalation' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith(ESC, { enabled: true }));
+    await waitFor(() => expect(screen.getByTestId('rule-escalation')).toHaveTextContent('On'));
+  });
+
+  test('read failure fails safe: shown Off and no toggle offered', async () => {
+    perms(true, true);
+    withEsc('fail');
+    render(<AlertRuleSwitches />);
+    expect(await screen.findByTestId('rule-escalation')).toHaveTextContent('Off');
+    expect(screen.queryByRole('button', { name: /alert escalation/ })).toBeNull();
+  });
+});

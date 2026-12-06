@@ -22,6 +22,19 @@ export interface MetricsChartEChartsProps {
   // Settings persistence (optional - enables localStorage persistence and sync)
   agentId?: string;
   resourceType?: 'cpu' | 'memory' | 'disk';
+
+  // Optional "scroll back in time" paging (shared per device, owned by the parent)
+  historyPaging?: HistoryPaging;
+}
+
+export interface HistoryPaging {
+  loadOlder: (windowHours: number) => void;
+  isLoading: boolean;
+  exhausted: boolean;
+  failed: boolean;
+  /** Start of the time range already requested (ms). */
+  coverageStartMs: number | null;
+  earliestAvailableMs: number | null;
 }
 
 export interface OscillatorHeights {

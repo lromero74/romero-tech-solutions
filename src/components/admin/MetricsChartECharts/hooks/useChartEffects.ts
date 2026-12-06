@@ -1,4 +1,10 @@
 import { useEffect, useMemo } from 'react';
+import {
+  hoursToMs,
+  resolveViewport,
+  viewportToPercent,
+  type Viewport,
+} from '../../../../utils/metricsHistoryPaging';
 
 interface UseChartEffectsProps {
   showIndicatorsMenu: boolean;
@@ -12,6 +18,8 @@ interface UseChartEffectsProps {
   chartData: any[];
   currentZoom: { start: number; end: number } | null;
   isInitialRender: boolean;
+  /** Visible window in absolute time; null = newest `selectedTimeWindow` hours, following live data. */
+  viewportRef: React.MutableRefObject<Viewport | null>;
 }
 
 export const useChartEffects = ({
@@ -26,6 +34,7 @@ export const useChartEffects = ({
   chartData,
   currentZoom,
   isInitialRender,
+  viewportRef,
 }: UseChartEffectsProps) => {
   // Click-outside detection and scroll handling for dropdown menu
   useEffect(() => {
@@ -73,38 +82,21 @@ export const useChartEffects = ({
     };
   }, [zoomTimeoutRef]);
 
-  // Calculate initial zoom based on time window
-  const initialZoomRange = useMemo(() => {
-    if (!chartData || chartData.length === 0) return [0, 100];
-
-    // Always calculate based on "now" (most recent data point)
-    const mostRecentDataTime = new Date(chartData[chartData.length - 1].timestamp);
-    const cutoffTime = new Date(mostRecentDataTime.getTime() - selectedTimeWindow * 60 * 60 * 1000);
-
-    let startIndex = 0;
-    for (let i = chartData.length - 1; i >= 0; i--) {
-      const dataTime = new Date(chartData[i].timestamp);
-      if (dataTime >= cutoffTime) {
-        startIndex = i;
-      } else {
-        break;
-      }
-    }
-
-    const startPercent = (startIndex / chartData.length) * 100;
-    console.log('📊 Calculated initial zoom range:', [startPercent, 100], 'based on most recent data');
-    return [startPercent, 100];
-  }, [chartData, selectedTimeWindow]);
-
-  // Get the zoom range to use (current zoom if available, otherwise initial)
+  // Zoom range (dataZoom percent of the time axis) derived from the absolute-time viewport, so it
+  // survives older chunks being prepended (the axis extent changes, the visible times do not).
+  // currentZoom / isInitialRender stay as dependencies: changing them forces a recompute
+  // (e.g. "Jump to Now" resets the viewport ref and bumps currentZoom).
   const activeZoomRange = useMemo(() => {
-    if (currentZoom && !isInitialRender) {
-      console.log('📊 Using current zoom:', currentZoom);
-      return [currentZoom.start, currentZoom.end];
-    }
-    console.log('📊 Using initial zoom range:', initialZoomRange);
-    return initialZoomRange;
-  }, [currentZoom, isInitialRender, initialZoomRange]);
+    if (!chartData || chartData.length < 2) return [0, 100] as [number, number];
+    const first = new Date(chartData[0].timestamp).getTime();
+    const last = new Date(chartData[chartData.length - 1].timestamp).getTime();
+    const vp = resolveViewport(viewportRef.current, hoursToMs(selectedTimeWindow), first, last);
+    return viewportToPercent(vp, first, last);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartData, selectedTimeWindow, currentZoom, isInitialRender, viewportRef]);
+
+  // Kept for API compatibility: the default (newest window) range.
+  const initialZoomRange = activeZoomRange;
 
   return {
     initialZoomRange,

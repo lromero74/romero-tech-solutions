@@ -13,6 +13,8 @@ test('route table RBAC: view to read, manage.alert_rules.enable to write', () =>
     ['put', '/settings', 'manage.alert_rules.enable'],
     ['get', '/statistical', 'view.alert_incidents.enable'],
     ['put', '/statistical', 'manage.alert_rules.enable'],
+    ['get', '/escalation', 'view.alert_incidents.enable'],
+    ['put', '/escalation', 'manage.alert_rules.enable'],
   ]);
 });
 
@@ -59,4 +61,21 @@ test('statistical GET returns defaults when no row; PUT validates (400, no DB) a
   const ok = mk([{ setting_value: { ...body, sustainedMinutes: 15, clientVisible: false } }]);
   res = mkRes(); await ok.putStatSettings({ body }, res);
   assert.equal(res.code, 200); assert.equal(res.body.data.enabled, false); assert.equal(res.body.data.sigmaWarn, 3.5);
+});
+
+test('escalation switch: GET defaults OFF (no row / garbage row); PUT validates (400, no DB) and saves', async () => {
+  let res = mkRes(); await mk([]).getEscalationSettings({}, res);
+  assert.deepEqual(res.body.data, { enabled: false });
+  res = mkRes(); await mk([{ setting_value: { enabled: 'yes' } }]).getEscalationSettings({}, res);
+  assert.deepEqual(res.body.data, { enabled: false });
+  let queried = 0;
+  const h = buildHandlers({ getPool: async () => ({ query: async () => { queried++; return { rows: [] }; } }), svc: realSvc });
+  for (const body of [undefined, {}, { enabled: 'true' }, { enabled: true, extra: 1 }, [true]]) {
+    res = mkRes(); await h.putEscalationSettings({ body }, res);
+    assert.equal(res.code, 400, JSON.stringify(body)); assert.equal(res.body.code, 'INVALID_SETTINGS');
+  }
+  assert.equal(queried, 0);
+  const ok = mk([{ setting_value: { enabled: true } }]);
+  res = mkRes(); await ok.putEscalationSettings({ body: { enabled: true } }, res);
+  assert.equal(res.code, 200); assert.deepEqual(res.body.data, { enabled: true });
 });

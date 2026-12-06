@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { AlertTriangle, Plus, Edit2, Trash2, Clock, Users, Bell } from 'lucide-react';
 import { themeClasses } from '../../contexts/ThemeContext';
-import api from '../../services/apiService';
+import { apiService as api } from '../../services/apiService';
+import { usePermission } from '../../hooks/usePermission';
 import EscalationPolicyEditorModal from './EscalationPolicyEditorModal';
 
 interface EscalationStep {
@@ -26,6 +27,8 @@ interface EscalationPolicy {
 }
 
 const EscalationPolicyManager: React.FC = () => {
+  const { checkPermission } = usePermission();
+  const canManage = checkPermission('escalation_policies.manage');
   const [policies, setPolicies] = useState<EscalationPolicy[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -39,8 +42,8 @@ const EscalationPolicyManager: React.FC = () => {
   const loadPolicies = async () => {
     try {
       setLoading(true);
-      const response = await api.get('/admin/alerts/escalation-policies');
-      setPolicies(response.data.data || []);
+      const response = await api.get<{ data?: EscalationPolicy[] }>('/admin/alerts/escalation-policies');
+      setPolicies(Array.isArray(response?.data) ? response.data : []);
       setError(null);
     } catch (err: any) {
       console.error('Failed to load escalation policies:', err);
@@ -119,10 +122,10 @@ const EscalationPolicyManager: React.FC = () => {
 
   if (loading) {
     return (
-      <div className={`flex items-center justify-center p-8 ${themeClasses.cardBg} rounded-lg`}>
+      <div className={`flex items-center justify-center p-8 ${themeClasses.bg.card} rounded-lg`}>
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className={themeClasses.text}>Loading escalation policies...</p>
+          <p className={themeClasses.text.primary}>Loading escalation policies...</p>
         </div>
       </div>
     );
@@ -147,14 +150,15 @@ const EscalationPolicyManager: React.FC = () => {
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h2 className={`text-2xl font-bold ${themeClasses.text}`}>
+          <h2 className={`text-2xl font-bold ${themeClasses.text.primary}`}>
             <AlertTriangle className="inline-block w-6 h-6 mr-2" />
             Alert Escalation Policies
           </h2>
-          <p className={`mt-1 text-sm ${themeClasses.mutedText}`}>
+          <p className={`mt-1 text-sm ${themeClasses.text.tertiary}`}>
             Configure automatic escalation rules for unacknowledged alerts
           </p>
         </div>
+        {canManage && (
         <button
           onClick={handleCreatePolicy}
           className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
@@ -162,29 +166,32 @@ const EscalationPolicyManager: React.FC = () => {
           <Plus className="w-4 h-4 mr-2" />
           New Policy
         </button>
+        )}
       </div>
 
       {/* Policies List */}
       {policies.length === 0 ? (
-        <div className={`${themeClasses.cardBg} p-12 rounded-lg border ${themeClasses.border} text-center`}>
-          <AlertTriangle className={`w-16 h-16 mx-auto mb-4 ${themeClasses.mutedText}`} />
-          <h3 className={`text-lg font-semibold ${themeClasses.text} mb-2`}>No Escalation Policies</h3>
-          <p className={`${themeClasses.mutedText} mb-4`}>
+        <div className={`${themeClasses.bg.card} p-12 rounded-lg border ${themeClasses.border.primary} text-center`}>
+          <AlertTriangle className={`w-16 h-16 mx-auto mb-4 ${themeClasses.text.tertiary}`} />
+          <h3 className={`text-lg font-semibold ${themeClasses.text.primary} mb-2`}>No Escalation Policies</h3>
+          <p className={`${themeClasses.text.tertiary} mb-4`}>
             You don't have any escalation policies yet. Create one to automatically escalate unacknowledged alerts.
           </p>
+          {canManage && (
           <button
             onClick={handleCreatePolicy}
             className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
           >
             Create Your First Policy
           </button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
           {policies.map((policy) => (
             <div
               key={policy.id}
-              className={`${themeClasses.cardBg} p-6 rounded-lg border ${themeClasses.border} ${
+              className={`${themeClasses.bg.card} p-6 rounded-lg border ${themeClasses.border.primary} ${
                 !policy.enabled ? 'opacity-60' : ''
               }`}
             >
@@ -192,7 +199,7 @@ const EscalationPolicyManager: React.FC = () => {
                 <div className="flex-1">
                   {/* Title and Status */}
                   <div className="flex items-center gap-3 mb-3">
-                    <h3 className={`text-lg font-semibold ${themeClasses.text}`}>
+                    <h3 className={`text-lg font-semibold ${themeClasses.text.primary}`}>
                       {policy.policy_name}
                     </h3>
                     {!policy.enabled && (
@@ -204,23 +211,23 @@ const EscalationPolicyManager: React.FC = () => {
 
                   {/* Description */}
                   {policy.description && (
-                    <p className={`text-sm ${themeClasses.mutedText} mb-4`}>{policy.description}</p>
+                    <p className={`text-sm ${themeClasses.text.tertiary} mb-4`}>{policy.description}</p>
                   )}
 
                   {/* Trigger Conditions */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                     <div>
-                      <p className={`text-xs font-medium ${themeClasses.mutedText} mb-2`}>TRIGGER SEVERITIES</p>
+                      <p className={`text-xs font-medium ${themeClasses.text.tertiary} mb-2`}>TRIGGER SEVERITIES</p>
                       <div className="flex flex-wrap gap-1">
-                        {getSeverityBadges(policy.trigger_severity)}
+                        {getSeverityBadges(policy.trigger_severity || [])}
                       </div>
                     </div>
 
                     <div>
-                      <p className={`text-xs font-medium ${themeClasses.mutedText} mb-2`}>TRIGGER AFTER</p>
+                      <p className={`text-xs font-medium ${themeClasses.text.tertiary} mb-2`}>TRIGGER AFTER</p>
                       <div className="flex items-center">
                         <Clock className="w-4 h-4 text-gray-500 mr-2" />
-                        <span className={`text-sm ${themeClasses.text}`}>
+                        <span className={`text-sm ${themeClasses.text.primary}`}>
                           {policy.trigger_after_minutes} minutes unacknowledged
                         </span>
                       </div>
@@ -229,14 +236,14 @@ const EscalationPolicyManager: React.FC = () => {
 
                   {/* Escalation Steps */}
                   <div>
-                    <p className={`text-xs font-medium ${themeClasses.mutedText} mb-2`}>ESCALATION STEPS</p>
+                    <p className={`text-xs font-medium ${themeClasses.text.tertiary} mb-2`}>ESCALATION STEPS</p>
                     <div className="space-y-2">
-                      {policy.escalation_steps
+                      {[...(policy.escalation_steps || [])]
                         .sort((a, b) => a.order - b.order)
                         .map((step, index) => (
                           <div
                             key={step.order}
-                            className={`${themeClasses.cardBg} border ${themeClasses.border} rounded p-3`}
+                            className={`${themeClasses.bg.card} border ${themeClasses.border.primary} rounded p-3`}
                           >
                             <div className="flex items-start justify-between">
                               <div className="flex-1">
@@ -245,7 +252,7 @@ const EscalationPolicyManager: React.FC = () => {
                                     Step {step.order}
                                   </span>
                                   {step.wait_minutes > 0 && (
-                                    <span className={`text-xs ${themeClasses.mutedText}`}>
+                                    <span className={`text-xs ${themeClasses.text.tertiary}`}>
                                       after {step.wait_minutes} min
                                     </span>
                                   )}
@@ -287,7 +294,7 @@ const EscalationPolicyManager: React.FC = () => {
 
                   {/* Created Info */}
                   {policy.created_by_name && (
-                    <p className={`text-xs ${themeClasses.mutedText} mt-3`}>
+                    <p className={`text-xs ${themeClasses.text.tertiary} mt-3`}>
                       Created by {policy.created_by_name} on{' '}
                       {new Date(policy.created_at).toLocaleDateString()}
                     </p>
@@ -295,7 +302,7 @@ const EscalationPolicyManager: React.FC = () => {
                 </div>
 
                 {/* Actions */}
-                <div className="flex gap-2 ml-4">
+                {canManage && (<div className="flex gap-2 ml-4">
                   <button
                     onClick={() => handleEditPolicy(policy)}
                     className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded"
@@ -310,7 +317,7 @@ const EscalationPolicyManager: React.FC = () => {
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
-                </div>
+                </div>)}
               </div>
             </div>
           ))}

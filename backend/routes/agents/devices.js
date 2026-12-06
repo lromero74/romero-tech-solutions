@@ -6,6 +6,7 @@ import { query } from '../../config/database.js';
 import { authenticateAgent } from '../../middleware/agentAuthMiddleware.js';
 import { authMiddleware, requireEmployee } from '../../middleware/authMiddleware.js';
 import meshcentralService from '../../services/meshcentralService.js';
+import { createMetricsHistoryHandler } from './metricsHistory.js';
 
 const router = express.Router();
 
@@ -533,132 +534,7 @@ router.delete('/:agent_id', authMiddleware, async (req, res) => {
  *
  * Returns time-series metrics data for charting
  */
-router.get('/:agent_id/metrics/history', authMiddleware, async (req, res) => {
-  try {
-    const { agent_id } = req.params;
-    const { hours = 24, metric_type } = req.query;
-    const isEmployee = req.user.role !== 'customer' && req.user.role !== 'client';
-
-    // Verify access to this agent
-    let accessCheckQuery = `
-      SELECT business_id FROM agent_devices
-      WHERE id = $1 AND soft_delete = false
-    `;
-    const accessParams = [agent_id];
-
-    if (!isEmployee) {
-      accessCheckQuery += ' AND business_id = $2';
-      accessParams.push(req.user.business_id);
-    }
-
-    const accessResult = await query(accessCheckQuery, accessParams);
-
-    if (accessResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Agent not found or access denied',
-        code: 'AGENT_NOT_FOUND'
-      });
-    }
-
-    // Determine aggregation interval based on time range for performance optimization
-    // This reduces payload size by 93-98% for longer time ranges
-    const hoursInt = parseInt(hours);
-    let aggregationInterval = null;
-    let expectedPoints = 0;
-
-    if (hoursInt <= 24) {
-      // 1-24 hours: Raw 1-minute data (up to 1,440 points)
-      aggregationInterval = null;
-      expectedPoints = hoursInt * 60;
-    } else if (hoursInt <= 168) {
-      // 1-7 days: 5-minute averages (up to 2,016 points for 7 days)
-      aggregationInterval = '5 minutes';
-      expectedPoints = (hoursInt * 60) / 5;
-    } else {
-      // 7-30 days: 15-minute averages (up to 2,880 points for 30 days)
-      aggregationInterval = '15 minutes';
-      expectedPoints = (hoursInt * 60) / 15;
-    }
-
-    // Fetch metrics history with intelligent aggregation
-    // Only select columns needed for charts (cpu_percent, memory_percent, disk_percent)
-    // This reduces payload from 70+ columns to just 4 columns
-    let metricsQuery;
-
-    if (aggregationInterval) {
-      // Aggregated data with time-bucketing using date_bin() for custom intervals
-      metricsQuery = `
-        SELECT
-          date_bin('${aggregationInterval}'::interval, collected_at, TIMESTAMP '2000-01-01') as collected_at,
-          ROUND(AVG(cpu_percent)::numeric, 2) as cpu_percent,
-          ROUND(AVG(memory_percent)::numeric, 2) as memory_percent,
-          ROUND(AVG(disk_percent)::numeric, 2) as disk_percent
-        FROM agent_metrics
-        WHERE agent_device_id = $1
-          AND collected_at >= NOW() - INTERVAL '${hoursInt} hours'
-        GROUP BY date_bin('${aggregationInterval}'::interval, collected_at, TIMESTAMP '2000-01-01')
-        ORDER BY collected_at ASC
-      `;
-    } else {
-      // Raw data for short time ranges (1-24 hours) - return ALL columns for full metric display
-      metricsQuery = `
-        SELECT *
-        FROM agent_metrics
-        WHERE agent_device_id = $1
-          AND collected_at >= NOW() - INTERVAL '${hoursInt} hours'
-        ORDER BY collected_at ASC
-      `;
-    }
-
-    const metricsResult = await query(metricsQuery, [agent_id]);
-
-    // If using aggregation, also fetch the latest full metric for overview display
-    // (aggregated data doesn't include patch status, EOL info, disk health, etc.)
-    let latestMetric = null;
-    if (aggregationInterval) {
-      const latestMetricResult = await query(
-        `SELECT * FROM agent_metrics
-         WHERE agent_device_id = $1
-         ORDER BY collected_at DESC
-         LIMIT 1`,
-        [agent_id]
-      );
-      latestMetric = latestMetricResult.rows[0] || null;
-    }
-
-    // Log performance metrics for monitoring
-    const actualPoints = metricsResult.rows.length;
-    const reductionPercent = expectedPoints > 0
-      ? Math.round((1 - actualPoints / (hoursInt * 60)) * 100)
-      : 0;
-
-    logger.debug(`📊 Metrics query for agent ${agent_id}: ${hoursInt}h range, ` +
-                `${aggregationInterval ? aggregationInterval + ' aggregation' : 'raw data'}, ` +
-                `${actualPoints} points returned (${reductionPercent}% reduction)`);
-
-
-    res.json({
-      success: true,
-      data: {
-        metrics: metricsResult.rows,
-        latest_metric: latestMetric, // Full metric data for overview (null if no aggregation)
-        count: metricsResult.rows.length,
-        time_range_hours: hoursInt,
-        aggregation_interval: aggregationInterval || 'raw',
-        payload_reduction_percent: reductionPercent
-      }
-    });
-
-  } catch (error) {
-    logger.error('Get metrics history error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to fetch metrics history',
-      error: process.env.NODE_ENV === 'development' ? error.message : undefined
-    });
-  }
-});
+router.get('/:agent_id/metrics/history', authMiddleware, createMetricsHistoryHandler({ query, logger }));
 
 /**
  * Get Agent Alert History

@@ -212,6 +212,16 @@ export interface EventLog {
   event_data?: Record<string, unknown>;
 }
 
+export interface AgentMetricsRangeData {
+  metrics: AgentMetric[];
+  count: number;
+  range: { from: string; to: string };
+  aggregation_interval: string;
+  bucket_seconds: number;
+  earliest_available: string | null;
+  latest_available: string | null;
+}
+
 export interface AgentMetric {
   id?: string;
   agent_device_id?: string;
@@ -534,6 +544,22 @@ class AgentService {
     const params: Record<string, string> = { hours: hours.toString() };
     if (metricType) params.metric_type = metricType;
 
+    return apiService.get(`/agents/${agentId}/metrics/history`, { params });
+  }
+
+  /**
+   * Metrics for an absolute window ending (exclusive) at `before`, spanning `hours`.
+   * The server picks the bucket size from the span, clamps to the device's data and
+   * reports earliest_available / latest_available / bucket_seconds.
+   */
+  async getAgentMetricsRange(
+    agentId: string,
+    range: { before: string; hours: number }
+  ): Promise<ApiResponse<AgentMetricsRangeData>> {
+    const params: Record<string, string> = {
+      before: range.before,
+      hours: Math.round(range.hours).toString(),
+    };
     return apiService.get(`/agents/${agentId}/metrics/history`, { params });
   }
 

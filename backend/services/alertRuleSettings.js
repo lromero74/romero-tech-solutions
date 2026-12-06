@@ -149,3 +149,60 @@ export async function saveStatSettings(queryFn, input) {
   resetStatSettingsCache();
   return { ok: true, value: normalizeStoredStat(res.rows[0]?.setting_value ?? merged) };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Alert escalation master switch: system_settings key 'alert_escalation' = {"enabled": bool}.
+// Seeded OFF (migration 102). Unlike the switches above this one fails CLOSED: a missing/invalid
+// row or a read error means OFF, because turning it on emails/SMSes staff.
+// ---------------------------------------------------------------------------------------------
+
+export const ESC_SETTING_KEY = 'alert_escalation';
+export const ESC_DEFAULTS = Object.freeze({ enabled: false });
+
+let escCache = null;
+export function resetEscalationSettingsCache() { escCache = null; }
+
+export function validateEscalationInput(input) {
+  if (!isPlainObject(input)) return { ok: false, errors: ['value must be an object'] };
+  const errors = [];
+  for (const k of Object.keys(input)) if (k !== 'enabled') errors.push(`unexpected key: ${k}`);
+  if (!('enabled' in input)) errors.push('missing key: enabled');
+  else if (typeof input.enabled !== 'boolean') errors.push('enabled must be a boolean');
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, settings: { enabled: input.enabled } };
+}
+
+export async function readEscalationSettings(queryFn) {
+  const res = await queryFn('SELECT setting_value FROM system_settings WHERE setting_key = $1', [ESC_SETTING_KEY]);
+  if (!res.rows || !res.rows[0]) return { ...ESC_DEFAULTS };
+  const v = validateEscalationInput(parseJson(res.rows[0].setting_value));
+  return v.ok ? v.settings : { ...ESC_DEFAULTS };
+}
+
+/** Cached read for the escalation worker. Never throws: errors fail CLOSED (OFF, not cached). */
+export async function getEscalationSettings(queryFn, now = Date.now()) {
+  if (escCache && escCache.expires > now) return { ...escCache.value };
+  try {
+    const value = await readEscalationSettings(queryFn);
+    escCache = { value, expires: now + CACHE_TTL_MS };
+    return { ...value };
+  } catch (err) {
+    console.warn(`alertRuleSettings: alert_escalation read failed, treating escalation as OFF: ${err.message}`);
+    return { ...ESC_DEFAULTS };
+  }
+}
+
+export async function saveEscalationSettings(queryFn, input) {
+  const v = validateEscalationInput(input);
+  if (!v.ok) return v;
+  const res = await queryFn(
+    `INSERT INTO system_settings (setting_key, setting_value, setting_type, description)
+     VALUES ($1, $2::jsonb, 'alerts', 'Alert escalation master switch: enabled runs escalation policies (emails/SMS staff). Default off.')
+     ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = NOW()
+     RETURNING setting_value`,
+    [ESC_SETTING_KEY, JSON.stringify(v.settings)]
+  );
+  resetEscalationSettingsCache();
+  const stored = validateEscalationInput(parseJson(res.rows[0]?.setting_value));
+  return { ok: true, value: stored.ok ? stored.settings : v.settings };
+}

@@ -30,6 +30,12 @@ export const buildHandlers = (deps = {}) => {
       const out = await s.saveStatSettings(await qfn(gp), req.body);
       if (!out.ok) return fail(res, 400, 'Invalid settings', 'INVALID_SETTINGS', { errors: out.errors });
       return res.json({ success: true, data: out.value });
+    }),
+    getEscalationSettings: wrap(async (req, res) => res.json({ success: true, data: await s.readEscalationSettings(await qfn(gp)) })),
+    putEscalationSettings: wrap(async (req, res) => {
+      const out = await s.saveEscalationSettings(await qfn(gp), req.body);
+      if (!out.ok) return fail(res, 400, 'Invalid settings', 'INVALID_SETTINGS', { errors: out.errors });
+      return res.json({ success: true, data: out.value });
     })
   };
 };
@@ -39,7 +45,9 @@ export const ROUTE_TABLE = [
   ['get', '/settings', 'view.alert_incidents.enable', 'getSettings'],
   ['put', '/settings', 'manage.alert_rules.enable', 'putSettings'],
   ['get', '/statistical', 'view.alert_incidents.enable', 'getStatSettings'],
-  ['put', '/statistical', 'manage.alert_rules.enable', 'putStatSettings']
+  ['put', '/statistical', 'manage.alert_rules.enable', 'putStatSettings'],
+  ['get', '/escalation', 'view.alert_incidents.enable', 'getEscalationSettings'],
+  ['put', '/escalation', 'manage.alert_rules.enable', 'putEscalationSettings']
 ];
 
 const router = express.Router();

@@ -10,6 +10,7 @@ import { alertConfigService } from '../../services/alertConfigService.js';
 import { alertHistoryService } from '../../services/alertHistoryService.js';
 import { subscriberManagementService } from '../../services/subscriberManagementService.js';
 import { query } from '../../config/database.js';
+import { buildEscalationPolicyHandlers } from './escalationPolicyHandlers.js';
 
 const router = express.Router();
 
@@ -811,161 +812,16 @@ router.get('/notifications/stats', requirePermission('alert_notifications.view_a
 // ESCALATION POLICIES
 // ============================================================================
 
-/**
- * GET /api/admin/alerts/escalation-policies
- * Get all escalation policies
- */
-router.get('/escalation-policies', requirePermission('escalation_policies.view'), async (req, res) => {
-  try {
-    const result = await query(`
-      SELECT * FROM alert_escalation_policies
-      ORDER BY created_at DESC
-    `);
+const escalationPolicyHandlers = buildEscalationPolicyHandlers({ query });
 
-    res.json({
-      success: true,
-      data: result.rows,
-      count: result.rows.length
-    });
-  } catch (error) {
-    console.error('Error fetching escalation policies:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to fetch escalation policies',
-      error: error.message
-    });
-  }
-});
+/** GET /api/admin/alerts/escalation-policies - list (steps normalised, trigger_severity mirrors severity_levels) */
+router.get('/escalation-policies', requirePermission('escalation_policies.view'), escalationPolicyHandlers.list);
 
-/**
- * POST /api/admin/alerts/escalation-policies
- * Create new escalation policy
- */
-router.post('/escalation-policies', requirePermission('escalation_policies.manage'), async (req, res) => {
-  try {
-    const {
-      policy_name,
-      description,
-      trigger_after_minutes,
-      severity_levels,
-      escalate_to_role_ids,
-      escalate_to_employee_ids,
-      use_email,
-      use_sms,
-      use_phone_call,
-      max_escalations,
-      escalation_interval_minutes
-    } = req.body;
+/** POST /api/admin/alerts/escalation-policies - create (body validated in escalationPolicyHandlers.js) */
+router.post('/escalation-policies', requirePermission('escalation_policies.manage'), escalationPolicyHandlers.create);
 
-    const sql = `
-      INSERT INTO alert_escalation_policies (
-        policy_name, description, trigger_after_minutes, severity_levels,
-        escalate_to_role_ids, escalate_to_employee_ids,
-        use_email, use_sms, use_phone_call,
-        max_escalations, escalation_interval_minutes,
-        created_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-      RETURNING *
-    `;
-
-    const result = await query(sql, [
-      policy_name,
-      description,
-      trigger_after_minutes,
-      severity_levels,
-      escalate_to_role_ids,
-      escalate_to_employee_ids || null,
-      use_email,
-      use_sms,
-      use_phone_call || false,
-      max_escalations,
-      escalation_interval_minutes,
-      req.user.id
-    ]);
-
-    res.status(201).json({
-      success: true,
-      message: 'Escalation policy created successfully',
-      data: result.rows[0]
-    });
-  } catch (error) {
-    console.error('Error creating escalation policy:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to create escalation policy',
-      error: error.message
-    });
-  }
-});
-
-/**
- * PUT /api/admin/alerts/escalation-policies/:id
- * Update escalation policy
- */
-router.put('/escalation-policies/:id', requirePermission('escalation_policies.manage'), async (req, res) => {
-  try {
-    const { id } = req.params;
-    const updates = req.body;
-
-    const allowedFields = [
-      'description', 'trigger_after_minutes', 'severity_levels',
-      'escalate_to_role_ids', 'escalate_to_employee_ids',
-      'use_email', 'use_sms', 'use_phone_call',
-      'max_escalations', 'escalation_interval_minutes', 'enabled'
-    ];
-
-    const setClauses = [];
-    const values = [];
-    let paramCount = 1;
-
-    for (const [field, value] of Object.entries(updates)) {
-      if (allowedFields.includes(field)) {
-        setClauses.push(`${field} = $${paramCount}`);
-        values.push(value);
-        paramCount++;
-      }
-    }
-
-    if (setClauses.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'No valid fields to update'
-      });
-    }
-
-    setClauses.push(`updated_at = NOW()`);
-    values.push(parseInt(id));
-
-    const sql = `
-      UPDATE alert_escalation_policies
-      SET ${setClauses.join(', ')}
-      WHERE id = $${paramCount}
-      RETURNING *
-    `;
-
-    const result = await query(sql, values);
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Escalation policy not found'
-      });
-    }
-
-    res.json({
-      success: true,
-      message: 'Escalation policy updated successfully',
-      data: result.rows[0]
-    });
-  } catch (error) {
-    console.error('Error updating escalation policy:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to update escalation policy',
-      error: error.message
-    });
-  }
-});
+/** PUT /api/admin/alerts/escalation-policies/:id - update */
+router.put('/escalation-policies/:id', requirePermission('escalation_policies.manage'), escalationPolicyHandlers.update);
 
 /**
  * DELETE /api/admin/alerts/escalation-policies/:id

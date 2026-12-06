@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import ReactECharts from 'echarts-for-react';
 import { themeClasses, useTheme } from '../../../contexts/ThemeContext';
+import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageContext';
 import type { MetricsChartEChartsProps } from './types';
 
 // Hooks
@@ -9,6 +10,7 @@ import { useChartData } from './hooks/useChartData';
 import { useOscillatorHeights } from './hooks/useOscillatorHeights';
 import { useChartResize } from './hooks/useChartResize';
 import { useChartEffects } from './hooks/useChartEffects';
+import { useHistoryPaging } from './hooks/useHistoryPaging';
 
 // Components
 import { ChartHeader } from './components/ChartHeader';
@@ -20,6 +22,12 @@ import { ConfluenceAlerts } from './components/ConfluenceAlerts';
 
 // Utils
 import { buildChartOption } from './utils/buildChartOption';
+import {
+  applyWindowWidth,
+  hoursToMs,
+  percentToViewport,
+  type Viewport,
+} from '../../../utils/metricsHistoryPaging';
 
 const MetricsChartECharts: React.FC<MetricsChartEChartsProps> = ({
   data,
@@ -35,10 +43,14 @@ const MetricsChartECharts: React.FC<MetricsChartEChartsProps> = ({
   indicatorOverlay = null,
   agentId,
   resourceType,
+  historyPaging,
 }) => {
   const { isDark } = useTheme();
+  const { t } = useOptionalClientLanguage();
   const [containerWidth, setContainerWidth] = React.useState<number>(0);
   const chartRef = React.useRef<ReactECharts>(null);
+  // Visible window in absolute time (survives older chunks being prepended). null = follow newest data.
+  const viewportRef = React.useRef<Viewport | null>(null);
 
   // Initialize all state (with persistence if agentId and resourceType are provided)
   const chartState = useChartState({ initialHeight: height, agentId, resourceType });
@@ -94,7 +106,18 @@ const MetricsChartECharts: React.FC<MetricsChartEChartsProps> = ({
     chartData: chartDataResults.chartData,
     currentZoom: chartState.currentZoom,
     isInitialRender: chartState.isInitialRender,
+    viewportRef,
   });
+
+  // Older-history paging: asks the parent for older chunks when the left edge nears the boundary
+  const { scheduleCheck: scheduleHistoryCheck } = useHistoryPaging({
+    paging: historyPaging,
+    chartData: chartDataResults.chartData,
+    selectedTimeWindow: chartState.selectedTimeWindow,
+    viewportRef,
+  });
+  const chartDataRef = React.useRef(chartDataResults.chartData);
+  chartDataRef.current = chartDataResults.chartData;
 
   // Track container width for dynamic candle sizing
   React.useEffect(() => {
@@ -152,6 +175,8 @@ const MetricsChartECharts: React.FC<MetricsChartEChartsProps> = ({
         const startTime = targetTime - windowMs;
         const endTime = targetTime + windowMs;
 
+        // Absolute-time viewport (the chart derives dataZoom percentages from it)
+        viewportRef.current = { startMs: startTime, endMs: endTime, follow: false };
         chartState.setCurrentZoom({
           start: startTime,
           end: endTime,
@@ -249,9 +274,17 @@ const MetricsChartECharts: React.FC<MetricsChartEChartsProps> = ({
   // Memoize chart events
   const onChartEvents = useMemo(() => ({
     dataZoom: (params: any) => {
-      // ECharts handles zoom internally
+      // ECharts applies the zoom itself; we only remember the visible window in absolute time so
+      // rebuilds (live data, prepended older chunks) keep it, and check whether to load older data.
+      const z = params && Array.isArray(params.batch) ? params.batch[0] : params;
+      const data = chartDataRef.current;
+      if (!z || typeof z.start !== 'number' || typeof z.end !== 'number' || data.length < 2) return;
+      const first = new Date(data[0].timestamp).getTime();
+      const last = new Date(data[data.length - 1].timestamp).getTime();
+      viewportRef.current = percentToViewport(z.start, z.end, first, last);
+      scheduleHistoryCheck();
     },
-  }), []);
+  }), [scheduleHistoryCheck]);
 
   // Memoize the chart element
   const chartElement = useMemo(() => (
@@ -284,35 +317,22 @@ const MetricsChartECharts: React.FC<MetricsChartEChartsProps> = ({
     chartState.setActiveIndicators(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
+  // Time window buttons mean "visible width": keep the right edge, set the width
+  const handleTimeWindowChange = (windowHours: number) => {
+    const data = chartDataRef.current;
+    if (data.length > 0) {
+      const last = new Date(data[data.length - 1].timestamp).getTime();
+      viewportRef.current = applyWindowWidth(viewportRef.current, hoursToMs(windowHours), last);
+    }
+    chartState.setSelectedTimeWindow(windowHours);
+  };
+
   // Handle jump to now
   const handleJumpToNow = () => {
-    console.log('🕐 Jump to Now clicked');
-
-    // Calculate the zoom range for the most recent data
-    if (chartDataResults.chartData.length > 0) {
-      const mostRecentDataTime = new Date(chartDataResults.chartData[chartDataResults.chartData.length - 1].timestamp);
-      const cutoffTime = new Date(mostRecentDataTime.getTime() - chartState.selectedTimeWindow * 60 * 60 * 1000);
-
-      let startIndex = 0;
-      for (let i = chartDataResults.chartData.length - 1; i >= 0; i--) {
-        const dataTime = new Date(chartDataResults.chartData[i].timestamp);
-        if (dataTime >= cutoffTime) {
-          startIndex = i;
-        } else {
-          break;
-        }
-      }
-
-      const startPercent = (startIndex / chartDataResults.chartData.length) * 100;
-      console.log('📊 Jump to Now: Calculated zoom range:', [startPercent, 100]);
-
-      // Set the zoom to show the most recent data within the selected time window
-      chartState.setCurrentZoom({
-        start: startPercent,
-        end: 100,
-      });
-      chartState.setIsInitialRender(false);
-    }
+    // Back to following the newest data with the selected width
+    viewportRef.current = null;
+    chartState.setCurrentZoom({ start: 0, end: 100 }); // bumps state so the zoom range is recomputed
+    chartState.setIsInitialRender(false);
   };
 
   // Early returns for edge cases
@@ -351,7 +371,7 @@ const MetricsChartECharts: React.FC<MetricsChartEChartsProps> = ({
         candlestickPeriod={chartState.candlestickPeriod}
         onCandlestickPeriodChange={chartState.setCandlestickPeriod}
         selectedTimeWindow={chartState.selectedTimeWindow}
-        onTimeWindowChange={chartState.setSelectedTimeWindow}
+        onTimeWindowChange={handleTimeWindowChange}
         activeIndicators={chartState.activeIndicators}
         showIndicatorsMenu={chartState.showIndicatorsMenu}
         onToggleIndicatorsMenu={handleToggleIndicatorsMenu}
@@ -373,14 +393,33 @@ const MetricsChartECharts: React.FC<MetricsChartEChartsProps> = ({
       )}
 
       {/* Chart */}
-      <ChartContainer
-        chartElement={chartElement}
-        chartContainerRef={chartState.chartContainerRef}
-        activeIndicators={chartState.activeIndicators}
-        oscillatorHeights={chartState.oscillatorHeights}
-        isDragging={chartState.isDragging}
-        handleResizeMouseDown={handleResizeMouseDown}
-      />
+      <div className="relative">
+        <ChartContainer
+          chartElement={chartElement}
+          chartContainerRef={chartState.chartContainerRef}
+          activeIndicators={chartState.activeIndicators}
+          oscillatorHeights={chartState.oscillatorHeights}
+          isDragging={chartState.isDragging}
+          handleResizeMouseDown={handleResizeMouseDown}
+        />
+        {/* Older-history status at the left edge (does not intercept pointer events) */}
+        {historyPaging && (historyPaging.isLoading || historyPaging.failed) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`absolute left-2 top-2 z-10 flex items-center gap-2 rounded px-2 py-1 text-xs pointer-events-none ${themeClasses.bg.card} ${themeClasses.text.secondary} ${themeClasses.shadow.md}`}
+          >
+            {historyPaging.isLoading && (
+              <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            )}
+            <span>
+              {historyPaging.isLoading
+                ? t('agentDetails.chart.loadingOlder', undefined, 'Loading older data...')
+                : t('agentDetails.chart.loadOlderFailed', undefined, 'Could not load older data. Pan again to retry.')}
+            </span>
+          </div>
+        )}
+      </div>
 
       {/* Bottom Stats Bar */}
       <BottomStatsBar

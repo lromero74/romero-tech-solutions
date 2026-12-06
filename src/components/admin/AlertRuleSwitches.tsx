@@ -11,10 +11,13 @@ interface Envelope<T> { success: boolean; data?: T; message?: string; errors?: s
 
 const ENDPOINT = '/admin/alert-rules/settings';
 const STAT_ENDPOINT = '/admin/alert-rules/statistical';
+const ESC_ENDPOINT = '/admin/alert-rules/escalation';
 const RULES: Array<{ key: keyof AlertRuleSettings; label: string; help: string }> = [
   { key: 'backupEnabled', label: 'Backup issue alerts', help: 'Alert when a monitored device reports failing backup jobs.' },
   { key: 'certificateEnabled', label: 'Certificate expiry alerts', help: 'Alert when a certificate on a device is about to expire or has expired.' },
 ];
+
+const isEsc = (v: unknown): v is { enabled: boolean } => !!v && typeof (v as { enabled: unknown }).enabled === 'boolean';
 
 const isStat = (v: unknown): v is StatisticalAlertSettings =>
   !!v && typeof (v as StatisticalAlertSettings).enabled === 'boolean'
@@ -31,6 +34,8 @@ const AlertRuleSwitches: React.FC = () => {
   const [stat, setStat] = useState<StatisticalAlertSettings | null>(null);
   const [sigmaWarn, setSigmaWarn] = useState('');
   const [sigmaCritical, setSigmaCritical] = useState('');
+  const [esc, setEsc] = useState<{ enabled: boolean } | null>(null);
+  const [escLoadFailed, setEscLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,7 +52,25 @@ const AlertRuleSwitches: React.FC = () => {
       .catch((e) => setError(errMsg(e, 'Could not load alert switches')));
   }, [canView]);
 
+  // Escalation master switch loads on its own so a failure never hides the other switches. Fail-safe: unknown => shown OFF, no toggle.
+  useEffect(() => {
+    if (!canView) return;
+    apiService.get<Envelope<{ enabled: boolean }>>(ESC_ENDPOINT)
+      .then((r) => { if (isEsc(r.data)) setEsc({ enabled: r.data.enabled }); })
+      .catch(() => setEscLoadFailed(true));
+  }, [canView]);
+
   if (!canView) return null;
+
+  const saveEsc = async (enabled: boolean) => {
+    if (!canManage) return;
+    setBusy(true); setError(null);
+    try {
+      const res = await apiService.put<Envelope<{ enabled: boolean }>>(ESC_ENDPOINT, { enabled });
+      if (isEsc(res.data)) setEsc({ enabled: res.data.enabled });
+    } catch (e) { setError(errMsg(e, 'Could not save escalation switch')); }
+    finally { setBusy(false); }
+  };
 
   const toggle = async (key: keyof AlertRuleSettings) => {
     if (!settings || !canManage) return;
@@ -136,6 +159,27 @@ const AlertRuleSwitches: React.FC = () => {
               </button>
             </div>
           )}
+        </div>
+      )}
+      {(esc || escLoadFailed) && (
+        <div data-testid="alert-escalation" className={`mt-4 pt-3 border-t ${themeClasses.border.primary}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className={`text-sm font-medium ${themeClasses.text.primary}`}>
+                Alert escalation: <strong data-testid="rule-escalation">{esc?.enabled ? 'On' : 'Off'}</strong>
+                {!esc && <span className={`ml-2 text-xs ${themeClasses.text.tertiary}`}>(could not load; treated as off)</span>}
+              </div>
+              <div className={`text-xs ${themeClasses.text.tertiary}`}>
+                When on, unacknowledged alerts follow the Escalation Policies and email/SMS the chosen roles. Off sends no escalations.
+              </div>
+            </div>
+            {canManage && esc && (
+              <button type="button" className={btn} disabled={busy} aria-label={`${esc.enabled ? 'Turn off' : 'Turn on'} alert escalation`}
+                onClick={() => void saveEsc(!esc.enabled)}>
+                {esc.enabled ? 'Turn off' : 'Turn on'}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </section>
