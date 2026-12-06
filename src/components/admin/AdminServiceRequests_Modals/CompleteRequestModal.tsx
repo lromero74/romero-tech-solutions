@@ -10,6 +10,8 @@ interface TimeBreakdown {
   premiumBillableHours: number;
   emergencyBillableHours: number;
   totalBillableHours: number;
+  // Full billed quantity in minutes (incl. the flat first hour); absent on older responses
+  totalMinutes?: number;
   baseRate: number;
   standardRate: number;
   premiumRate: number;
@@ -71,6 +73,11 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
   if (!show || !selectedRequest) return null;
   const tb = liveBreakdown ?? timeBreakdown;
   const override = tb?.pricingOverride ?? null;
+  // Flat first hour (offer or override): tier hours below only cover time AFTER it
+  const hasFlatFirstHour = !!tb && ((tb.firstHourCharge ?? 0) > 0 || !!override);
+  const billedHours = tb
+    ? (tb.totalMinutes != null ? tb.totalMinutes / 60 : tb.totalBillableHours + (parseFloat(tb.waivedHours) || 0))
+    : 0;
 
   // Check if selected closure reason is "Complete" - only show billing for completed requests
   const selectedReason = closureReasons.find(r => r.id === selectedClosureReasonId);
@@ -169,7 +176,7 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
                     {!override && !((tb.firstHourCharge ?? 0) > 0) && tb.isFirstServiceRequest && parseFloat(tb.waivedHours) > 0 && (
                       <div className="flex justify-between">
                         <span className="text-green-600 dark:text-green-400">
-                          First hour waived (new client):
+                          First hour of first engagement (flat price, no charge):
                         </span>
                         <span className="font-semibold text-green-600 dark:text-green-400">
                           -{tb.waivedHours} hours
@@ -179,7 +186,7 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
                     <div className={`flex justify-between pt-1 border-t ${themeClasses.border}`}>
                       <span className={`font-semibold ${themeClasses.text.primary}`}>Billable time:</span>
                       <span className={`font-bold ${themeClasses.text.primary}`}>
-                        {tb.totalBillableHours.toFixed(2)} hours
+                        {(hasFlatFirstHour ? billedHours : tb.totalBillableHours).toFixed(2)} hours
                       </span>
                     </div>
                   </div>
@@ -187,8 +194,13 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
 
                 {/* Billable hours breakdown by tier */}
                 <p className={`text-sm font-medium ${themeClasses.text.primary} mb-2`}>
-                  Billable Hours by Rate Tier:
+                  {hasFlatFirstHour ? 'Billable hours by rate tier (after the first hour):' : 'Billable Hours by Rate Tier:'}
                 </p>
+                {hasFlatFirstHour && (
+                  <p className={`text-xs ${themeClasses.text.muted} mb-2`}>
+                    The first hour is covered by the flat price above.
+                  </p>
+                )}
                 <div className="grid grid-cols-3 gap-2 text-xs">
                   <div className="text-center">
                     <div className={`${themeClasses.text.secondary} mb-1`}>Standard</div>
@@ -215,8 +227,13 @@ const CompleteRequestModal: React.FC<CompleteRequestModalProps> = ({
                 <div className={`mt-2 pt-2 border-t ${themeClasses.border} text-center`}>
                   <span className={`text-xs ${themeClasses.text.secondary}`}>Total Billable: </span>
                   <span className={`text-sm font-bold ${themeClasses.text.primary}`}>
-                    {tb.totalBillableHours.toFixed(2)} hours
+                    {(hasFlatFirstHour ? billedHours : tb.totalBillableHours).toFixed(2)} hours
                   </span>
+                  {hasFlatFirstHour && (
+                    <span className={`block text-xs ${themeClasses.text.muted}`}>
+                      (first hour flat + {tb.totalBillableHours.toFixed(2)} hrs at tier rates)
+                    </span>
+                  )}
                 </div>
 
                 {/* Cost Breakdown */}

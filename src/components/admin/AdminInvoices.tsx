@@ -17,7 +17,7 @@ import { useTheme, themeClasses } from '../../contexts/ThemeContext';
 import { usePermissionContext } from '../../contexts/PermissionContext';
 import apiService from '../../services/apiService';
 import { getInvoiceFirstHourCharge, getInvoicePricingOverride, isFirstHourPriced } from '../../utils/engagementEstimate';
-import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow } from '../shared/FirstEngagementInvoiceParts';
+import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow, getInvoiceTotalBillableHours } from '../shared/FirstEngagementInvoiceParts';
 
 interface InvoiceSummary {
   id: string;
@@ -1132,10 +1132,7 @@ const AdminInvoices: React.FC<AdminInvoicesProps> = ({
                     <div className={`mt-2 pt-2 border-t text-center ${isDark ? 'border-purple-700' : 'border-purple-300'}`}>
                       <span className={`text-xs ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>Total Billable: </span>
                       <span className={`text-sm font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                        {(parseFloat(invoiceData.invoice.standard_hours || 0) +
-                          parseFloat(invoiceData.invoice.premium_hours || 0) +
-                          parseFloat(invoiceData.invoice.emergency_hours || 0) +
-                          (getInvoiceFirstHourCharge((invoiceData as any).actualHoursBreakdown) > 0 || getInvoicePricingOverride((invoiceData as any).actualHoursBreakdown) ? 1 : 0)).toFixed(2)} hours
+                        {getInvoiceTotalBillableHours(invoiceData.invoice, (invoiceData as any).actualHoursBreakdown).toFixed(2)} hours
                       </span>
                     </div>
                   </div>

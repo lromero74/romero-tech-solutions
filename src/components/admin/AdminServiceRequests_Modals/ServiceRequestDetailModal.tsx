@@ -369,7 +369,11 @@ const ServiceRequestDetailModal: React.FC<ServiceRequestDetailModalProps> = ({
                         <div data-testid="recorded-total" className={`text-base font-semibold ${themeClasses.text.primary}`}>
                           {formatMoney(Number(recorded.totalCost) || 0)}
                           <span className={`ml-2 text-xs font-normal ${themeClasses.text.muted}`}>
-                            ({Number(recorded.totalBillableHours || 0)}h billable)
+                            {(() => {
+                              const billed = (Number(recorded.totalMinutes) || (Number(recorded.totalBillableHours || 0) + parseFloat(String(recorded.waivedHours || 0)) || 0) * 60) / 60;
+                              const flat = Number(recorded.firstHourCharge) || 0;
+                              return flat > 0 ? `(${billed.toFixed(2)}h billed, ${formatMoney(flat)} first-hour price)` : `(${billed.toFixed(2)}h billed)`;
+                            })()}
                           </span>
                         </div>
                         {recorded.firstEngagement?.applied && (

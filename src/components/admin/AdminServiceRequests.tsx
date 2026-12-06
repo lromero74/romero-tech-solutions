@@ -134,6 +134,7 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
     premiumBillableHours: number;
     emergencyBillableHours: number;
     totalBillableHours: number;
+    totalMinutes?: number;
     baseRate: number;
     standardRate: number;
     premiumRate: number;
@@ -662,6 +663,7 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
           premiumBillableHours: response.data.premiumBillableHours,
           emergencyBillableHours: response.data.emergencyBillableHours,
           totalBillableHours: response.data.totalBillableHours,
+          totalMinutes: response.data.totalMinutes,
           baseRate: response.data.baseRate,
           standardRate: response.data.standardRate,
           premiumRate: response.data.premiumRate,

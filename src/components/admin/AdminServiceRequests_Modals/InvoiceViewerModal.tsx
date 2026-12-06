@@ -2,6 +2,7 @@ import React from 'react';
 import { XCircle, Download } from 'lucide-react';
 import { useTheme, themeClasses } from '../../../contexts/ThemeContext';
 import { Invoice, CompanyInfo } from './types';
+import { getInvoiceTotalBillableHours } from '../../shared/FirstEngagementInvoiceParts';
 import { getInvoiceFirstHourCharge, getInvoicePricingOverride } from '../../../utils/engagementEstimate';
 
 interface InvoiceViewerModalProps {
@@ -23,7 +24,7 @@ const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
 }) => {
   if (!show || !selectedInvoiceId) return null;
 
-  // Flat first-hour price on a new-model invoice (0 for old/free/not-applied)
+  // Flat first-hour price on a new-model invoice (0 for old/$0/not-applied)
   const firstHourCharge = getInvoiceFirstHourCharge(invoiceData?.actualHoursBreakdown);
   const pricingOverride = getInvoicePricingOverride(invoiceData?.actualHoursBreakdown);
 
@@ -280,6 +281,13 @@ const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                     )}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="flex justify-between mt-3 text-sm">
+                <span className={`font-semibold ${themeClasses.text.primary}`}>Total billable hours:</span>
+                <span className={`font-bold ${themeClasses.text.primary}`}>
+                  {getInvoiceTotalBillableHours(invoiceData.invoice, invoiceData.actualHoursBreakdown).toFixed(2)} hours
+                </span>
               </div>
 
               <div className={`text-xs ${themeClasses.text.muted} mt-2 italic`}>

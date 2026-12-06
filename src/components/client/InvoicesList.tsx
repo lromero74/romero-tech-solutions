@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getInvoiceFirstHourCharge, getInvoicePricingOverride, isFirstHourPriced } from '../../utils/engagementEstimate';
-import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow } from '../shared/FirstEngagementInvoiceParts';
+import { FirstEngagementEstimateLines, FirstEngagementHoursNote, FirstEngagementTableRow, getInvoiceTotalBillableHours } from '../shared/FirstEngagementInvoiceParts';
 import {
   FileText,
   DollarSign,
@@ -829,10 +829,7 @@ export const InvoicesList: React.FC<InvoicesListProps> = ({ refreshTrigger = 0 }
                     <div className={`mt-2 pt-2 border-t text-center ${isDarkMode ? 'border-purple-700' : 'border-purple-300'}`}>
                       <span className={`text-xs ${isDarkMode ? 'text-purple-300' : 'text-purple-700'}`}>{t('invoices.totalBillable', undefined, 'Total Billable:')} </span>
                       <span className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                        {(parseFloat(invoiceDetail.invoice.standard_hours || 0) +
-                          parseFloat(invoiceDetail.invoice.premium_hours || 0) +
-                          parseFloat(invoiceDetail.invoice.emergency_hours || 0) +
-                          (firstHourCharge > 0 || pricingAdjusted ? 1 : 0)).toFixed(2)} hours
+                        {getInvoiceTotalBillableHours(invoiceDetail.invoice, invoiceDetail.actualHoursBreakdown).toFixed(2)} hours
                       </span>
                     </div>
                   </div>

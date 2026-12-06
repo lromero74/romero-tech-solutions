@@ -1,5 +1,7 @@
 import React from 'react';
 import {
+  getInvoiceFirstHourCharge,
+  getInvoicePricingOverride,
   fillTemplate,
   formatHours,
   formatMoney,
@@ -164,4 +166,22 @@ export const FirstEngagementTableRow: React.FC<{
       <td className={`px-4 py-3 text-sm text-right font-semibold ${text}`}>{firstHourCharge > 0 ? `$${firstHourCharge.toFixed(2)}` : t('invoices.freeLabel', undefined, 'Free')}</td>
     </tr>
   );
+};
+
+/**
+ * Total billable hours of an invoice. With a flat first hour (offer or override)
+ * the Standard/Premium/Emergency columns only hold the hours AFTER that hour, so
+ * they can read 0 even though 1h was billed: use the snapshot's billableMinutes
+ * (full billed quantity), else tier hours + the 1h flat hour. Otherwise the tier sum.
+ */
+export const getInvoiceTotalBillableHours = (
+  invoice: { standard_hours?: number | string | null; premium_hours?: number | string | null; emergency_hours?: number | string | null },
+  breakdown: any
+): number => {
+  const tiers = ['standard_hours', 'premium_hours', 'emergency_hours']
+    .reduce((sum, k) => sum + (parseFloat(String((invoice as any)?.[k] ?? 0)) || 0), 0);
+  const flat = getInvoiceFirstHourCharge(breakdown) > 0 || !!getInvoicePricingOverride(breakdown);
+  if (!flat) return tiers;
+  const minutes = Number(breakdown?.billableMinutes);
+  return Number.isFinite(minutes) && minutes > 0 ? minutes / 60 : tiers + 1;
 };
