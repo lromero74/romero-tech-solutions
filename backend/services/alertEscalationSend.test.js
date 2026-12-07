@@ -134,12 +134,19 @@ test('skipped SMS (no phone / not configured) records a reason and is not retrie
   }
 });
 
-test('websocket not delivered (employee offline) is a failure with a reason', async () => {
+test('websocket not delivered (employee offline) is a deliberate skip, not retried', async () => {
   const h = harness({ ws: false });
-  await run(h, () => svc._escalateAlert(ALERT, POLICY));
-  const r = h.rows.find(x => x.channel === 'websocket');
-  assert.equal(r.status, 'failed');
-  assert.match(r.error_message, /not delivered/);
+  await run(h, async () => {
+    await svc._escalateAlert(ALERT, POLICY);
+    const r = h.rows.find(x => x.channel === 'websocket');
+    assert.equal(r.status, 'failed');
+    assert.match(r.error_message, /^skipped: .*not delivered/);
+    for (const x of h.rows) x.age_minutes = 999;
+    svc._stepClaims.clear();
+    await svc._escalateAlert(ALERT, POLICY);
+    assert.equal(h.calls.ws.length, 1);
+    assert.equal(h.rows.filter(x => x.channel === 'websocket').length, 1);
+  });
 });
 
 test('a sent row suppresses re-send; failed rows retry only after 10 min, max 3 attempts', async () => {

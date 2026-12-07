@@ -11,6 +11,7 @@ import { getLatestForecast, getDiskHistory, forecastSeverity } from '../../servi
 import { getBaselines } from '../../services/anomalyDetectionService.js';
 import { getHistory as getWanIpHistory } from '../../services/wanIpService.js';
 import { getSmartTrend } from '../../services/smartTrendService.js';
+import { loadIgnoreKeys, applyCertIgnores } from '../../services/certIgnoreService.js';
 
 const router = express.Router();
 
@@ -54,7 +55,8 @@ router.post('/:agent_id/check-result', authenticateAgent, requireAgentMatch, asy
         code: 'MISSING_PAYLOAD'
       });
     }
-    const sev = ['info', 'warning', 'critical'].includes(severity) ? severity : 'info';
+    let sev = ['info', 'warning', 'critical'].includes(severity) ? severity : 'info';
+    let passedFinal = !!passed;
 
     // No per-check gating here — the subscription model is per-device-count,
     // not per-feature. Quota enforcement lives at registration time. Every
@@ -69,6 +71,24 @@ router.post('/:agent_id/check-result', authenticateAgent, requireAgentMatch, asy
       return res.status(404).json({ success: false, message: 'Agent not found' });
     }
     const business_id = agentRows[0].business_id;
+
+    // certificate_expiry: the agent flags ANY expired cert (e.g. long-dead Apple intermediates in
+    // System.keychain) as critical. Recompute server-side after removing ignored certs; on a lookup
+    // failure fall back to the agent's severity (never drop the upload).
+    let storedPayload = payload;
+    let alertPayload = payload;
+    if (check_type === 'certificate_expiry') {
+      try {
+        const keys = await loadIgnoreKeys(query, agent_id);
+        const r = applyCertIgnores(payload, sev, keys);
+        sev = r.severity;
+        passedFinal = r.passed;
+        storedPayload = r.payload;
+        alertPayload = r.effectivePayload;
+      } catch (err) {
+        logger.error(`certificate_expiry ignore lookup failed for agent ${agent_id}; using agent severity:`, err);
+      }
+    }
 
     // Compare to previous to drive change-only history inserts.
     const { rows: prevRows } = await query(
@@ -90,16 +110,16 @@ router.post('/:agent_id/check-result', authenticateAgent, requireAgentMatch, asy
             payload = EXCLUDED.payload,
             collected_at = EXCLUDED.collected_at,
             reported_at = now()
-    `, [agent_id, business_id, check_type, sev, !!passed, JSON.stringify(payload), collectedTimestamp]);
+    `, [agent_id, business_id, check_type, sev, passedFinal, JSON.stringify(storedPayload), collectedTimestamp]);
 
     // Append to history only on payload change (bounds growth by churn rate).
-    const payloadChanged = !previous || JSON.stringify(previous) !== JSON.stringify(payload);
+    const payloadChanged = !previous || JSON.stringify(previous) !== JSON.stringify(storedPayload);
     if (payloadChanged) {
       await query(`
         INSERT INTO agent_check_history
           (agent_device_id, business_id, check_type, severity, passed, payload, collected_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7)
-      `, [agent_id, business_id, check_type, sev, !!passed, JSON.stringify(payload), collectedTimestamp]);
+      `, [agent_id, business_id, check_type, sev, passedFinal, JSON.stringify(storedPayload), collectedTimestamp]);
     }
 
     // Live broadcast for the admin Health Checks tab.
@@ -110,8 +130,8 @@ router.post('/:agent_id/check-result', authenticateAgent, requireAgentMatch, asy
         deviceName: agentRows[0].device_name,
         checkType: check_type,
         severity: sev,
-        passed: !!passed,
-        payload,
+        passed: passedFinal,
+        payload: storedPayload,
         collectedAt: collectedTimestamp.toISOString(),
         changed: payloadChanged
       });
@@ -126,7 +146,7 @@ router.post('/:agent_id/check-result', authenticateAgent, requireAgentMatch, asy
         business_id,
         check_type,
         severity: sev,
-        payload,
+        payload: alertPayload,
         device_name: agentRows[0].device_name,
       }).catch(err => {
         logger.error(`❌ processHealthCheckResult failed for agent ${agent_id} check ${check_type}:`, err);

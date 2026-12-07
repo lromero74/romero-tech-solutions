@@ -60,6 +60,15 @@ interface HealthCheckHistoryResponse {
   data: HealthCheckHistoryPoint[];
 }
 
+export interface CertIgnoreEntry {
+  id: string;
+  serial_number: string;
+  subject: string;
+  reason: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
 export const healthChecksService = {
   list(agentId: string): Promise<HealthCheckListResponse> {
     return apiService.get<HealthCheckListResponse>(`/agents/${agentId}/health-checks`);
@@ -74,6 +83,21 @@ export const healthChecksService = {
     return apiService.get<HealthCheckHistoryResponse>(
       `/agents/${agentId}/health-checks/${checkType}/history?days=${clamped}`
     );
+  },
+
+  // Per-device certificate ignore list (staff, manage.alert_rules.enable).
+  listCertIgnores(agentId: string): Promise<{ success: boolean; data: CertIgnoreEntry[] }> {
+    return apiService.get(`/admin/agents/${encodeURIComponent(agentId)}/cert-ignores`);
+  },
+
+  ignoreCert(agentId: string, body: { serial_number: string; subject: string; reason?: string }) {
+    return apiService.post<{ success: boolean; data: CertIgnoreEntry; severity: HealthCheckSeverity }>(
+      `/admin/agents/${encodeURIComponent(agentId)}/cert-ignores`, body);
+  },
+
+  unignoreCert(agentId: string, ignoreId: string) {
+    return apiService.delete<{ success: boolean; severity: HealthCheckSeverity }>(
+      `/admin/agents/${encodeURIComponent(agentId)}/cert-ignores/${encodeURIComponent(ignoreId)}`);
   },
 };
 

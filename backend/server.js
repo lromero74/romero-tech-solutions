@@ -33,6 +33,7 @@ import adminReferralRoutes from './routes/admin/referrals.js';
 import adminMaintenanceWindowRoutes from './routes/admin/maintenanceWindows.js';
 import adminAlertIncidentRoutes from './routes/admin/alertIncidents.js';
 import adminAlertRuleRoutes from './routes/admin/alertRules.js';
+import adminCertIgnoreRoutes from './routes/admin/certIgnores.js';
 import adminFleetReportRoutes from './routes/admin/fleetReports.js';
 import clientFleetReportRoutes from './routes/client/fleetReports.js';
 import adminMonthlyReportRoutes from './routes/admin/monthlyReports.js';
@@ -535,6 +536,7 @@ app.use('/api/auth', authRateLimiter, conditionalCsrfProtection, authRoutes); //
 app.use('/api/admin/referrals', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminReferralRoutes); // Referral program admin (RBAC per route; before the /api/admin aggregate)
 app.use('/api/admin/maintenance-windows', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminMaintenanceWindowRoutes); // Maintenance windows (alert suppression; RBAC per route; before the /api/admin aggregate)
 app.use('/api/admin/alert-incidents', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminAlertIncidentRoutes); // Alert incidents (internal-only; RBAC per route; before the /api/admin aggregate)
+app.use('/api/admin/agents/:agentId/cert-ignores', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminCertIgnoreRoutes); // Per-device certificate ignore list (manage.alert_rules.enable; before the /api/admin aggregate)
 app.use('/api/admin/alert-rules', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminAlertRuleRoutes); // Backup/cert alert on-off switches (RBAC per route; before the /api/admin aggregate)
 app.use('/api/admin/fleet-reports', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminFleetReportRoutes); // Fleet reports (RBAC per route; before the /api/admin aggregate)
 app.use('/api/admin/monthly-reports', adminLimiter, adminIPWhitelist, doubleCsrfProtection, adminMonthlyReportRoutes); // Monthly client report controls (RBAC per route; before the /api/admin aggregate)

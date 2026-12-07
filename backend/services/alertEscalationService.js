@@ -550,7 +550,7 @@ class AlertEscalationService {
   }
 
   /** Run one channel send and record exactly one alert_notifications row with a reason on failure/skip. */
-  async _deliver(alert, employee, step, channel, { email = null, phone = null }, send, skipReason = null) {
+  async _deliver(alert, employee, step, channel, { email = null, phone = null }, send, skipReason = null, skippedAfterSend = null) {
     if (skipReason) {
       await this._logNotification(alert.id, 'employee', employee.id, email, phone, channel, 'failed', `${SKIPPED_PREFIX}${skipReason}`, step.order);
       console.warn(`⚠️  Escalation ${channel} to employee ${employee.id} skipped: ${skipReason}`);
@@ -562,6 +562,12 @@ class AlertEscalationService {
       const reason = describeSendError(error);
       console.error(`❌ Escalation ${channel} to employee ${employee.id} failed: ${reason}`);
       await this._logNotification(alert.id, 'employee', employee.id, email, phone, channel, 'failed', reason, step.order);
+      return false;
+    }
+    if (skippedAfterSend && skippedAfterSend()) {
+      const why = 'employee has no connected dashboard session (websocket not delivered)';
+      await this._logNotification(alert.id, 'employee', employee.id, email, phone, channel, 'failed', `${SKIPPED_PREFIX}${why}`, step.order);
+      console.warn(`⚠️  Escalation ${channel} to employee ${employee.id} skipped: ${why}`);
       return false;
     }
     await this._logNotification(alert.id, 'employee', employee.id, email, phone, channel, 'sent', null, step.order);
@@ -595,10 +601,12 @@ class AlertEscalationService {
   }
 
   async _sendEscalationWebSocket(alert, employee, message, step) {
-    return this._deliver(alert, employee, step, 'websocket', {}, () => {
-      const delivered = this._senders.websocketService.broadcastToEmployee(employee.id, message.websocket);
-      if (!delivered) throw new Error('employee has no connected dashboard session (websocket not delivered)');
-    });
+    // Not connected is a deliberate skip (recorded 'skipped: ', never retried); a thrown error is a real failure.
+    let offline = false;
+    const sent = await this._deliver(alert, employee, step, 'websocket', {}, () => {
+      if (!this._senders.websocketService.broadcastToEmployee(employee.id, message.websocket)) offline = true;
+    }, null, () => offline);
+    return sent && !offline;
   }
 
   /**

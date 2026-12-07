@@ -8,6 +8,7 @@ import SessionCountdownTimer from '../components/admin/SessionCountdownTimer';
 import { systemSettingsService } from '../services/systemSettingsService';
 import { AdminSidebar } from '../components/admin';
 import { AdminViewRouter } from '../components/admin/shared/AdminViewRouter';
+import EscalationAlertToasts from '../components/admin/EscalationAlertToasts';
 import { AdminModalManager } from '../components/admin/shared/AdminModalManager';
 import { useModalManager, useServiceLocationFilters, useClientFilters, useBusinessFilters } from '../hooks/admin';
 
@@ -628,6 +629,8 @@ const AdminDashboardContent: React.FC = () => {
             </div>
           </div>
         </header>
+
+        <EscalationAlertToasts onViewAlerts={() => handleViewChange('alert-history')} />
 
         {/* Main Container */}
         <div className="flex flex-1 overflow-hidden">

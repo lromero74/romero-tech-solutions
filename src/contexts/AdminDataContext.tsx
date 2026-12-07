@@ -1404,6 +1404,11 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
           window.dispatchEvent(new CustomEvent('alert:created', { detail: alert }));
         });
 
+        // Targeted escalation push (backend broadcastToEmployee) -> EscalationAlertToasts in AdminDashboard
+        websocketService.on('alert:escalated', (data: any) => {
+          window.dispatchEvent(new CustomEvent('alert:escalated', { detail: data }));
+        });
+
         websocketService.onAuthenticationError((error) => {
           console.error('❌ WebSocket authentication failed:', error.message);
           // Fallback to polling if WebSocket auth fails

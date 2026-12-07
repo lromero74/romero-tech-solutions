@@ -22,6 +22,7 @@ import {
   HealthCheckSeverity,
   HealthCheckType,
 } from '../../../services/healthChecksService';
+import CertificateExpiryView, { CertIgnoreContext } from './CertificateExpiryView';
 
 interface Props {
   agentId: string;
@@ -83,7 +84,7 @@ function severityClasses(severity: HealthCheckSeverity) {
 }
 
 /** Render the payload JSON for a given check_type. Falls back to a JSON dump. */
-function PayloadView({ checkType, payload }: { checkType: HealthCheckType; payload: Record<string, unknown> }) {
+function PayloadView({ checkType, payload, certCtx }: { checkType: HealthCheckType; payload: Record<string, unknown>; certCtx?: CertIgnoreContext }) {
   switch (checkType) {
     case 'reboot_pending': {
       const pending = !!payload.pending;
@@ -255,43 +256,8 @@ function PayloadView({ checkType, payload }: { checkType: HealthCheckType; paylo
         </div>
       );
     }
-    case 'certificate_expiry': {
-      const total = typeof payload.total === 'number' ? payload.total : 0;
-      const soonest = typeof payload.soonest_expiry === 'string' ? payload.soonest_expiry : null;
-      const certs = Array.isArray(payload.certs) ? (payload.certs as Array<{
-        subject: string;
-        issuer?: string;
-        not_after: string;
-        days_until_expiry: number;
-        source?: string;
-      }>) : [];
-      if (total === 0) {
-        return <div className={`text-sm ${themeClasses.text.muted}`}>No operator-managed certificates discovered</div>;
-      }
-      return (
-        <div className={`text-sm ${themeClasses.text.secondary} space-y-2`}>
-          <div>Total: <strong>{total}</strong>{soonest && <> — soonest expires <strong>{new Date(soonest).toLocaleDateString()}</strong></>}</div>
-          {certs.length > 0 && (
-            <div className="space-y-1 max-h-64 overflow-y-auto">
-              {certs.slice(0, 25).map((c, i) => {
-                const days = c.days_until_expiry;
-                const cls = days < 7 ? 'text-red-500 font-semibold'
-                          : days < 30 ? 'text-yellow-500'
-                          : themeClasses.text.muted;
-                return (
-                  <div key={i} className="border-l-2 pl-2 border-gray-300 dark:border-gray-600">
-                    <div className="font-medium truncate" title={c.subject}>{c.subject}</div>
-                    <div className={`text-xs font-mono ${cls}`}>
-                      expires in {days} days · {c.source}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      );
-    }
+    case 'certificate_expiry':
+      return <CertificateExpiryView payload={payload} cert={certCtx} />;
     case 'scheduled_tasks': {
       const total = typeof payload.total === 'number' ? payload.total : 0;
       const susp = typeof payload.suspicious_count === 'number' ? payload.suspicious_count : 0;
@@ -529,11 +495,19 @@ const HealthChecksTab: React.FC<Props> = ({ agentId }) => {
   const { t } = useOptionalClientLanguage();
   const { checkPermission } = usePermission();
   const allowed = checkPermission('view.agent_health_checks.enable');
+  const canManageCertIgnores = checkPermission('manage.alert_rules.enable');
 
   const [results, setResults] = useState<HealthCheckResult[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Re-fetch after a certificate is ignored / un-ignored (server re-evaluates the stored result).
+  const reload = React.useCallback(() => {
+    healthChecksService.list(agentId)
+      .then(resp => setResults(Array.isArray(resp.data) ? resp.data : []))
+      .catch(() => { /* keep the current view; the action itself already reported its result */ });
+  }, [agentId]);
 
   // Initial fetch
   useEffect(() => {
@@ -649,7 +623,11 @@ const HealthChecksTab: React.FC<Props> = ({ agentId }) => {
             </button>
             {open && (
               <div className={`px-3 py-3 border-t ${themeClasses.border.primary}`}>
-                <PayloadView checkType={r.check_type} payload={r.payload} />
+                <PayloadView
+                  checkType={r.check_type}
+                  payload={r.payload}
+                  certCtx={{ agentId, canManage: canManageCertIgnores, onChanged: reload }}
+                />
               </div>
             )}
           </div>
