@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { themeClasses } from '../../contexts/ThemeContext';
-import AlertDetailCard, { AlertDetailCardProps, AlertIcon, SEVERITY_CLASSES, toneKey, useAlertText } from './AlertDetailCard';
+import AlertDetailCard, { AlertDetailCardProps, AlertIcon, ICON_TEXT, SEVERITY_CLASSES, toneKey, useAlertText } from './AlertDetailCard';
 import { describeAlert } from '../../../backend/utils/alertPresentation.js';
 
 /** Column header; hidden on narrow viewports where each row reflows into a stacked mini-row. */
@@ -28,7 +28,7 @@ const AlertTableRow: React.FC<AlertDetailCardProps> = (props) => {
         className="w-full min-w-0 min-h-[40px] grid grid-cols-6 sm:grid-cols-12 items-center gap-x-2 gap-y-1 px-3 py-2 text-left"
       >
         <span className={`col-span-1 inline-flex items-center gap-1 ${SEVERITY_CLASSES[tone].split(' ')[0]}`} title={text(d.severityLabel)}>
-          <AlertIcon name={d.icon} className="w-4 h-4 shrink-0" />
+          <AlertIcon name={d.icon} className={`w-4 h-4 shrink-0 ${ICON_TEXT[tone]}`} />
           <span className="sr-only">{text(d.severityLabel)}</span>
         </span>
         <span className={`col-span-5 sm:col-span-4 min-w-0 break-words text-sm font-medium ${themeClasses.text.primary}`}>{text(d.title)}</span>

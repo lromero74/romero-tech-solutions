@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { AlertTriangle, Filter, CheckCircle, XCircle, Clock, Trash2 } from 'lucide-react';
+import { AlertTriangle, Filter, CheckCircle, XCircle, Clock, Trash2, Eye } from 'lucide-react';
 import { themeClasses } from '../../contexts/ThemeContext';
 import api from '../../services/apiService';
 import AlertListItem from '../shared/AlertListItem';
@@ -335,7 +335,7 @@ const AlertHistoryDashboard: React.FC<AlertHistoryDashboardProps> = ({ onNavigat
             <div className="flex items-center justify-between">
               <div>
                 <p className={`text-sm ${themeClasses.text.secondary}`}>Active</p>
-                <p className={`text-2xl font-bold text-red-600`}>{stats.active}</p>
+                <p className={`text-2xl font-bold text-red-600 dark:text-red-400`} data-testid="stat-value-active">{stats.active}</p>
               </div>
               <Clock className="w-8 h-8 text-red-400" />
             </div>
@@ -345,9 +345,9 @@ const AlertHistoryDashboard: React.FC<AlertHistoryDashboardProps> = ({ onNavigat
             <div className="flex items-center justify-between">
               <div>
                 <p className={`text-sm ${themeClasses.text.secondary}`}>Acknowledged</p>
-                <p className={`text-2xl font-bold text-yellow-600`}>{stats.acknowledged}</p>
+                <p className={`text-2xl font-bold text-yellow-600 dark:text-yellow-400`} data-testid="stat-value-acknowledged">{stats.acknowledged}</p>
               </div>
-              <CheckCircle className="w-8 h-8 text-yellow-400" />
+              <Eye className="w-8 h-8 text-yellow-400" data-testid="stat-icon-acknowledged" />
             </div>
           </div>
 
@@ -355,9 +355,9 @@ const AlertHistoryDashboard: React.FC<AlertHistoryDashboardProps> = ({ onNavigat
             <div className="flex items-center justify-between">
               <div>
                 <p className={`text-sm ${themeClasses.text.secondary}`}>Resolved</p>
-                <p className={`text-2xl font-bold text-green-600`}>{stats.resolved}</p>
+                <p className={`text-2xl font-bold text-green-600 dark:text-green-400`} data-testid="stat-value-resolved">{stats.resolved}</p>
               </div>
-              <XCircle className="w-8 h-8 text-green-400" />
+              <CheckCircle className="w-8 h-8 text-green-400" data-testid="stat-icon-resolved" />
             </div>
           </div>
         </div>

@@ -9,6 +9,38 @@ import { alertNotificationService } from './alertNotificationService.js';
 import { markAlertIfSuppressed } from './maintenanceWindowService.js';
 import { fireIncidentForAlert, fireAlertResolved } from './alertIncidentService.js';
 
+const toNum = (v) => (v === null || v === undefined ? 0 : Number(v));
+const toNumOrNull = (v) => (v === null || v === undefined ? null : Number(v));
+
+/**
+ * Map the raw getAlertStats SQL row (pg COUNT -> strings) to the response.
+ * Keeps the legacy keys (as Numbers) and adds the shape the Alert History page
+ * reads: total/active/acknowledged/resolved (mutually exclusive) + by_severity.
+ */
+export function buildAlertStats(row = {}) {
+  return {
+    total_alerts: toNum(row.total_alerts),
+    critical_count: toNum(row.critical_count),
+    high_count: toNum(row.high_count),
+    medium_count: toNum(row.medium_count),
+    low_count: toNum(row.low_count),
+    acknowledged_count: toNum(row.acknowledged_count),
+    resolved_count: toNum(row.resolved_count),
+    avg_acknowledge_time_seconds: toNumOrNull(row.avg_acknowledge_time_seconds),
+    avg_resolution_time_seconds: toNumOrNull(row.avg_resolution_time_seconds),
+    total: toNum(row.total_alerts),
+    active: toNum(row.active_only_count),
+    acknowledged: toNum(row.acknowledged_only_count),
+    resolved: toNum(row.resolved_count),
+    by_severity: {
+      low: toNum(row.low_count),
+      medium: toNum(row.medium_count),
+      high: toNum(row.high_count),
+      critical: toNum(row.critical_count),
+    },
+  };
+}
+
 class AlertHistoryService {
   /**
    * Save a triggered alert to history
@@ -325,7 +357,8 @@ class AlertHistoryService {
   /**
    * Get alert statistics
    */
-  async getAlertStats(startDate = null, endDate = null) {
+  async getAlertStats(startDate = null, endDate = null, deps = {}) {
+    const run = deps.query || query;
     try {
       const conditions = [];
       const values = [];
@@ -354,14 +387,16 @@ class AlertHistoryService {
           COUNT(CASE WHEN severity = 'low' THEN 1 END) as low_count,
           COUNT(CASE WHEN acknowledged_at IS NOT NULL THEN 1 END) as acknowledged_count,
           COUNT(CASE WHEN resolved_at IS NOT NULL THEN 1 END) as resolved_count,
+          COUNT(CASE WHEN acknowledged_at IS NULL AND resolved_at IS NULL THEN 1 END) as active_only_count,
+          COUNT(CASE WHEN acknowledged_at IS NOT NULL AND resolved_at IS NULL THEN 1 END) as acknowledged_only_count,
           AVG(EXTRACT(EPOCH FROM (COALESCE(acknowledged_at, NOW()) - triggered_at))) as avg_acknowledge_time_seconds,
           AVG(EXTRACT(EPOCH FROM (COALESCE(resolved_at, NOW()) - triggered_at))) as avg_resolution_time_seconds
         FROM alert_history
         ${whereClause}
       `;
 
-      const result = await query(sql, values);
-      return result.rows[0];
+      const result = await run(sql, values);
+      return buildAlertStats(result.rows[0]);
     } catch (error) {
       console.error('❌ Error fetching alert statistics:', error);
       throw error;

@@ -1,7 +1,7 @@
 import React from 'react';
 import { themeClasses } from '../../contexts/ThemeContext';
 import {
-  AlertDetailCardProps, AlertIcon, AlertTechnicalDetails, SEVERITY_CLASSES, SeverityChip, useAlertText, toneKey,
+  AlertDetailCardProps, AlertIcon, AlertTechnicalDetails, ICON_TEXT, SEVERITY_CLASSES, SeverityChip, useAlertText, toneKey,
 } from './AlertDetailCard';
 import { describeAlert } from '../../../backend/utils/alertPresentation.js';
 
@@ -13,7 +13,7 @@ const AlertTimeline: React.FC<AlertDetailCardProps> = ({ alert, variant = 'staff
   return (
     <div data-testid="alert-timeline" className={`${themeClasses.bg.card} min-w-0 rounded-lg border ${themeClasses.border.primary} p-3 sm:p-4 ${className}`}>
       <div className="flex flex-wrap items-center gap-2 min-w-0">
-        <AlertIcon name={d.icon} className="w-5 h-5 shrink-0" />
+        <AlertIcon name={d.icon} className={`w-5 h-5 shrink-0 ${ICON_TEXT[tone]}`} />
         <SeverityChip d={d} text={text} />
         <h3 className={`text-base font-semibold break-words min-w-0 ${themeClasses.text.primary}`}>{text(d.title)}</h3>
       </div>

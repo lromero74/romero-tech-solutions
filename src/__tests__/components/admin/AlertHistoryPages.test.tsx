@@ -41,6 +41,29 @@ beforeEach(() => {
 const loadDashboard = () => AlertHistoryDashboard;
 
 describe('AlertHistoryDashboard', () => {
+  it('stat tiles: Acknowledged shows an eye (yellow), Resolved shows a check (green), not an X', async () => {
+    const Dash = loadDashboard();
+    render(<Dash />);
+    const stats = await screen.findByTestId('alert-stats');
+    const ack = within(stats).getByTestId('stat-icon-acknowledged');
+    const res = within(stats).getByTestId('stat-icon-resolved');
+    expect(ack).toHaveClass('lucide-eye');
+    expect(ack).toHaveClass('text-yellow-400');
+    expect(res).toHaveClass('lucide-circle-check-big');
+    expect(res).toHaveClass('text-green-400');
+    expect(res).not.toHaveClass('lucide-circle-x');
+    const values = [
+      ['stat-value-active', 'text-red-600', 'dark:text-red-400'],
+      ['stat-value-acknowledged', 'text-yellow-600', 'dark:text-yellow-400'],
+      ['stat-value-resolved', 'text-green-600', 'dark:text-green-400'],
+    ] as const;
+    for (const [id, light, dark] of values) {
+      const el = within(stats).getByTestId(id);
+      expect(el).toHaveClass(light);
+      expect(el).toHaveClass(dark);
+    }
+  });
+
   it('lists alerts as cards by default with every action still available', async () => {
     const Dash = loadDashboard();
     render(<Dash />);

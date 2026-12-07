@@ -98,6 +98,38 @@ describe('AlertDetailCard (staff)', () => {
   });
 });
 
+describe('AlertDetailCard icon colours (dark-mode contrast)', () => {
+  // Header icon must carry an explicit light + dark text colour per severity tone; otherwise lucide's currentColor
+  // inherits the default text colour (black on dark cards). Fact icons inherit a themed colour, but are asserted too.
+  const SEVERITY_ICON: Array<[string, string, string]> = [
+    ['critical', 'text-red-600', 'dark:text-red-400'],
+    ['high', 'text-orange-600', 'dark:text-orange-400'],
+    ['warning', 'text-yellow-600', 'dark:text-yellow-400'],
+    ['info', 'text-blue-600', 'dark:text-blue-400'],
+    ['unknown', 'text-gray-500', 'dark:text-gray-400'],
+  ];
+  it.each(SEVERITY_ICON)('header icon for severity %s has light and dark text colour classes', (severity, light, dark) => {
+    render(<AlertDetailCard alert={{ ...FIXTURES.statAnomaly, severity }} now={now} />);
+    const header = screen.getByTestId('alert-card').firstElementChild as HTMLElement;
+    const icon = header.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveClass(light);
+    expect(icon).toHaveClass(dark);
+  });
+
+  it.each(Object.keys(FIXTURES))('every AlertIcon in the collapsed %s card has explicit light and dark text colour classes', (name) => {
+    render(<AlertDetailCard alert={FIXTURES[name]} now={now} />);
+    // The disclosure chevron sits inside the toggle button, which sets its own themed colour; only AlertIcons are checked.
+    const icons = Array.from(screen.getByTestId('alert-card').querySelectorAll('svg')).filter((svg) => !svg.closest('button'));
+    expect(icons.length).toBeGreaterThan(0);
+    for (const icon of icons) {
+      const cls = icon.getAttribute('class') || '';
+      expect(cls).toMatch(/(?:^|\s)text-[a-z]+-\d{3}(?:\s|$)/);
+      expect(cls).toMatch(/(?:^|\s)dark:text-[a-z]+-\d{3}(?:\s|$)/);
+    }
+  });
+});
+
 describe('AlertDetailCard (client variant)', () => {
   it('uses translation keys (es) and hides staff-only facts, technical details and the TEST chip', () => {
     mockLang.current = 'es';

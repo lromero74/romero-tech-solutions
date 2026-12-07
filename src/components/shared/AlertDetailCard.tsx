@@ -32,6 +32,11 @@ export const SEVERITY_CLASSES: Record<string, string> = {
 const BORDER_CLASSES: Record<string, string> = {
   critical: 'border-l-red-500', high: 'border-l-orange-500', warning: 'border-l-yellow-500', info: 'border-l-blue-500', neutral: 'border-l-gray-400',
 };
+/** Icon colour per severity tone (light + dark). Without it a lucide icon inherits the default text colour, which is black on dark cards. */
+export const ICON_TEXT: Record<string, string> = {
+  critical: 'text-red-600 dark:text-red-400', high: 'text-orange-600 dark:text-orange-400', warning: 'text-yellow-600 dark:text-yellow-400',
+  info: 'text-blue-600 dark:text-blue-400', neutral: 'text-gray-500 dark:text-gray-400',
+};
 const FACT_TEXT: Record<FactTone, string> = {
   ok: 'text-green-700 dark:text-green-400', warn: 'text-yellow-700 dark:text-yellow-400',
   bad: 'text-red-700 dark:text-red-400', neutral: 'text-gray-900 dark:text-gray-100',
@@ -184,7 +189,7 @@ const AlertDetailCard: React.FC<AlertDetailCardProps> = ({ alert, variant = 'sta
       className={`${themeClasses.bg.card} min-w-0 rounded-lg border border-l-4 ${themeClasses.border.primary} ${BORDER_CLASSES[tone]} shadow-sm p-3 sm:p-4 ${className}`}
     >
       <div className="flex flex-wrap items-center gap-2 min-w-0">
-        <AlertIcon name={d.icon} className="w-5 h-5 shrink-0" />
+        <AlertIcon name={d.icon} className={`w-5 h-5 shrink-0 ${ICON_TEXT[tone]}`} />
         <SeverityChip d={d} text={text} />
         {staff && d.isTest && (
           <span className="px-2 py-0.5 text-xs font-medium rounded border text-purple-600 bg-purple-50 border-purple-200 dark:bg-purple-900/20 dark:border-purple-800 dark:text-purple-400">TEST ALERT</span>
@@ -198,7 +203,7 @@ const AlertDetailCard: React.FC<AlertDetailCardProps> = ({ alert, variant = 'sta
           {facts.map((f) => (
             <div key={f.id} className={`${themeClasses.bg.secondary} rounded p-2 min-w-0`} data-testid="alert-fact">
               <dt className={`flex items-center gap-1 text-xs ${themeClasses.text.tertiary} min-w-0`}>
-                <AlertIcon name={f.icon} className="w-3 h-3 shrink-0" />
+                <AlertIcon name={f.icon} className={`w-3 h-3 shrink-0 ${themeClasses.text.tertiary}`} />
                 <span className="break-words min-w-0">{text(f.label)}</span>
               </dt>
               <dd className={`text-sm font-semibold break-words min-w-0 ${FACT_TEXT[f.tone]}`}>{text(f.value)}</dd>
