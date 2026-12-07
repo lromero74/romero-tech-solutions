@@ -1,0 +1,188 @@
+/**
+ * changelog.ts - Version history shown in the app (click the version label in the staff header).
+ *
+ * FOR THE APP'S STAFF OWNER, NOT ENGINEERS. Add entries newest-first.
+ *
+ *  - Say what changed in the owner's terms: what they can now see or do, what stopped
+ *    going wrong, what is now safer. One plain-language line per item, leading emoji.
+ *  - Never describe HOW it was built. Avoid code and database terms (refactor, migration,
+ *    endpoint, schema, middleware, module, backend, payload, cascade).
+ *  - No secrets, credentials, internal hostnames or addresses, ever. This file ships in
+ *    the public app bundle.
+ *  - Invisible security or speed work becomes a line like
+ *    "Security and reliability improvements"; never the mechanism.
+ *  - Only claim what the release really did. Pure tests/docs/deploy tweaks get no entry.
+ *  - RELEASE RULE: every tagged version MUST have a non-empty entry here, and the top
+ *    entry must equal APP_VERSION (guarded by src/__tests__/changelog.test.ts).
+ */
+
+/** A plain string (staff list, English) or an inline English/Spanish pair (client list). */
+export type ChangelogItem = string | { en: string; es: string };
+
+export interface ChangelogEntry {
+  version: string;
+  /** YYYY-MM-DD */
+  date: string;
+  added: ChangelogItem[];
+  improved: ChangelogItem[];
+  fixed: ChangelogItem[];
+}
+
+export const changelog: ChangelogEntry[] = [
+  {
+    version: '1.121.4',
+    date: '2026-12-06',
+    added: ['🏷️ See the app version in the header, and click it to read what changed in each release.'],
+    improved: [],
+    fixed: [],
+  },
+  {
+    version: '1.121.3',
+    date: '2026-12-06',
+    added: [],
+    improved: [
+      '📱 Device details and the device list now fit phone screens in portrait and landscape, with long text wrapping instead of running off the page.',
+      '➡️ The tabs on a device now scroll sideways with a hint, so you can tell there are more tabs.',
+      '👤 Individual customers now show their own name in the device list.',
+      '🏷️ The device list column once called Business is now called Customer.',
+    ],
+    fixed: [],
+  },
+  {
+    version: '1.121.2',
+    date: '2026-12-06',
+    added: [],
+    improved: [],
+    fixed: [
+      '🌙 Alert icons that showed severity are now easy to read in dark mode.',
+      '🔢 The summary tiles on Alert History now show the real counts (total, active, acknowledged, resolved, by severity).',
+    ],
+  },
+  {
+    version: '1.121.1',
+    date: '2026-12-06',
+    added: [],
+    improved: ['🔕 A health-check problem that is still going on now stays as one open alert instead of repeating every few hours, and it closes itself when the problem clears or changes severity.'],
+    fixed: [],
+  },
+  {
+    version: '1.121.0',
+    date: '2026-12-06',
+    added: [
+      '🔔 Escalated alerts now pop up as a notice on your dashboard.',
+      '🚫 You can tell the app to ignore an expiring certificate on a device (and un-ignore it later); this is recorded in the audit log.',
+    ],
+    improved: ['🍎 Built-in Apple system certificates are ignored automatically so they stop raising false certificate alerts.'],
+    fixed: [],
+  },
+  {
+    version: '1.120.0',
+    date: '2026-12-06',
+    added: [
+      '🗂️ Alert details now use one consistent card, with a switch between Card, Timeline and Table layouts.',
+      '🛠️ Fix buttons on the device security panel, with a confirmation before anything runs.',
+    ],
+    improved: ['📱 Alerts no longer overflow on phones held upright.', '✉️ Alert emails and text messages are cleaner and safer.'],
+    fixed: [
+      '🛡️ The device security panel was never actually showing; it now appears.',
+      '📨 Escalation emails, texts and live notices now send reliably, and retry a limited number of times if they fail.',
+      '🔒 Security and reliability improvements.',
+    ],
+  },
+  {
+    version: '1.119.1',
+    date: '2026-12-06',
+    added: [],
+    improved: [
+      '🌐 More of the client portal and device health reasons now appear in Spanish as well as English.',
+      '📄 The monthly client report card and email now follow each recipient\'s language.',
+      '🔒 Security and reliability improvements.',
+    ],
+    fixed: ['🔔 Alert escalation now works correctly with how your alerts are actually stored, and does not send duplicates.'],
+  },
+  {
+    version: '1.119.0',
+    date: '2026-12-06',
+    added: [
+      '📈 Device charts can now be scrolled back through older history, loading more as you go.',
+      '🪜 Escalation policies can have several steps, with an editor and a master on/off switch (off by default).',
+    ],
+    improved: ['⏱️ The chart window buttons now match the width you are looking at.'],
+    fixed: ['🛠️ The escalation policy screen no longer shows an empty list or wrong fields, and access to it follows permissions.'],
+  },
+  {
+    version: '1.118.1',
+    date: '2026-12-06',
+    added: ['📊 Smarter alerts that compare a device against its own normal pattern over the last month, and warn when disk or memory is on track to run out. There is an on/off switch.'],
+    improved: ['⬆️ A warning that turns into a bigger problem now escalates within the same alert.'],
+    fixed: [
+      '🛠️ Escalation policy steps no longer crash.',
+      '🔐 A client asking for a new sign-in code now gets it at the same place as the first code.',
+    ],
+  },
+  {
+    version: '1.118.0',
+    date: '2026-12-06',
+    added: [
+      '🧾 Fleet health report with CSV download.',
+      '💻 A My devices page for clients.',
+      '📬 An optional monthly health report for each client business.',
+      '💾 New alerts for backup problems and expiring certificates, each with its own on/off switch.',
+      '🧰 Maintenance windows that quiet alerts while you work.',
+      '🗃️ Internal alert incidents (off by default).',
+    ],
+    improved: ['↔️ The sidebar is now left-aligned.'],
+    fixed: [],
+  },
+  {
+    version: '1.117.3',
+    date: '2026-12-06',
+    added: [],
+    improved: ['🔒 Security improvements to client sign-in codes, and login forms no longer keep passwords or sign-in tokens in the browser.'],
+    fixed: [],
+  },
+  {
+    version: '1.117.2',
+    date: '2026-12-06',
+    added: [],
+    improved: ['🔒 Security improvements to client phone verification and sign-in method changes, so they only work for the signed-in client and only for their own account.'],
+    fixed: [],
+  },
+  {
+    version: '1.117.1',
+    date: '2026-12-06',
+    added: [],
+    improved: ['🔒 Trusted devices are now revoked when a password changes or resets, or when two-step sign-in is turned on or off.'],
+    fixed: ['🔁 "Remember this device" now really remembers, and no longer breaks after a browser update.'],
+  },
+  {
+    version: '1.117.0',
+    date: '2026-12-06',
+    added: [
+      '🎁 Referral program (shipped switched off): personal codes, signup tracking, and a reward after the first paid invoice, with a 14-day hold, up to 3 rewards, and no price increases.',
+      '🧑‍💼 Admin review and settings for referrals, and a Referrals tab for clients.',
+    ],
+    improved: [],
+    fixed: [],
+  },
+  {
+    version: '1.116.6',
+    date: '2026-12-06',
+    added: [],
+    improved: ['🔒 Security and reliability improvements.'],
+    fixed: [],
+  },
+  {
+    version: '1.116.5',
+    date: '2026-12-06',
+    added: [],
+    improved: ['🔔 Alerts now name what tripped (CPU, Memory or Disk) in the title and with a badge on Alert History.'],
+    fixed: ['🔢 The version number is now kept in step so the app can tell when an update is available.'],
+  },
+];
+
+/** Entry for an exact version (with or without a leading "v"), or undefined. */
+export function getChangelogForVersion(version: string): ChangelogEntry | undefined {
+  const v = version.replace(/^v/, '');
+  return changelog.find((entry) => entry.version === v);
+}

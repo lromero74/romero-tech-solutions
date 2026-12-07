@@ -8,6 +8,9 @@ import SessionCountdownTimer from '../components/admin/SessionCountdownTimer';
 import { systemSettingsService } from '../services/systemSettingsService';
 import { AdminSidebar } from '../components/admin';
 import { AdminViewRouter } from '../components/admin/shared/AdminViewRouter';
+import AppVersionLabel from '../components/shared/AppVersionLabel';
+import ChangelogModal from '../components/shared/ChangelogModal';
+import { changelog } from '../data/changelog';
 import EscalationAlertToasts from '../components/admin/EscalationAlertToasts';
 import { AdminModalManager } from '../components/admin/shared/AdminModalManager';
 import { useModalManager, useServiceLocationFilters, useClientFilters, useBusinessFilters } from '../hooks/admin';
@@ -98,6 +101,7 @@ const AdminDashboardContent: React.FC = () => {
 
   // Mobile sidebar state
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [showChangelog, setShowChangelog] = useState(false);
   const mobileSidebarRef = useRef<HTMLDivElement>(null);
 
   // User dropdown state
@@ -433,14 +437,19 @@ const AdminDashboardContent: React.FC = () => {
 
                 {/* Logo and Title */}
                 <div className="flex items-center">
-                  <div className={`flex-shrink-0 h-8 w-8 ${getShieldColor(user?.role)} rounded-lg flex items-center justify-center`}>
-                    <Shield className="h-5 w-5 text-white" />
+                  <div className="flex flex-col items-center">
+                    <div className={`flex-shrink-0 h-8 w-8 ${getShieldColor(user?.role)} rounded-lg flex items-center justify-center`}>
+                      <Shield className="h-5 w-5 text-white" />
+                    </div>
+                    {/* Mobile: title block is hidden, so show the version under the shield */}
+                    <AppVersionLabel className="mt-0.5 sm:hidden" onClick={() => setShowChangelog(true)} />
                   </div>
                   <div className="ml-3 hidden sm:block">
                     <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
                       Romero Tech Solutions
                     </h1>
                     <p className="text-sm text-gray-500 dark:text-gray-400">{getDashboardTitle(user?.role)}</p>
+                    <AppVersionLabel onClick={() => setShowChangelog(true)} />
                   </div>
                 </div>
               </div>
@@ -631,6 +640,7 @@ const AdminDashboardContent: React.FC = () => {
         </header>
 
         <EscalationAlertToasts onViewAlerts={() => handleViewChange('alert-history')} />
+        <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} entries={changelog} />
 
         {/* Main Container */}
         <div className="flex flex-1 overflow-hidden">

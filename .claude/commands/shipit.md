@@ -27,6 +27,11 @@ Follow every step exactly:
    - `src/hooks/useVersionCheck.ts` → `CURRENT_VERSION` constant
    Then run `npm install --package-lock-only --ignore-scripts` so `package-lock.json` syncs (it can drift by many versions; extra optional dev-only entries appearing is normal) and stage it with the rest.
 
+3b. **Changelogs — two distinct audiences, both shown from the clickable version label in the app header** (Louis's standing rule; a jest guard fails if the staff list is stale):
+   - **Staff changelog** `src/data/changelog.ts`: add a NEW TOP ENTRY for this version (required for every user-facing release). Plain language for the owner/staff, no code jargon, no secrets or hostnames; invisible work reads "Security and reliability improvements". `changelog[0].version` must equal `CURRENT_VERSION`.
+   - **Client changelog** `src/data/clientChangelog.ts`: add an entry ONLY if clients of the `/clogin` portal would notice or need to know. No "sausage" (no technical terms, nothing staff-side), short friendly lines, English AND Spanish (`{en, es}`) per item. Releases with nothing client-visible are left out (no filler). New label/UI strings in the client modal use translation keys (migration pattern 088/107).
+   - After deploy, confirm the new version shows in both dashboard headers (staff and client) and that `https://romerotechsolutions.com/version.json` matches.
+
 4. **Database check**: if migrations in `backend/migrations/` changed, back up first. Prod DB is Postgres 16 inside `rts-box` on fedora.local, port **5434**, db `romerotechsolutions`, role `romero_app` (password is `DB_PASSWORD` in `~/romero-tech-solutions/backend/.env` on fedora.local — never print or commit it):
    ```bash
    ssh fedora.local 'distrobox enter rts-box -- bash -lc "set -a; . ~/romero-tech-solutions/backend/.env; set +a; PGPASSWORD=\$DB_PASSWORD pg_dump -h localhost -p 5434 -U romero_app romerotechsolutions > ~/rts-pre-migrate-\$(date +%s).sql"'

@@ -3,6 +3,9 @@ import { useClientTheme } from '../contexts/ClientThemeContext';
 import { useClientLanguage } from '../contexts/ClientLanguageContext';
 import { useEnhancedAuth } from '../contexts/EnhancedAuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
+import AppVersionLabel from '../components/shared/AppVersionLabel';
+import ChangelogModal from '../components/shared/ChangelogModal';
+import { clientChangelog } from '../data/clientChangelog';
 import { ThemeProvider } from '../contexts/ThemeContext';
 import { RoleBasedStorage } from '../utils/roleBasedStorage';
 import apiService from '../services/apiService';
@@ -108,7 +111,8 @@ interface ClientDashboardProps {
 
 const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
   const { isDarkMode, toggleTheme } = useClientTheme();
-  const { t } = useClientLanguage();
+  const { t, language } = useClientLanguage();
+  const [showChangelog, setShowChangelog] = useState(false);
   const { signOut, sessionConfig, authUser } = useEnhancedAuth();
   const { hasNotifications, unseenServiceRequestChanges, unseenInvoiceChanges, startViewTimer, clearViewTimer } = useNotifications();
   const [clientData, setClientData] = useState<ClientData | null>(null);
@@ -686,6 +690,12 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
                   {user.business.isIndividual ? (user.name || `${user.firstName} ${user.lastName}`) : user.business.name}
                 </h1>
                 <p className="hidden sm:block text-sm text-gray-500 dark:text-gray-400">{t('client.portal', 'Client Portal')}</p>
+                <AppVersionLabel
+                  className="block"
+                  onClick={() => setShowChangelog(true)}
+                  buttonTitle={t('client.changelog.versionTooltip', undefined, 'Tap to see what is new')}
+                  buttonAriaLabel={t('client.changelog.openLabel', undefined, 'Show what is new')}
+                />
               </div>
               </div>
             </div>
@@ -763,6 +773,21 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
           </div>
         </div>
       </header>
+
+      <ChangelogModal
+        isOpen={showChangelog}
+        onClose={() => setShowChangelog(false)}
+        entries={clientChangelog}
+        language={language}
+        labels={{
+          title: t('client.changelog.title', undefined, "What's new"),
+          added: t('client.changelog.added', undefined, 'Added'),
+          improved: t('client.changelog.improved', undefined, 'Improved'),
+          fixed: t('client.changelog.fixed', undefined, 'Fixed'),
+          close: t('client.changelog.close', undefined, 'Close'),
+          latest: t('client.changelog.latest', undefined, 'Latest'),
+        }}
+      />
 
       {/* Mobile Menu Overlay */}
       {isMobileMenuOpen && (
