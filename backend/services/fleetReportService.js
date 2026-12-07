@@ -75,6 +75,20 @@ export const lastSeenBucket = (lastHeartbeat, now = new Date()) => {
 // Per-device health score (pure, deterministic)
 // ---------------------------------------------------------------------------
 /**
+ * Closed list of health-reason codes scoreDevice can emit, with the params each carries. Every code has en+es
+ * translation keys `client.devices.reason.<code>` in migration 104 (a test keeps this list, scoreDevice and the
+ * migration in step). Params are interpolated as {{name}} by the client t() helper and the monthly email.
+ */
+export const HEALTH_REASON_CODES = {
+  never_reported: [], offline_over_24h: [], offline: [], no_metrics: [],
+  disk_critical: ['percent'], disk_warning: ['percent'], disk_failing: [],
+  os_end_of_life: [], os_eol_soon: [],
+  security_patches: ['count'], patches_pending: ['count'],
+  protection_off: [], antivirus_off: [], firewall_off: [], antivirus_outdated: [], backup_issues: [],
+  critical_alert: ['count'], open_alerts: ['count']
+};
+
+/**
  * RULES (first match of a severity decides nothing by itself: the device's status is the worst
  * severity among all reasons; green = no reasons).
  *
@@ -102,7 +116,8 @@ export const lastSeenBucket = (lastHeartbeat, now = new Date()) => {
  */
 export const scoreDevice = (device, openAlerts = {}, now = new Date()) => {
   const reasons = [];
-  const add = (severity, code, message) => reasons.push({ severity, code, message });
+  // params: primitives only (numbers/strings) that the client/email interpolate into the translated message.
+  const add = (severity, code, message, params = {}) => reasons.push({ severity, code, params, message });
   const seen = lastSeenBucket(device.last_heartbeat, now);
 
   if (seen === 'never') add('red', 'never_reported', 'The device has never reported in');
@@ -116,8 +131,8 @@ export const scoreDevice = (device, openAlerts = {}, now = new Date()) => {
     if (seen === 'online') add('amber', 'no_metrics', 'No health data received yet');
   } else {
     const disk = device.disk_percent == null ? null : num(device.disk_percent);
-    if (disk !== null && disk >= DISK_CRIT_PERCENT) add('red', 'disk_critical', `Disk is ${Math.round(disk)}% full`);
-    else if (disk !== null && disk >= DISK_WARN_PERCENT) add('amber', 'disk_warning', `Disk is ${Math.round(disk)}% full`);
+    if (disk !== null && disk >= DISK_CRIT_PERCENT) add('red', 'disk_critical', `Disk is ${Math.round(disk)}% full`, { percent: Math.round(disk) });
+    else if (disk !== null && disk >= DISK_WARN_PERCENT) add('amber', 'disk_warning', `Disk is ${Math.round(disk)}% full`, { percent: Math.round(disk) });
 
     const dh = String(device.disk_health_status || '').toLowerCase();
     if (num(device.disk_failures_predicted) > 0 || dh.includes('fail') || dh.includes('critical')) {
@@ -128,8 +143,8 @@ export const scoreDevice = (device, openAlerts = {}, now = new Date()) => {
     if (eol === 'eol') add('red', 'os_end_of_life', 'The operating system is past end of life');
     else if (eol === 'approaching_eol' || eol === 'security_only') add('amber', 'os_eol_soon', 'The operating system is near or at end of support');
 
-    if (num(device.security_patches_available) > 0) add('amber', 'security_patches', `${num(device.security_patches_available)} security update(s) pending`);
-    else if (num(device.patches_available) > 0) add('amber', 'patches_pending', `${num(device.patches_available)} update(s) pending`);
+    if (num(device.security_patches_available) > 0) add('amber', 'security_patches', `${num(device.security_patches_available)} security update(s) pending`, { count: num(device.security_patches_available) });
+    else if (num(device.patches_available) > 0) add('amber', 'patches_pending', `${num(device.patches_available)} update(s) pending`, { count: num(device.patches_available) });
 
     const isWindows = String(device.os_type || '').toLowerCase() === 'windows';
     const avOff = isWindows && !device.antivirus_enabled;
@@ -144,9 +159,9 @@ export const scoreDevice = (device, openAlerts = {}, now = new Date()) => {
     if (num(device.backups_with_issues) > 0) add('amber', 'backup_issues', 'A backup reports problems');
   }
 
-  if (num(openAlerts.critical) > 0) add('red', 'critical_alert', `${num(openAlerts.critical)} open critical alert(s)`);
+  if (num(openAlerts.critical) > 0) add('red', 'critical_alert', `${num(openAlerts.critical)} open critical alert(s)`, { count: num(openAlerts.critical) });
   const amberAlerts = num(openAlerts.high) + num(openAlerts.warning);
-  if (amberAlerts > 0) add('amber', 'open_alerts', `${amberAlerts} open warning/high-severity alert(s)`);
+  if (amberAlerts > 0) add('amber', 'open_alerts', `${amberAlerts} open warning/high-severity alert(s)`, { count: amberAlerts });
 
   const status = reasons.some((r) => r.severity === 'red') ? 'red' : reasons.length ? 'amber' : 'green';
   return { status, reasons };
@@ -400,7 +415,7 @@ export const toClientView = (report) => {
       patches_available: d.patches_available,
       security_patches_available: d.security_patches_available,
       health_status: d.health.status,
-      health_reasons: d.health.reasons.map((r) => ({ severity: r.severity, message: r.message })),
+      health_reasons: d.health.reasons.map((r) => ({ severity: r.severity, code: r.code, params: r.params || {}, message: r.message })),
       uptime_percent: d.uptime.percent
     }))
   };

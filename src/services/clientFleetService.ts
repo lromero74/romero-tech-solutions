@@ -5,6 +5,18 @@ import { apiService } from './apiService';
 export type HealthStatus = 'green' | 'amber' | 'red';
 export type LastSeenBucket = 'online' | 'recent' | 'days' | 'stale' | 'never';
 
+/** One health reason. `code` is from a closed list (backend HEALTH_REASON_CODES); `params` are primitives interpolated into the translated text; `message` is the English fallback. */
+export interface HealthReason {
+  severity: string;
+  code: string;
+  params: Record<string, string | number>;
+  message: string;
+}
+
+// Interpolation params must be strings for t(); the English server message is the fallback for unknown codes/keys.
+export const reasonParams = (params: Record<string, string | number> | undefined): Record<string, string> =>
+  Object.fromEntries(Object.entries(params || {}).map(([k, v]) => [k, String(v)]));
+
 export interface ClientFleetDevice {
   id: string | number;
   device_name: string | null;
@@ -17,7 +29,7 @@ export interface ClientFleetDevice {
   patches_available: number | null;
   security_patches_available: number | null;
   health_status: HealthStatus;
-  health_reasons: Array<{ severity: string; message: string }>;
+  health_reasons: HealthReason[];
   uptime_percent: number | null;
 }
 

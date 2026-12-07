@@ -24,6 +24,9 @@ const HEALTH_CHECK_FIRE_SEVERITIES = new Set(['warning', 'critical']);
 // inside this period unless the prior alert was resolved.
 const HEALTH_CHECK_DEDUPE_HOURS = 4;
 
+// In-process memo of (alert, step) claims; see AlertEscalationService._stepClaims.
+const STEP_CLAIM_TTL_MS = 10 * 60 * 1000;
+
 // Friendly labels for the alert message body. New check_types added in later
 // stages must extend this map (or fall back to a humanized snake_case).
 const HEALTH_CHECK_LABELS = Object.freeze({
@@ -50,10 +53,27 @@ class AlertEscalationService {
     // Keys we've already warned about this process, so a broken policy/alert
     // does not spam the log every 5 minutes.
     this._warnedNoSteps = new Set();
+    // Injectable DB access (tests swap this for a fake); production uses the pool.
+    this._query = (text, params) => query(text, params);
+    // Defence in depth against double-notifying: `${alertId}:${stepOrder}` -> claim time (ms).
+    // Set BEFORE anything is sent, so even a DB hiccup (failed idempotency read or failed
+    // notification-log write) cannot make this process send the same step twice in 10 minutes.
+    this._stepClaims = new Map();
+  }
+
+  _stepRecentlyClaimed(alertId, stepOrder, now = Date.now()) {
+    for (const [k, t] of this._stepClaims) {
+      if (now - t >= STEP_CLAIM_TTL_MS) this._stepClaims.delete(k);
+    }
+    return this._stepClaims.has(`${alertId}:${stepOrder}`);
+  }
+
+  _claimStep(alertId, stepOrder, now = Date.now()) {
+    this._stepClaims.set(`${alertId}:${stepOrder}`, now);
   }
 
   async _escalationEnabled() {
-    return (await getEscalationSettings((text, params) => query(text, params))).enabled === true;
+    return (await getEscalationSettings((text, params) => this._query(text, params))).enabled === true;
   }
 
   _warnOnce(key, message) {
@@ -117,7 +137,7 @@ class AlertEscalationService {
         ORDER BY trigger_after_minutes ASC
       `;
 
-      const result = await query(sql);
+      const result = await this._query(sql);
       return result.rows;
     } catch (error) {
       console.error('❌ Error fetching active policies:', error);
@@ -197,7 +217,7 @@ class AlertEscalationService {
 
       const values = [policy.severity_levels, policy.trigger_after_minutes];
 
-      const result = await query(sql, values);
+      const result = await this._query(sql, values);
       return result.rows;
     } catch (error) {
       console.error('❌ Error finding alerts needing escalation:', error);
@@ -223,26 +243,44 @@ class AlertEscalationService {
         return false;
       }
 
-      // Determine which escalation step to execute
-      const step = this._determineEscalationStep(steps, minutesElapsed, policy.trigger_after_minutes);
+      // Every step whose time has come, earliest first. At most ONE not-yet-executed step runs per
+      // cycle per alert (earliest unexecuted due step), so step 1 is never skipped because step 2 is
+      // also due, and a long-open alert cannot fire N steps in a single cycle.
+      const dueSteps = this._dueEscalationSteps(steps, minutesElapsed, policy.trigger_after_minutes);
+
+      if (dueSteps.length === 0) {
+        console.log(`ℹ️  No escalation step applicable for alert ${alert.id} (${minutesElapsed} minutes elapsed)`);
+        return false;
+      }
+
+      let step = null;
+      for (const candidate of dueSteps) {
+        if (this._stepRecentlyClaimed(alert.id, candidate.order)) continue;
+        let executed;
+        try {
+          executed = await this._wasStepAlreadyExecuted(alert.id, candidate.order);
+        } catch (checkError) {
+          // FAIL CLOSED: if we cannot prove the step has not run, do not notify anyone this cycle.
+          this._warnOnce(
+            `idem:${alert.id}:${candidate.order}`,
+            `⚠️  Escalation idempotency check failed for alert ${alert.id} step ${candidate.order}; skipping (fail closed): ${checkError.message}`
+          );
+          return false;
+        }
+        if (!executed) { step = candidate; break; }
+      }
 
       if (!step) {
-        console.log(`ℹ️  No escalation step applicable for alert ${alert.id} (${minutesElapsed} minutes elapsed)`);
+        console.log(`ℹ️  All due escalation steps already executed for alert ${alert.id}`);
         return false;
       }
 
       console.log(`📊 Executing escalation step ${step.order} for alert ${alert.id}`);
 
-      // Check if this step was already executed
-      const alreadyEscalated = await this._wasStepAlreadyExecuted(alert.id, step.order, policy.id);
-
-      if (alreadyEscalated) {
-        console.log(`ℹ️  Step ${step.order} already executed for alert ${alert.id}`);
-        return false;
-      }
-
       // Find employees with target roles
-      const employees = await this._findEmployeesWithRoles(step.escalate_to_roles);
+      const found = await this._findEmployeesWithRoles(step.escalate_to_roles);
+      // One notification set per person even if several of the step's roles match them.
+      const employees = [...new Map(found.map(e => [e.id, e])).values()];
 
       if (employees.length === 0) {
         console.log(`⚠️  No employees found with roles: ${step.escalate_to_roles.join(', ')}`);
@@ -250,6 +288,9 @@ class AlertEscalationService {
       }
 
       console.log(`👥 Found ${employees.length} employees to notify`);
+
+      // Claim BEFORE sending (see _stepClaims).
+      this._claimStep(alert.id, step.order);
 
       // Send notifications to each employee
       let notificationsSent = 0;
@@ -278,63 +319,47 @@ class AlertEscalationService {
   }
 
   /**
-   * Determine which escalation step should be executed based on time elapsed
+   * All steps whose time has been reached, ascending by order. The first step is due
+   * `triggerAfterMinutes` after the alert fired; each later step is due `wait_minutes`
+   * after the previous one (cumulative).
    */
-  _determineEscalationStep(steps, minutesElapsed, triggerAfterMinutes) {
-    // Sort steps by order (normalised so malformed data can never throw)
+  _dueEscalationSteps(steps, minutesElapsed, triggerAfterMinutes) {
     const sortedSteps = normalizeEscalationSteps(steps).sort((a, b) => a.order - b.order);
-    if (sortedSteps.length === 0) return null;
-
-    // Calculate cumulative time for each step
-    let cumulativeTime = triggerAfterMinutes;
-
-    for (const step of sortedSteps) {
-      if (step.order > 1) {
-        cumulativeTime += step.wait_minutes;
-      }
-
-      // If we haven't reached this step's time yet, return the previous step
-      if (minutesElapsed < cumulativeTime) {
-        return null; // Not time for any step yet
-      }
-
-      // Check if it's time for this step
-      const nextStep = sortedSteps.find(s => s.order === step.order + 1);
-      if (!nextStep) {
-        // This is the last step, execute it if we've passed its time
-        return step;
-      }
-
-      const nextStepTime = cumulativeTime + nextStep.wait_minutes;
-      if (minutesElapsed < nextStepTime) {
-        // We're in the window for this step
-        return step;
-      }
-    }
-
-    // Return the last step if we've exceeded all times
-    return sortedSteps[sortedSteps.length - 1];
+    const due = [];
+    let cumulativeTime = Number(triggerAfterMinutes) || 0;
+    sortedSteps.forEach((step, i) => {
+      if (i > 0) cumulativeTime += step.wait_minutes;
+      if (minutesElapsed >= cumulativeTime) due.push(step);
+    });
+    // Due times are monotonic, so `due` is already a prefix of the sorted steps.
+    return due;
   }
 
   /**
-   * Check if an escalation step was already executed for this alert
+   * The latest step that is due (null when none is). Kept for callers/tests that want the
+   * "current" step; _escalateAlert itself walks _dueEscalationSteps.
    */
-  async _wasStepAlreadyExecuted(alertId, stepOrder, policyId) {
-    try {
-      const sql = `
-        SELECT COUNT(*) as count
-        FROM alert_notifications
-        WHERE alert_id = $1
-          AND metadata->>'escalation_step' = $2
-          AND metadata->>'escalation_policy_id' = $3
-      `;
+  _determineEscalationStep(steps, minutesElapsed, triggerAfterMinutes) {
+    const due = this._dueEscalationSteps(steps, minutesElapsed, triggerAfterMinutes);
+    return due.length ? due[due.length - 1] : null;
+  }
 
-      const result = await query(sql, [alertId, stepOrder.toString(), policyId.toString()]);
-      return parseInt(result.rows[0].count) > 0;
-    } catch (error) {
-      console.error('❌ Error checking if step was executed:', error);
-      return false; // Assume not executed on error to avoid missing escalations
-    }
+  /**
+   * Has this escalation step already been executed for this alert? A step counts as executed when
+   * alert_notifications holds an escalation row (any status, including 'failed': a failed send is
+   * not retried every cycle) for the alert at escalation_level = step order.
+   * THROWS on a database error: the caller treats that as "unknown" and fails closed.
+   */
+  async _wasStepAlreadyExecuted(alertId, stepOrder) {
+    const sql = `
+      SELECT COUNT(*) AS count
+      FROM alert_notifications
+      WHERE alert_history_id = $1
+        AND is_escalation = true
+        AND escalation_level = $2
+    `;
+    const result = await this._query(sql, [alertId, stepOrder]);
+    return parseInt(result.rows[0].count, 10) > 0;
   }
 
   /**
@@ -342,25 +367,26 @@ class AlertEscalationService {
    */
   async _findEmployeesWithRoles(roles) {
     try {
-      const rolePlaceholders = roles.map((_, i) => `$${i + 1}`).join(', ');
-
+      // Same eligibility as workflowService (is_active AND NOT soft_delete). soft_delete is
+      // nullable, hence COALESCE. Vacation/out-sick are deliberately NOT filtered (no existing
+      // pattern in the codebase; product decision pending).
       const sql = `
         SELECT DISTINCT
           e.id,
           e.email,
-          e.phone_number,
+          e.phone,
           e.first_name,
-          e.last_name,
-          r.name as role_name
+          e.last_name
         FROM employees e
         JOIN employee_roles er ON e.id = er.employee_id
         JOIN roles r ON er.role_id = r.id
         WHERE r.name = ANY($1::text[])
           AND e.is_active = true
+          AND COALESCE(e.soft_delete, false) = false
           AND e.email IS NOT NULL
       `;
 
-      const result = await query(sql, [roles]);
+      const result = await this._query(sql, [roles]);
       return result.rows;
     } catch (error) {
       console.error('❌ Error finding employees with roles:', error);
@@ -400,7 +426,7 @@ class AlertEscalationService {
       }
 
       // SMS notification
-      if (step.notify_sms && employee.phone_number) {
+      if (step.notify_sms && employee.phone) {
         const sent = await this._sendEscalationSMS(alert, employee, alertData, policy, step);
         if (sent) notificationsSent++;
       }
@@ -447,13 +473,11 @@ class AlertEscalationService {
         alert.id,
         'employee',
         employee.id,
-        recipientName,
         employee.email,
         null,
         'email',
         'sent',
         null,
-        policy.id,
         step.order
       );
 
@@ -467,13 +491,11 @@ class AlertEscalationService {
         alert.id,
         'employee',
         employee.id,
-        `${employee.first_name} ${employee.last_name}`,
         employee.email,
         null,
         'email',
         'failed',
         error.message,
-        policy.id,
         step.order
       );
 
@@ -488,40 +510,36 @@ class AlertEscalationService {
     try {
       const message = `[ESCALATED] ${alert.severity.toUpperCase()} Alert: ${alert.alert_title} on ${alert.agent_name}. Unacknowledged for ${alertData.escalation_info.minutes_unacknowledged} minutes. Please check dashboard.`;
 
-      await twilioService.sendSMS(employee.phone_number, message);
+      await twilioService.sendSMS(employee.phone, message);
 
       // Log notification
       await this._logNotification(
         alert.id,
         'employee',
         employee.id,
-        `${employee.first_name} ${employee.last_name}`,
         null,
-        employee.phone_number,
+        employee.phone,
         'sms',
         'sent',
         null,
-        policy.id,
         step.order
       );
 
-      console.log(`📱 Escalation SMS sent to ${employee.phone_number}`);
+      console.log(`📱 Escalation SMS sent to ${employee.phone}`);
       return true;
     } catch (error) {
-      console.error(`❌ Error sending escalation SMS to ${employee.phone_number}:`, error);
+      console.error(`❌ Error sending escalation SMS to ${employee.phone}:`, error);
 
       // Log failed notification
       await this._logNotification(
         alert.id,
         'employee',
         employee.id,
-        `${employee.first_name} ${employee.last_name}`,
         null,
-        employee.phone_number,
+        employee.phone,
         'sms',
         'failed',
         error.message,
-        policy.id,
         step.order
       );
 
@@ -551,13 +569,11 @@ class AlertEscalationService {
         alert.id,
         'employee',
         employee.id,
-        `${employee.first_name} ${employee.last_name}`,
         null,
         null,
         'websocket',
         'sent',
         null,
-        policy.id,
         step.order
       );
 
@@ -571,13 +587,11 @@ class AlertEscalationService {
         alert.id,
         'employee',
         employee.id,
-        `${employee.first_name} ${employee.last_name}`,
         null,
         null,
         'websocket',
         'failed',
         error.message,
-        policy.id,
         step.order
       );
 
@@ -586,61 +600,62 @@ class AlertEscalationService {
   }
 
   /**
-   * Log notification to database
+   * Log an escalation notification. is_escalation=true + escalation_level=step order are what
+   * _wasStepAlreadyExecuted reads, so they are always written. (alert_notifications has no
+   * policy/name/metadata columns; schema: migration 048.)
    */
   async _logNotification(
     alertId,
-    subscriberType,
-    subscriberId,
-    recipientName,
+    recipientType,
+    recipientId,
     recipientEmail,
     recipientPhone,
     channel,
     status,
     errorMessage,
-    policyId,
     stepOrder
   ) {
     try {
       const sql = `
         INSERT INTO alert_notifications (
-          alert_id,
-          subscriber_type,
-          subscriber_id,
-          recipient_name,
+          alert_history_id,
+          recipient_type,
+          recipient_id,
           recipient_email,
           recipient_phone,
           channel,
           status,
           error_message,
           sent_at,
-          metadata
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10)
+          failed_at,
+          is_escalation,
+          escalation_level
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8,
+          CASE WHEN $9::boolean THEN NOW() END,
+          CASE WHEN $10::boolean THEN NOW() END,
+          true,
+          $11
+        )
       `;
 
-      const metadata = {
-        escalation_policy_id: policyId,
-        escalation_step: stepOrder,
-        is_escalation: true,
-      };
-
-      const values = [
+      await this._query(sql, [
         alertId,
-        subscriberType,
-        subscriberId,
-        recipientName,
+        recipientType,
+        recipientId,
         recipientEmail,
         recipientPhone,
         channel,
         status,
         errorMessage,
-        JSON.stringify(metadata),
-      ];
-
-      await query(sql, values);
+        status === 'sent',
+        status === 'failed',
+        stepOrder,
+      ]);
     } catch (error) {
       console.error('❌ Error logging escalation notification:', error);
-      // Don't throw - logging failure shouldn't stop escalation
+      // Don't throw - logging failure shouldn't stop escalation (the in-process claim still
+      // prevents a repeat send from this process).
     }
   }
 
@@ -649,7 +664,7 @@ class AlertEscalationService {
    */
   async getEscalationStats(startDate = null, endDate = null) {
     try {
-      const conditions = ["metadata->>'is_escalation' = 'true'"];
+      const conditions = ['is_escalation = true'];
       const values = [];
       let paramCount = 1;
 
@@ -672,7 +687,7 @@ class AlertEscalationService {
           COUNT(*) as total_escalations,
           COUNT(CASE WHEN status = 'sent' THEN 1 END) as successful_escalations,
           COUNT(CASE WHEN status = 'failed' THEN 1 END) as failed_escalations,
-          COUNT(DISTINCT alert_id) as unique_alerts_escalated,
+          COUNT(DISTINCT alert_history_id) as unique_alerts_escalated,
           COUNT(CASE WHEN channel = 'email' THEN 1 END) as email_escalations,
           COUNT(CASE WHEN channel = 'sms' THEN 1 END) as sms_escalations,
           COUNT(CASE WHEN channel = 'websocket' THEN 1 END) as websocket_escalations
@@ -680,7 +695,7 @@ class AlertEscalationService {
         ${whereClause}
       `;
 
-      const result = await query(sql, values);
+      const result = await this._query(sql, values);
       return result.rows[0];
     } catch (error) {
       console.error('❌ Error fetching escalation stats:', error);

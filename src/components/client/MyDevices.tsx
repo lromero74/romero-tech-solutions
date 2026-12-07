@@ -6,6 +6,8 @@ import {
   clientFleetService,
   ClientFleetReport,
   ClientFleetDevice,
+  HealthReason,
+  reasonParams,
   HealthStatus,
   LastSeenBucket
 } from '../../services/clientFleetService';
@@ -66,6 +68,9 @@ const MyDevices: React.FC = () => {
     isDarkMode ? 'bg-gray-700 border-gray-600 text-white hover:bg-gray-600' : 'bg-white border-gray-300 text-gray-800 hover:bg-gray-50'
   }`;
 
+  const reasonText = (r: HealthReason): string =>
+    (r.code ? t(`client.devices.reason.${r.code}`, reasonParams(r.params), r.message) : r.message);
+
   const formatSeen = (iso: string | null): string => {
     if (!iso) return '';
     const d = new Date(iso);
@@ -103,7 +108,7 @@ const MyDevices: React.FC = () => {
         </p>
         {dev.health_reasons.length > 0 && (
           <ul className={`mt-2 list-disc pl-5 text-sm space-y-1 ${textSecondary}`}>
-            {dev.health_reasons.map((r, i) => <li key={i} className="break-words">{r.message}</li>)}
+            {dev.health_reasons.map((r, i) => <li key={i} className="break-words">{reasonText(r)}</li>)}
           </ul>
         )}
       </li>

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Printer, RefreshCw } from 'lucide-react';
 import { useClientTheme } from '../../contexts/ClientThemeContext';
 import { useClientLanguage } from '../../contexts/ClientLanguageContext';
+import { reasonParams } from '../../services/clientFleetService';
 import { clientMonthlyReportService, MonthlyReport, AlertSeverity } from '../../services/monthlyReportService';
 
 // Read-only monthly health report for the signed-in client's own business (server-scoped). Print-friendly:
@@ -133,10 +134,16 @@ const MonthlyReportCard: React.FC = () => {
                   <li key={`${d.name}-${i}`} className={`rounded-md border p-3 ${inner}`}>
                     <p className={`font-medium break-words ${text}`}>{d.name}</p>
                     <ul className={`text-sm list-disc ml-5 ${textSecondary}`}>
-                      {d.reasons.map((r, j) => <li key={j} className="break-words">{r}</li>)}
+                      {(d.reason_items
+                        ? d.reason_items.map((r) => (r.code ? t(`client.devices.reason.${r.code}`, reasonParams(r.params), r.message) : r.message))
+                        : d.reasons
+                      ).map((r, j) => <li key={j} className="break-words">{r}</li>)}
                     </ul>
                     <p className={`text-sm mt-1 break-words ${textSecondary}`}>
-                      <strong>{t('client.monthlyReport.recommended', 'Recommended')}:</strong> {d.recommended_actions.join(' ')}
+                      <strong>{t('client.monthlyReport.recommended', 'Recommended')}:</strong> {(d.recommended_action_codes
+                        ? d.recommended_action_codes.map((c, k) => t(`client.monthlyReport.action.${c}`, d.recommended_actions[k] ?? ''))
+                        : d.recommended_actions
+                      ).join(' ')}
                     </p>
                   </li>
                 ))}
@@ -148,7 +155,10 @@ const MonthlyReportCard: React.FC = () => {
             <div>
               <h4 className={`font-medium ${text}`}>{t('client.monthlyReport.didForYou', 'What we did for you')}</h4>
               <ul className={`text-sm list-disc ml-5 ${textSecondary}`}>
-                {report.what_we_did.map((w, i) => <li key={i}>{w}</li>)}
+                {(report.what_we_did_items
+                  ? report.what_we_did_items.map((w) => t(`client.monthlyReport.did.${w.code}`, reasonParams(w.params), w.message))
+                  : report.what_we_did
+                ).map((w, i) => <li key={i}>{w}</li>)}
               </ul>
             </div>
           )}

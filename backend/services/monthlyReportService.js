@@ -27,6 +27,20 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const isDate = (d) => d instanceof Date && !Number.isNaN(d.getTime());
 
 // ---------------------------------------------------------------------------
+// Email localisation. Same DB keys the client dashboard uses (t_translations; see migration 104), loaded by
+// monthlyReportDelivery per recipient language. A translator maps (key, params, englishFallback) -> string, so
+// with no dictionary (English, admin preview, tests) the output is exactly the built-in English.
+// ---------------------------------------------------------------------------
+/** key_path LIKE patterns of every translation the monthly email can use. */
+export const EMAIL_KEY_PATTERNS = ['client.devices.reason.%', 'client.devices.status.%', 'client.monthlyReport.%', 'email.monthlyReport.%'];
+
+export const makeTranslator = (dict = {}) => (key, params = {}, fallback = key) => {
+  const tpl = typeof dict[key] === 'string' && dict[key] !== '' ? dict[key] : fallback;
+  return Object.keys(params).reduce((out, k) => out.split(`{{${k}}}`).join(String(params[k])).split(`{${k}}`).join(String(params[k])), tpl);
+};
+const ENGLISH = makeTranslator();
+
+// ---------------------------------------------------------------------------
 // Pacific calendar-month boundaries (DST-correct: no server-local Date methods)
 // ---------------------------------------------------------------------------
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -92,6 +106,11 @@ const ACTIONS = {
   open_alerts: 'Our team has been alerted and will follow up if needed.'
 };
 const DEFAULT_ACTION = 'Contact us and we will take a look.';
+/** Closed list of recommended-action codes: the reason codes with an ACTIONS entry, plus 'default'. Keys: client.monthlyReport.action.<code>. */
+export const ACTION_CODES = [...Object.keys(ACTIONS), 'default'];
+/** Closed list of what_we_did codes with their params. Keys: client.monthlyReport.did.<code>. */
+export const WHAT_WE_DID_CODES = { alertsResolved: ['count'], requestsCompleted: ['count'], requestsOpened: ['count'] };
+export const englishActionFor = (code) => ACTIONS[code] || DEFAULT_ACTION;
 const SEVERITY_RANK = { red: 0, amber: 1 };
 
 // ---------------------------------------------------------------------------
@@ -139,17 +158,22 @@ export const buildMonthlyReport = (fleetReport, opts = {}) => {
     name: d.device_name || d.hostname || 'Unnamed device',
     status: d.health.status,
     reasons: d.health.reasons.map((r) => r.message),
-    recommended_actions: [...new Set(d.health.reasons.map((r) => ACTIONS[r.code] || DEFAULT_ACTION))]
+    // Structured twins of reasons/recommended_actions so clients/emails can render them in the viewer's language.
+    reason_items: d.health.reasons.map((r) => ({ severity: r.severity, code: r.code, params: r.params || {}, message: r.message })),
+    recommended_actions: [...new Set(d.health.reasons.map((r) => ACTIONS[r.code] || DEFAULT_ACTION))],
+    recommended_action_codes: [...new Set(d.health.reasons.map((r) => (ACTIONS[r.code] ? r.code : 'default')))]
   }));
 
   const what_we_did = [];
+  const what_we_did_items = [];
+  const did = (code, count, message) => { what_we_did.push(message); what_we_did_items.push({ code, params: { count }, message }); };
   if (alertsResolved > 0) {
-    what_we_did.push(`Resolved ${alertsResolved} monitoring alert${alertsResolved === 1 ? '' : 's'} on your devices.`);
+    did('alertsResolved', alertsResolved, `Resolved ${alertsResolved} monitoring alert${alertsResolved === 1 ? '' : 's'} on your devices.`);
   }
   const completed = num(opts.completedRequestsCount);
-  if (completed > 0) what_we_did.push(`Completed ${completed} service request${completed === 1 ? '' : 's'} for your business.`);
+  if (completed > 0) did('requestsCompleted', completed, `Completed ${completed} service request${completed === 1 ? '' : 's'} for your business.`);
   const opened = num(opts.openedTicketsCount);
-  if (opened > 0) what_we_did.push(`Handled ${opened} new service request${opened === 1 ? '' : 's'} from your team.`);
+  if (opened > 0) did('requestsOpened', opened, `Handled ${opened} new service request${opened === 1 ? '' : 's'} from your team.`);
 
   const patch = summary?.patch_compliance;
   const uptime = summary?.uptime;
@@ -180,7 +204,8 @@ export const buildMonthlyReport = (fleetReport, opts = {}) => {
     alerts: { triggered: alertsTriggered, resolved: alertsResolved, by_severity },
     needs_attention,
     needs_attention_total: attentionAll.length,
-    what_we_did
+    what_we_did,
+    what_we_did_items
   };
 };
 
@@ -193,11 +218,27 @@ const STATUS_BG = { green: '#dcfce7', amber: '#fef3c7', red: '#fee2e2', none: '#
 const STATUS_WORD = { green: 'Healthy', amber: 'Needs attention', red: 'Action needed' };
 const FONT = "font-family:Arial,Helvetica,sans-serif;";
 
-export const reportSubject = (report) => `Your monthly IT health report${report.period.label ? ` - ${report.period.label}` : ''}`;
+export const reportSubject = (report, t = ENGLISH) =>
+  `${t('email.monthlyReport.subject', {}, 'Your monthly IT health report')}${report.period.label ? ` - ${report.period.label}` : ''}`;
 
-export const renderReportHtml = (report) => {
+// Localised views of the report's structured items (fall back to the English strings on older/foreign shapes).
+const headlineOf = (report, t) => t(`client.monthlyReport.headline.${report.headline.status}`, {}, report.headline.text);
+const reasonsOf = (d, t) => (Array.isArray(d.reason_items)
+  ? d.reason_items.map((r) => t(`client.devices.reason.${r.code}`, r.params || {}, r.message)) : d.reasons);
+const actionsOf = (d, t) => (Array.isArray(d.recommended_action_codes)
+  ? d.recommended_action_codes.map((c) => t(`client.monthlyReport.action.${c}`, {}, englishActionFor(c))) : d.recommended_actions);
+const didOf = (report, t) => (Array.isArray(report.what_we_did_items)
+  ? report.what_we_did_items.map((w) => t(`client.monthlyReport.did.${w.code}`, w.params || {}, w.message)) : report.what_we_did);
+const statusWord = (status, t) => (STATUS_WORD[status] ? t(`client.devices.status.${status}`, {}, STATUS_WORD[status]) : status);
+
+/**
+ * @param t translator from makeTranslator(dict); omitted = built-in English
+ * @param lang BCP-47 primary tag for <html lang>; only 'en'/'es' are produced today
+ */
+export const renderReportHtml = (report, t = ENGLISH, lang = 'en') => {
   const e = escapeHtml;
   const status = report.headline.status;
+  const L = (key, fallback, params) => t(key, params || {}, fallback);
   const stat = (label, value, note) => `
         <td width="33%" valign="top" style="padding:8px;${FONT}">
           <div style="border:1px solid #e5e7eb;border-radius:6px;padding:12px;">
@@ -209,66 +250,66 @@ export const renderReportHtml = (report) => {
 
   const sevRows = SEVERITIES.filter((s) => report.alerts.by_severity[s].triggered > 0).map((s) => `
           <tr>
-            <td style="padding:4px 8px;${FONT}font-size:14px;color:#374151;">${e(SEVERITY_LABEL[s])}</td>
+            <td style="padding:4px 8px;${FONT}font-size:14px;color:#374151;">${e(L(`client.monthlyReport.severity.${s}`, SEVERITY_LABEL[s]))}</td>
             <td align="right" style="padding:4px 8px;${FONT}font-size:14px;color:#374151;">${e(report.alerts.by_severity[s].triggered)}</td>
             <td align="right" style="padding:4px 8px;${FONT}font-size:14px;color:#374151;">${e(report.alerts.by_severity[s].resolved)}</td>
           </tr>`).join('');
 
   const alertsBlock = report.alerts.triggered > 0 ? `
-      <tr><td style="padding:16px 8px 4px;${FONT}font-size:16px;font-weight:bold;color:#111827;">Alerts this month</td></tr>
+      <tr><td style="padding:16px 8px 4px;${FONT}font-size:16px;font-weight:bold;color:#111827;">${e(L('client.monthlyReport.alerts', 'Alerts this month'))}</td></tr>
       <tr><td style="padding:0 8px;${FONT}font-size:14px;color:#374151;">
-        ${e(report.alerts.triggered)} alert${report.alerts.triggered === 1 ? '' : 's'} raised, ${e(report.alerts.resolved)} resolved.
+        ${e(L('email.monthlyReport.alertsRaised', `${report.alerts.triggered} alert${report.alerts.triggered === 1 ? '' : 's'} raised, ${report.alerts.resolved} resolved.`, { raised: report.alerts.triggered, resolved: report.alerts.resolved }))}
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px;">
           <tr>
-            <th align="left" style="padding:4px 8px;${FONT}font-size:12px;color:#6b7280;">Severity</th>
-            <th align="right" style="padding:4px 8px;${FONT}font-size:12px;color:#6b7280;">Raised</th>
-            <th align="right" style="padding:4px 8px;${FONT}font-size:12px;color:#6b7280;">Resolved</th>
+            <th align="left" style="padding:4px 8px;${FONT}font-size:12px;color:#6b7280;">${e(L('email.monthlyReport.colSeverity', 'Severity'))}</th>
+            <th align="right" style="padding:4px 8px;${FONT}font-size:12px;color:#6b7280;">${e(L('email.monthlyReport.colRaised', 'Raised'))}</th>
+            <th align="right" style="padding:4px 8px;${FONT}font-size:12px;color:#6b7280;">${e(L('email.monthlyReport.colResolved', 'Resolved'))}</th>
           </tr>${sevRows}
         </table>
       </td></tr>` : `
-      <tr><td style="padding:16px 8px 4px;${FONT}font-size:16px;font-weight:bold;color:#111827;">Alerts this month</td></tr>
-      <tr><td style="padding:0 8px;${FONT}font-size:14px;color:#374151;">No alerts were raised on your devices.</td></tr>`;
+      <tr><td style="padding:16px 8px 4px;${FONT}font-size:16px;font-weight:bold;color:#111827;">${e(L('client.monthlyReport.alerts', 'Alerts this month'))}</td></tr>
+      <tr><td style="padding:0 8px;${FONT}font-size:14px;color:#374151;">${e(L('client.monthlyReport.alertsNone', 'No alerts were raised on your devices.'))}</td></tr>`;
 
   const attention = report.needs_attention.map((d) => `
           <tr><td style="padding:10px 8px;border-top:1px solid #e5e7eb;${FONT}font-size:14px;color:#374151;">
-            <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;background:${STATUS_BG[d.status]};color:${STATUS_COLOR[d.status]};">${e(STATUS_WORD[d.status] || d.status)}</span>
+            <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;background:${STATUS_BG[d.status]};color:${STATUS_COLOR[d.status]};">${e(statusWord(d.status, t))}</span>
             <strong style="color:#111827;">${e(d.name)}</strong>
-            <ul style="margin:6px 0 0 18px;padding:0;">${d.reasons.map((r) => `<li>${e(r)}</li>`).join('')}</ul>
-            <div style="margin-top:6px;"><strong>Recommended:</strong> ${d.recommended_actions.map((a) => e(a)).join(' ')}</div>
+            <ul style="margin:6px 0 0 18px;padding:0;">${reasonsOf(d, t).map((r) => `<li>${e(r)}</li>`).join('')}</ul>
+            <div style="margin-top:6px;"><strong>${e(L('client.monthlyReport.recommended', 'Recommended'))}:</strong> ${actionsOf(d, t).map((a) => e(a)).join(' ')}</div>
           </td></tr>`).join('');
   const more = report.needs_attention_total - report.needs_attention.length;
   const attentionBlock = report.needs_attention.length ? `
-      <tr><td style="padding:16px 8px 4px;${FONT}font-size:16px;font-weight:bold;color:#111827;">Devices needing attention</td></tr>
+      <tr><td style="padding:16px 8px 4px;${FONT}font-size:16px;font-weight:bold;color:#111827;">${e(L('client.monthlyReport.attention', 'Devices needing attention'))}</td></tr>
       <tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${attention}</table></td></tr>${more > 0 ? `
-      <tr><td style="padding:8px;${FONT}font-size:13px;color:#6b7280;">...and ${e(more)} more.</td></tr>` : ''}` : '';
+      <tr><td style="padding:8px;${FONT}font-size:13px;color:#6b7280;">${e(L('email.monthlyReport.more', `...and ${more} more.`, { count: more }))}</td></tr>` : ''}` : '';
 
   const didBlock = report.what_we_did.length ? `
-      <tr><td style="padding:16px 8px 4px;${FONT}font-size:16px;font-weight:bold;color:#111827;">What we did for you</td></tr>
-      <tr><td style="padding:0 8px;${FONT}font-size:14px;color:#374151;"><ul style="margin:0 0 0 18px;padding:0;">${report.what_we_did.map((w) => `<li>${e(w)}</li>`).join('')}</ul></td></tr>` : '';
+      <tr><td style="padding:16px 8px 4px;${FONT}font-size:16px;font-weight:bold;color:#111827;">${e(L('client.monthlyReport.didForYou', 'What we did for you'))}</td></tr>
+      <tr><td style="padding:0 8px;${FONT}font-size:14px;color:#374151;"><ul style="margin:0 0 0 18px;padding:0;">${didOf(report, t).map((w) => `<li>${e(w)}</li>`).join('')}</ul></td></tr>` : '';
 
   return `<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(reportSubject(report))}</title></head>
+<html lang="${e(lang)}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(reportSubject(report, t))}</title></head>
 <body style="margin:0;padding:0;background:#f9fafb;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f9fafb;">
   <tr><td align="center" style="padding:16px;">
     <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;">
       <tr><td style="padding:20px 16px 8px;${FONT}">
         <div style="font-size:12px;color:#6b7280;">Romero Tech Solutions</div>
-        <div style="font-size:22px;font-weight:bold;color:#111827;">Monthly IT health report</div>
+        <div style="font-size:22px;font-weight:bold;color:#111827;">${e(L('email.monthlyReport.title', 'Monthly IT health report'))}</div>
         <div style="font-size:14px;color:#374151;">${e(report.business_name)}${report.period.label ? ` &middot; ${e(report.period.label)}` : ''}</div>
       </td></tr>
       <tr><td style="padding:8px 16px;">
-        <div style="padding:12px;border-radius:6px;background:${STATUS_BG[status]};color:${STATUS_COLOR[status]};${FONT}font-size:16px;font-weight:bold;">${e(report.headline.text)}</div>
+        <div style="padding:12px;border-radius:6px;background:${STATUS_BG[status]};color:${STATUS_COLOR[status]};${FONT}font-size:16px;font-weight:bold;">${e(headlineOf(report, t))}</div>
       </td></tr>
       <tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-        ${stat('Devices monitored', String(report.devices_monitored))}
-        ${stat('Uptime (estimate)', fmtPct(report.uptime.percent), 'Based on how often devices check in')}
-        ${stat('Up to date with updates', fmtPct(report.patch_compliance.percent), `${report.patch_compliance.devices_assessed} device(s) assessed`)}
+        ${stat(L('client.monthlyReport.devices', 'Devices monitored'), String(report.devices_monitored))}
+        ${stat(L('client.monthlyReport.uptime', 'Uptime (estimate)'), fmtPct(report.uptime.percent), L('email.monthlyReport.uptimeNote', 'Based on how often devices check in'))}
+        ${stat(L('client.monthlyReport.patches', 'Up to date with updates'), fmtPct(report.patch_compliance.percent), L('email.monthlyReport.assessed', `${report.patch_compliance.devices_assessed} device(s) assessed`, { count: report.patch_compliance.devices_assessed }))}
       </tr></table></td></tr>${alertsBlock}${attentionBlock}${didBlock}
       <tr><td style="padding:16px;${FONT}font-size:11px;color:#6b7280;border-top:1px solid #e5e7eb;">
-        Uptime is an estimate derived from how often your devices reported in, not a measured guarantee. Device health and update status are as of ${e(report.generated_at.slice(0, 10))}.
-        To stop receiving this monthly report, reply to this email and we will turn it off.
+        ${e(L('email.monthlyReport.footerHtml', `Uptime is an estimate derived from how often your devices reported in, not a measured guarantee. Device health and update status are as of ${report.generated_at.slice(0, 10)}.`, { date: report.generated_at.slice(0, 10) }))}
+        ${e(L('email.monthlyReport.optOut', 'To stop receiving this monthly report, reply to this email and we will turn it off.'))}
       </td></tr>
     </table>
   </td></tr>
@@ -276,41 +317,44 @@ export const renderReportHtml = (report) => {
 </body></html>`;
 };
 
-export const renderReportText = (report) => {
+export const renderReportText = (report, t = ENGLISH) => {
+  const L = (key, fallback, params) => t(key, params || {}, fallback);
   const lines = [
-    'Romero Tech Solutions - Monthly IT health report',
+    `Romero Tech Solutions - ${L('email.monthlyReport.title', 'Monthly IT health report')}`,
     `${report.business_name}${report.period.label ? ` - ${report.period.label}` : ''}`,
     '',
-    report.headline.text,
+    headlineOf(report, t),
     '',
-    `Devices monitored: ${report.devices_monitored}`,
-    `Uptime (estimate, based on how often devices check in): ${fmtPct(report.uptime.percent)}`,
-    `Devices with no pending updates: ${fmtPct(report.patch_compliance.percent)} (${report.patch_compliance.devices_assessed} assessed)`,
+    `${L('client.monthlyReport.devices', 'Devices monitored')}: ${report.devices_monitored}`,
+    `${L('email.monthlyReport.textUptime', 'Uptime (estimate, based on how often devices check in)')}: ${fmtPct(report.uptime.percent)}`,
+    `${L('email.monthlyReport.textPatches', 'Devices with no pending updates')}: ${fmtPct(report.patch_compliance.percent)} (${L('email.monthlyReport.textAssessed', `${report.patch_compliance.devices_assessed} assessed`, { count: report.patch_compliance.devices_assessed })})`,
     '',
-    'Alerts this month'
+    L('client.monthlyReport.alerts', 'Alerts this month')
   ];
   if (report.alerts.triggered > 0) {
-    lines.push(`  ${report.alerts.triggered} raised, ${report.alerts.resolved} resolved`);
+    lines.push(`  ${L('client.monthlyReport.alertsSummary', `${report.alerts.triggered} raised, ${report.alerts.resolved} resolved`, { raised: report.alerts.triggered, resolved: report.alerts.resolved })}`);
     for (const s of SEVERITIES) {
       const c = report.alerts.by_severity[s];
-      if (c.triggered > 0) lines.push(`  - ${SEVERITY_LABEL[s]}: ${c.triggered} raised, ${c.resolved} resolved`);
+      if (c.triggered > 0) {
+        lines.push(`  - ${L(`client.monthlyReport.severity.${s}`, SEVERITY_LABEL[s])}: ${L('client.monthlyReport.alertsSummary', `${c.triggered} raised, ${c.resolved} resolved`, { raised: c.triggered, resolved: c.resolved })}`);
+      }
     }
-  } else lines.push('  No alerts were raised on your devices.');
+  } else lines.push(`  ${L('client.monthlyReport.alertsNone', 'No alerts were raised on your devices.')}`);
   if (report.needs_attention.length) {
-    lines.push('', 'Devices needing attention');
+    lines.push('', L('client.monthlyReport.attention', 'Devices needing attention'));
     for (const d of report.needs_attention) {
-      lines.push(`  * ${d.name} (${STATUS_WORD[d.status] || d.status})`);
-      for (const r of d.reasons) lines.push(`      - ${r}`);
-      lines.push(`      Recommended: ${d.recommended_actions.join(' ')}`);
+      lines.push(`  * ${d.name} (${statusWord(d.status, t)})`);
+      for (const r of reasonsOf(d, t)) lines.push(`      - ${r}`);
+      lines.push(`      ${L('client.monthlyReport.recommended', 'Recommended')}: ${actionsOf(d, t).join(' ')}`);
     }
     const more = report.needs_attention_total - report.needs_attention.length;
-    if (more > 0) lines.push(`  ...and ${more} more.`);
+    if (more > 0) lines.push(`  ${L('email.monthlyReport.more', `...and ${more} more.`, { count: more })}`);
   }
   if (report.what_we_did.length) {
-    lines.push('', 'What we did for you');
-    for (const w of report.what_we_did) lines.push(`  - ${w}`);
+    lines.push('', L('client.monthlyReport.didForYou', 'What we did for you'));
+    for (const w of didOf(report, t)) lines.push(`  - ${w}`);
   }
-  lines.push('', 'Uptime is an estimate, not a measured guarantee. To stop receiving this monthly report, reply to this email and we will turn it off.');
+  lines.push('', L('email.monthlyReport.footerText', 'Uptime is an estimate, not a measured guarantee.'), L('email.monthlyReport.optOut', 'To stop receiving this monthly report, reply to this email and we will turn it off.'));
   return lines.join('\n');
 };
 

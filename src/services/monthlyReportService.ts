@@ -1,4 +1,5 @@
 import { apiService } from './apiService';
+import type { HealthReason } from './clientFleetService';
 
 // Monthly client health report: client read-only view + staff controls. All calls go through apiService.
 // Shapes mirror backend/services/monthlyReportService.js (buildMonthlyReport).
@@ -16,9 +17,20 @@ export interface MonthlyReport {
   uptime: { percent: number | null; is_estimate: boolean; label: string };
   patch_compliance: { percent: number | null; devices_assessed: number; label: string };
   alerts: { triggered: number; resolved: number; by_severity: Record<AlertSeverity, { triggered: number; resolved: number }> };
-  needs_attention: Array<{ name: string; status: 'amber' | 'red'; reasons: string[]; recommended_actions: string[] }>;
+  needs_attention: Array<{
+    name: string;
+    status: 'amber' | 'red';
+    reasons: string[];
+    /** Structured twin of `reasons` (code + params) for translation; absent on older servers. */
+    reason_items?: HealthReason[];
+    recommended_actions: string[];
+    /** Structured twin of `recommended_actions` (client.monthlyReport.action.<code>). */
+    recommended_action_codes?: string[];
+  }>;
   needs_attention_total: number;
   what_we_did: string[];
+  /** Structured twin of `what_we_did` (client.monthlyReport.did.<code>). */
+  what_we_did_items?: Array<{ code: string; params: Record<string, string | number>; message: string }>;
 }
 
 export interface MonthlyReportBusinessRow {

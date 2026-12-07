@@ -46,18 +46,21 @@ test('switch ON + steps: escalation looks up the step roles and sends with the s
   assert.deepEqual(r, { checked: 1, escalated: 1 });
   assert.deepEqual(looked, [['manager', 'executive']]);
   assert.deepEqual(sent, [{ order: 1, email: true, sms: false, ws: false }]);
+  svc._stepClaims.clear();
 });
 
-test('switch ON + later time reaches step 2 with its roles and channels', async () => {
+test('switch ON + later time reaches step 2 (step 1 already executed) with its roles and channels', async () => {
+  svc._stepClaims.clear();
   const policy = { id: 5, policy_name: 'P', trigger_after_minutes: 30, escalation_steps: STEPS };
   const looked = []; const sent = [];
   await withStubs({
-    _wasStepAlreadyExecuted: async () => false,
+    _wasStepAlreadyExecuted: async (alertId, order) => order === 1,
     _findEmployeesWithRoles: async (roles) => { looked.push(roles); return [{ id: 'e1' }]; },
     _sendEscalationNotification: async (a, e, step) => { sent.push([step.order, step.notify_sms]); return 1; },
   }, () => svc._escalateAlert({ id: 1, alert_title: 't', minutes_unacknowledged: 75 }, policy));
   assert.deepEqual(looked, [['admin']]);
   assert.deepEqual(sent, [[2, true]]);
+  svc._stepClaims.clear();
 });
 
 test('getEscalationSettings fails CLOSED: no row, garbage, and read errors are OFF; stored true is ON', async () => {
