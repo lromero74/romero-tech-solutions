@@ -109,3 +109,9 @@ test('POST /:agent_id/security-action records actor = req.session.userId (no bod
   assert.ok(/req\.session\.userId|session\.userId/.test(block),
     'actor identity must come from session, never from request body');
 });
+
+test('tenant check treats both customer and client roles as non-employees', () => {
+  const block = findRoute('router', 'post', '/:agent_id/security-action');
+  assert.match(block, /role !== 'customer' && req\.user\.role !== 'client'/,
+    "'client' role must not bypass the cross-tenant check");
+});

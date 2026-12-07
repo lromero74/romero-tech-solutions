@@ -13,7 +13,6 @@ import { markAlertIfSuppressed } from './maintenanceWindowService.js';
 import { fireIncidentForAlert } from './alertIncidentService.js';
 import { normalizeEscalationSteps } from './escalationSteps.js';
 import { getEscalationSettings } from './alertRuleSettings.js';
-import { buildEmployeeAlertHTML, buildEmployeeAlertText } from '../templates/alertEmailTemplates.js';
 
 // Severity → channel default for health-check alerts. The actual delivery is
 // driven by per-subscriber preferences (alert_subscribers / client_alert_subscriptions);
@@ -26,6 +25,83 @@ const HEALTH_CHECK_DEDUPE_HOURS = 4;
 
 // In-process memo of (alert, step) claims; see AlertEscalationService._stepClaims.
 const STEP_CLAIM_TTL_MS = 10 * 60 * 1000;
+
+// Per (alert, step, recipient, channel): at most this many failed attempts, at least this long apart.
+// Only a 'sent'/'delivered' row (or a recent 'pending' one, or a deliberate 'skipped: ' row) counts as done.
+export const MAX_SEND_ATTEMPTS = 3;
+export const RETRY_BACKOFF_MINUTES = 10;
+const SKIPPED_PREFIX = 'skipped: ';
+
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/** A non-empty human reason for any thrown value (Twilio throws plain objects with .error/.userMessage, not Errors). */
+export function describeSendError(err) {
+  let msg = '';
+  if (typeof err === 'string') msg = err;
+  else if (err && typeof err === 'object') {
+    msg = err.message || err.error || err.userMessage || '';
+    if (err.userMessage && err.userMessage !== msg) msg = msg ? `${err.userMessage}: ${msg}` : err.userMessage;
+    if (err.code) msg += ` (code ${err.code})`;
+  }
+  msg = String(msg || '').trim() || 'unknown send failure (no error detail)';
+  return msg.slice(0, 500);
+}
+
+/**
+ * The ONE place escalation wording lives (swappable for a shared alert presentation).
+ * Pure. Every dynamic value (title/description/device come from the DB/agents) is HTML-escaped in `html`.
+ * @returns {{subject:string,text:string,html:string,sms:string,websocket:object}}
+ */
+export function buildEscalationMessage(alert, step, employee, opts = {}) {
+  const oneLine = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
+  const severity = oneLine(alert?.severity || 'unknown').toUpperCase();
+  const title = oneLine(alert?.alert_title || 'Alert');
+  const device = oneLine(alert?.agent_name || 'Unknown device');
+  const description = String(alert?.alert_description || '').trim();
+  const stepNo = step?.order;
+  const mins = Number.isFinite(Number(opts.minutesElapsed)) ? Math.floor(Number(opts.minutesElapsed))
+    : Math.floor(Number(alert?.minutes_unacknowledged) || 0);
+  const name = oneLine(`${employee?.first_name || ''} ${employee?.last_name || ''}`);
+  const rawUrl = opts.dashboardUrl || '';
+  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+  const headline = `[ESCALATED] ${severity}: ${title}`;
+  const summary = `${severity} alert "${title}" on ${device} has been unacknowledged for ${mins} minutes and was escalated to you.`;
+  const subject = `${headline} on ${device}`.slice(0, 200);
+  const text = [
+    headline,
+    `Device: ${device}`,
+    summary,
+    `Description: ${description || 'No description provided.'}`,
+    `Escalation step ${stepNo}`,
+    url ? `Dashboard: ${url}` : '',
+  ].filter(Boolean).join('\n');
+  const html = `<!DOCTYPE html><html><body style="font-family:Arial,Helvetica,sans-serif;color:#333;">
+<h2>${escapeHtml(headline)}</h2>
+${name ? `<p>Hello ${escapeHtml(name)},</p>` : ''}
+<p><strong>Device:</strong> ${escapeHtml(device)}</p>
+<p>${escapeHtml(summary)}</p>
+<p><strong>Description:</strong> ${escapeHtml(description || 'No description provided.')}</p>
+<p><strong>Escalation step ${escapeHtml(stepNo)}</strong></p>
+${url ? `<p><a href="${escapeHtml(url)}">Open the dashboard</a></p>` : ''}
+</body></html>`;
+  const sms = `${headline} on ${device} (step ${stepNo}, ${mins} min unacknowledged). Check the dashboard.`.slice(0, 300);
+  const websocket = {
+    type: 'alert:escalated',
+    data: {
+      alert: {
+        id: alert?.id, alert_name: title, agent_name: device, severity: alert?.severity,
+        triggered_at: alert?.triggered_at, description, metric_type: alert?.metric_type,
+      },
+      escalation: { step_number: stepNo, minutes_unacknowledged: mins },
+      headline, summary,
+    },
+  };
+  return { subject, text, html, sms, websocket };
+}
 
 // Friendly labels for the alert message body. New check_types added in later
 // stages must extend this map (or fall back to a humanized snake_case).
@@ -59,6 +135,8 @@ class AlertEscalationService {
     // Set BEFORE anything is sent, so even a DB hiccup (failed idempotency read or failed
     // notification-log write) cannot make this process send the same step twice in 10 minutes.
     this._stepClaims = new Map();
+    // Injectable senders (tests swap these); production uses the real singletons.
+    this._senders = { emailService, twilioService, websocketService };
   }
 
   _stepRecentlyClaimed(alertId, stepOrder, now = Date.now()) {
@@ -254,11 +332,25 @@ class AlertEscalationService {
       }
 
       let step = null;
+      let employees = [];
+      let plan = [];
       for (const candidate of dueSteps) {
         if (this._stepRecentlyClaimed(alert.id, candidate.order)) continue;
-        let executed;
+        let found;
         try {
-          executed = await this._wasStepAlreadyExecuted(alert.id, candidate.order);
+          found = await this._findEmployeesWithRoles(candidate.escalate_to_roles);
+        } catch (lookupError) {
+          this._warnOnce(`emp:${alert.id}:${candidate.order}`, `⚠️  Escalation staff lookup failed for alert ${alert.id} step ${candidate.order}; skipping: ${lookupError.message}`);
+          return false;
+        }
+        // One notification set per person even if several of the step's roles match them.
+        const candidateEmployees = [...new Map(found.map(e => [e.id, e])).values()];
+        let candidatePlan = [];
+        try {
+          if (candidateEmployees.length > 0) {
+            const rows = await this._loadStepDeliveryRows(alert.id, candidate.order);
+            candidatePlan = this._planStepSends(alert.id, candidate, candidateEmployees, rows);
+          }
         } catch (checkError) {
           // FAIL CLOSED: if we cannot prove the step has not run, do not notify anyone this cycle.
           this._warnOnce(
@@ -267,7 +359,14 @@ class AlertEscalationService {
           );
           return false;
         }
-        if (!executed) { step = candidate; break; }
+        // No staff at all keeps the old behaviour (step selected, then logged and skipped below);
+        // otherwise the step is pending only while some recipient/channel still needs a (re)send.
+        if (candidateEmployees.length === 0 || candidatePlan.length > 0) {
+          step = candidate;
+          employees = candidateEmployees;
+          plan = candidatePlan;
+          break;
+        }
       }
 
       if (!step) {
@@ -277,11 +376,6 @@ class AlertEscalationService {
 
       console.log(`📊 Executing escalation step ${step.order} for alert ${alert.id}`);
 
-      // Find employees with target roles
-      const found = await this._findEmployeesWithRoles(step.escalate_to_roles);
-      // One notification set per person even if several of the step's roles match them.
-      const employees = [...new Map(found.map(e => [e.id, e])).values()];
-
       if (employees.length === 0) {
         console.log(`⚠️  No employees found with roles: ${step.escalate_to_roles.join(', ')}`);
         return false;
@@ -289,24 +383,15 @@ class AlertEscalationService {
 
       console.log(`👥 Found ${employees.length} employees to notify`);
 
-      // Claim BEFORE sending (see _stepClaims).
+      // Claim BEFORE sending (see _stepClaims). The claim window equals the retry backoff, so it never blocks a due retry.
       this._claimStep(alert.id, step.order);
 
-      // Send notifications to each employee
       let notificationsSent = 0;
-
       for (const employee of employees) {
-        const sent = await this._sendEscalationNotification(
-          alert,
-          employee,
-          step,
-          policy,
-          minutesElapsed
-        );
-
-        if (sent > 0) {
-          notificationsSent += sent;
-        }
+        const channels = new Set(plan.filter(p => p.employee.id === employee.id).map(p => p.channel));
+        if (channels.size === 0) continue;
+        const sent = await this._sendEscalationNotification(alert, employee, step, policy, minutesElapsed, channels);
+        if (sent > 0) notificationsSent += sent;
       }
 
       console.log(`✅ Sent ${notificationsSent} escalation notifications for alert ${alert.id}`);
@@ -345,21 +430,62 @@ class AlertEscalationService {
   }
 
   /**
-   * Has this escalation step already been executed for this alert? A step counts as executed when
-   * alert_notifications holds an escalation row (any status, including 'failed': a failed send is
-   * not retried every cycle) for the alert at escalation_level = step order.
+   * Existing escalation rows for (alert, step), with their age in minutes (DB clock).
    * THROWS on a database error: the caller treats that as "unknown" and fails closed.
    */
-  async _wasStepAlreadyExecuted(alertId, stepOrder) {
+  async _loadStepDeliveryRows(alertId, stepOrder) {
     const sql = `
-      SELECT COUNT(*) AS count
+      SELECT recipient_id, channel, status, error_message,
+        EXTRACT(EPOCH FROM (NOW() - created_at)) / 60 AS age_minutes
       FROM alert_notifications
       WHERE alert_history_id = $1
         AND is_escalation = true
         AND escalation_level = $2
     `;
     const result = await this._query(sql, [alertId, stepOrder]);
-    return parseInt(result.rows[0].count, 10) > 0;
+    return result.rows;
+  }
+
+  /**
+   * Pure per-channel state from that channel's rows: 'done' | 'wait' | 'exhausted' | 'go'.
+   * done = a 'sent'/'delivered' row, a 'pending' row younger than the backoff, or a deliberate
+   * 'skipped: ' row. Otherwise each failed/stale row is one attempt: 3 attempts -> exhausted,
+   * and a retry is only due once the newest attempt is at least 10 minutes old.
+   */
+  _channelState(rows) {
+    let attempts = 0;
+    let newestAge = Infinity;
+    for (const r of rows) {
+      const age = Number(r.age_minutes);
+      const safeAge = Number.isFinite(age) ? age : Infinity;
+      if (r.status === 'sent' || r.status === 'delivered') return 'done';
+      if (r.status === 'failed' && String(r.error_message || '').startsWith(SKIPPED_PREFIX)) return 'done';
+      if (r.status === 'pending' && safeAge < RETRY_BACKOFF_MINUTES) return 'done';
+      attempts++;
+      newestAge = Math.min(newestAge, safeAge);
+    }
+    if (attempts >= MAX_SEND_ATTEMPTS) return 'exhausted';
+    if (attempts > 0 && newestAge < RETRY_BACKOFF_MINUTES) return 'wait';
+    return 'go';
+  }
+
+  /** Which (employee, channel) sends are due now for this step. Logs once when a channel gives up. */
+  _planStepSends(alertId, step, employees, rows) {
+    const plan = [];
+    const channels = [['email', step.notify_email], ['sms', step.notify_sms], ['websocket', step.notify_websocket]]
+      .filter(([, on]) => on === true).map(([c]) => c);
+    for (const employee of employees) {
+      for (const channel of channels) {
+        const mine = rows.filter(r => r.recipient_id === employee.id && r.channel === channel);
+        const state = this._channelState(mine);
+        if (state === 'go') plan.push({ employee, channel });
+        else if (state === 'exhausted') {
+          this._warnOnce(`exhausted:${alertId}:${step.order}:${employee.id}:${channel}`,
+            `⚠️  Escalation ${channel} for alert ${alertId} step ${step.order} to employee ${employee.id} failed ${MAX_SEND_ATTEMPTS} times; giving up`);
+        }
+      }
+    }
+    return plan;
   }
 
   /**
@@ -395,208 +521,84 @@ class AlertEscalationService {
   }
 
   /**
-   * Send escalation notification to an employee
+   * Send the requested channels (default: all the step enables) to one employee. Each channel is
+   * independent (one failing never blocks the others) and this never throws.
    */
-  async _sendEscalationNotification(alert, employee, step, policy, minutesElapsed) {
+  async _sendEscalationNotification(alert, employee, step, policy, minutesElapsed, channels = null) {
+    let notificationsSent = 0;
     try {
-      let notificationsSent = 0;
-
-      const dashboardUrl = process.env.FRONTEND_URL || 'https://romerotechsolutions.com';
-
-      // Prepare alert data with escalation context
-      const alertData = {
-        id: alert.id,
-        alert_name: alert.alert_title,
-        agent_name: alert.agent_name,
-        severity: alert.severity,
-        triggered_at: alert.triggered_at,
-        description: alert.alert_description,
-        metric_type: alert.metric_type,
-        escalation_info: {
-          policy_name: policy.policy_name,
-          step_number: step.order,
-          minutes_unacknowledged: minutesElapsed,
-        },
-      };
-
-      // Email notification
-      if (step.notify_email && employee.email) {
-        const sent = await this._sendEscalationEmail(alert, employee, alertData, dashboardUrl, policy, step);
-        if (sent) notificationsSent++;
-      }
-
-      // SMS notification
-      if (step.notify_sms && employee.phone) {
-        const sent = await this._sendEscalationSMS(alert, employee, alertData, policy, step);
-        if (sent) notificationsSent++;
-      }
-
-      // WebSocket notification
-      if (step.notify_websocket) {
-        const sent = await this._sendEscalationWebSocket(alert, employee, alertData, policy, step);
-        if (sent) notificationsSent++;
-      }
-
-      return notificationsSent;
-    } catch (error) {
-      console.error(`❌ Error sending escalation notification to ${employee.email}:`, error);
-      return 0;
-    }
-  }
-
-  /**
-   * Send escalation email
-   */
-  async _sendEscalationEmail(alert, employee, alertData, dashboardUrl, policy, step) {
-    try {
-      const recipientName = `${employee.first_name} ${employee.last_name}`;
-
-      // Build email with escalation context
-      const htmlContent = buildEmployeeAlertHTML(alertData, recipientName, dashboardUrl);
-      const textContent = buildEmployeeAlertText(alertData, recipientName, dashboardUrl);
-
-      // Add escalation notice to subject
-      const subject = `[ESCALATED] Alert: ${alert.alert_title} - ${alert.severity.toUpperCase()}`;
-
-      const mailOptions = {
-        from: process.env.EMAIL_FROM || 'alerts@romerotechsolutions.com',
-        to: employee.email,
-        subject: subject,
-        text: textContent,
-        html: htmlContent,
-      };
-
-      await emailService.sendRawEmail(mailOptions);
-
-      // Log notification
-      await this._logNotification(
-        alert.id,
-        'employee',
-        employee.id,
-        employee.email,
-        null,
-        'email',
-        'sent',
-        null,
-        step.order
-      );
-
-      console.log(`📧 Escalation email sent to ${employee.email}`);
-      return true;
-    } catch (error) {
-      console.error(`❌ Error sending escalation email to ${employee.email}:`, error);
-
-      // Log failed notification
-      await this._logNotification(
-        alert.id,
-        'employee',
-        employee.id,
-        employee.email,
-        null,
-        'email',
-        'failed',
-        error.message,
-        step.order
-      );
-
-      return false;
-    }
-  }
-
-  /**
-   * Send escalation SMS
-   */
-  async _sendEscalationSMS(alert, employee, alertData, policy, step) {
-    try {
-      const message = `[ESCALATED] ${alert.severity.toUpperCase()} Alert: ${alert.alert_title} on ${alert.agent_name}. Unacknowledged for ${alertData.escalation_info.minutes_unacknowledged} minutes. Please check dashboard.`;
-
-      await twilioService.sendSMS(employee.phone, message);
-
-      // Log notification
-      await this._logNotification(
-        alert.id,
-        'employee',
-        employee.id,
-        null,
-        employee.phone,
-        'sms',
-        'sent',
-        null,
-        step.order
-      );
-
-      console.log(`📱 Escalation SMS sent to ${employee.phone}`);
-      return true;
-    } catch (error) {
-      console.error(`❌ Error sending escalation SMS to ${employee.phone}:`, error);
-
-      // Log failed notification
-      await this._logNotification(
-        alert.id,
-        'employee',
-        employee.id,
-        null,
-        employee.phone,
-        'sms',
-        'failed',
-        error.message,
-        step.order
-      );
-
-      return false;
-    }
-  }
-
-  /**
-   * Send escalation WebSocket notification
-   */
-  async _sendEscalationWebSocket(alert, employee, alertData, policy, step) {
-    try {
-      websocketService.broadcastToEmployee(employee.id, {
-        type: 'alert:escalated',
-        data: {
-          alert: alertData,
-          escalation: {
-            policy_name: policy.policy_name,
-            step_number: step.order,
-            minutes_unacknowledged: alertData.escalation_info.minutes_unacknowledged,
-          },
-        },
+      const want = (c, enabled) => enabled === true && (!channels || channels.has(c));
+      const message = buildEscalationMessage(alert, step, employee, {
+        minutesElapsed,
+        dashboardUrl: process.env.FRONTEND_URL || 'https://romerotechsolutions.com',
       });
-
-      // Log notification
-      await this._logNotification(
-        alert.id,
-        'employee',
-        employee.id,
-        null,
-        null,
-        'websocket',
-        'sent',
-        null,
-        step.order
-      );
-
-      console.log(`🌐 Escalation WebSocket sent to employee ${employee.id}`);
-      return true;
+      const jobs = [];
+      if (want('email', step.notify_email)) jobs.push(() => this._sendEscalationEmail(alert, employee, message, step));
+      if (want('sms', step.notify_sms)) jobs.push(() => this._sendEscalationSMS(alert, employee, message, step));
+      if (want('websocket', step.notify_websocket)) jobs.push(() => this._sendEscalationWebSocket(alert, employee, message, step));
+      for (const job of jobs) {
+        try {
+          if (await job()) notificationsSent++;
+        } catch (error) {
+          console.error(`❌ Escalation channel failed for employee ${employee.id}:`, error);
+        }
+      }
     } catch (error) {
-      console.error(`❌ Error sending escalation WebSocket to employee ${employee.id}:`, error);
+      console.error(`❌ Error sending escalation notification to ${employee?.email}:`, error);
+    }
+    return notificationsSent;
+  }
 
-      // Log failed notification
-      await this._logNotification(
-        alert.id,
-        'employee',
-        employee.id,
-        null,
-        null,
-        'websocket',
-        'failed',
-        error.message,
-        step.order
-      );
-
+  /** Run one channel send and record exactly one alert_notifications row with a reason on failure/skip. */
+  async _deliver(alert, employee, step, channel, { email = null, phone = null }, send, skipReason = null) {
+    if (skipReason) {
+      await this._logNotification(alert.id, 'employee', employee.id, email, phone, channel, 'failed', `${SKIPPED_PREFIX}${skipReason}`, step.order);
+      console.warn(`⚠️  Escalation ${channel} to employee ${employee.id} skipped: ${skipReason}`);
       return false;
     }
+    try {
+      await send();
+    } catch (error) {
+      const reason = describeSendError(error);
+      console.error(`❌ Escalation ${channel} to employee ${employee.id} failed: ${reason}`);
+      await this._logNotification(alert.id, 'employee', employee.id, email, phone, channel, 'failed', reason, step.order);
+      return false;
+    }
+    await this._logNotification(alert.id, 'employee', employee.id, email, phone, channel, 'sent', null, step.order);
+    return true;
+  }
+
+  async _sendEscalationEmail(alert, employee, message, step) {
+    return this._deliver(alert, employee, step, 'email', { email: employee.email }, () =>
+      this._senders.emailService.sendRawEmail({
+        // Same sender every other emailService email uses (SES_FROM_NAME/SES_FROM_EMAIL are set in prod);
+        // EMAIL_FROM / noreply@ only as a fallback when SES_FROM_EMAIL is not configured.
+        from: process.env.SES_FROM_EMAIL
+          ? `"${process.env.SES_FROM_NAME || 'Romero Tech Solutions'}" <${process.env.SES_FROM_EMAIL}>`
+          : (process.env.EMAIL_FROM || 'noreply@romerotechsolutions.com'),
+        to: employee.email,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      }),
+    employee.email ? null : 'employee has no email address');
+  }
+
+  async _sendEscalationSMS(alert, employee, message, step) {
+    const twilio = this._senders.twilioService;
+    let skip = null;
+    if (!employee.phone) skip = 'employee has no phone number';
+    else if (!twilio.isReady()) skip = 'SMS (Twilio) is not configured on this server';
+    // twilioService.sendSMS normalises the number to E.164 and validates it.
+    return this._deliver(alert, employee, step, 'sms', { phone: employee.phone || null },
+      () => twilio.sendSMS(employee.phone, message.sms), skip);
+  }
+
+  async _sendEscalationWebSocket(alert, employee, message, step) {
+    return this._deliver(alert, employee, step, 'websocket', {}, () => {
+      const delivered = this._senders.websocketService.broadcastToEmployee(employee.id, message.websocket);
+      if (!delivered) throw new Error('employee has no connected dashboard session (websocket not delivered)');
+    });
   }
 
   /**

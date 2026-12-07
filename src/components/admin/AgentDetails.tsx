@@ -116,6 +116,18 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
     message?: string;
   }>({ show: false });
 
+  // Lightweight commands refresh used by remediation buttons after they queue
+  // a command or see its result (keeps "already queued" detection current).
+  const refreshCommands = useCallback(async () => {
+    if (!agentId) return;
+    try {
+      const resp = await agentService.getAgentCommands(agentId);
+      if (resp.success && resp.data) setCommands(resp.data.commands);
+    } catch (err) {
+      console.error('Error refreshing commands:', err);
+    }
+  }, [agentId]);
+
   // Load agent details with retry logic for ServiceWorker failures
   const loadAgentDetails = useCallback(async (retryCount = 0) => {
     const MAX_RETRIES = 2;
@@ -1149,7 +1161,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
       {/* Service Monitoring - Placeholder */}
 
       {/* Security Status Monitoring */}
-      <SecurityStatus latestMetrics={latestMetrics} />
+      <SecurityStatus latestMetrics={latestMetrics} agent={agent} commands={commands} isClient={!!isClient} onCommandsChanged={refreshCommands} />
 
 
       {/* Security Status Monitoring - Placeholder */}

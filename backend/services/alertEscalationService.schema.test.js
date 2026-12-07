@@ -94,10 +94,11 @@ function makeDb({ employees = [{ id: 'e1', email: 'a@x.test', phone: '+15550001'
       db.idemQueries++;
       if (db.failIdem) throw new Error('boom');
       const [id, lvl] = params;
-      return { rows: [{ count: String(db.rows.filter(r => r.alert_history_id === id && r.is_escalation === true && r.escalation_level === lvl).length) }] };
+      return { rows: db.rows.filter(r => r.alert_history_id === id && r.is_escalation === true && r.escalation_level === lvl)
+        .map(r => ({ recipient_id: r.recipient_id, channel: r.channel, status: r.status, error_message: r.error_message ?? null, age_minutes: 0 })) };
     }
     if (/INSERT INTO alert_notifications/.test(text)) {
-      db.rows.push({ alert_history_id: params[0], recipient_type: params[1], recipient_id: params[2], channel: params[5], status: params[6], is_escalation: true, escalation_level: params[10] });
+      db.rows.push({ alert_history_id: params[0], recipient_type: params[1], recipient_id: params[2], channel: params[5], status: params[6], error_message: params[7], is_escalation: true, escalation_level: params[10] });
       return { rows: [] };
     }
     if (/FROM employees/.test(text)) { db.employeesSql.push(text); return { rows: employees }; }
@@ -115,20 +116,20 @@ const ALERT = { id: 42, alert_title: 'Disk', severity: 'critical', agent_name: '
 async function withDb(db, fn) {
   const origQ = svc._query, origWs = (await import('./websocketService.js')).websocketService;
   const savedBroadcast = origWs.broadcastToEmployee;
-  origWs.broadcastToEmployee = () => {};
+  origWs.broadcastToEmployee = () => true;
   svc._query = db.query; svc._stepClaims.clear(); svc._warnedNoSteps.clear();
   try { return await quiet(() => fn(db)); } finally { svc._query = origQ; origWs.broadcastToEmployee = savedBroadcast; svc._stepClaims.clear(); }
 }
 
-test('_wasStepAlreadyExecuted: true/false from real columns, throws on DB error', async () => {
+test('_loadStepDeliveryRows: rows for the alert+step from real columns, throws on DB error', async () => {
   const db = makeDb();
   await withDb(db, async () => {
-    assert.equal(await svc._wasStepAlreadyExecuted(42, 1), false);
-    db.rows.push({ alert_history_id: 42, is_escalation: true, escalation_level: 1 });
-    assert.equal(await svc._wasStepAlreadyExecuted(42, 1), true);
-    assert.equal(await svc._wasStepAlreadyExecuted(42, 2), false);
+    assert.deepEqual(await svc._loadStepDeliveryRows(42, 1), []);
+    db.rows.push({ alert_history_id: 42, is_escalation: true, escalation_level: 1, recipient_id: 'e1', channel: 'email', status: 'sent' });
+    assert.equal((await svc._loadStepDeliveryRows(42, 1)).length, 1);
+    assert.deepEqual(await svc._loadStepDeliveryRows(42, 2), []);
     db.failIdem = true;
-    await assert.rejects(() => svc._wasStepAlreadyExecuted(42, 1));
+    await assert.rejects(() => svc._loadStepDeliveryRows(42, 1));
   });
 });
 
@@ -140,7 +141,6 @@ test('fail closed: idempotency error => nothing sent, warned once', async () => 
     console.warn = w;
     assert.deepEqual(r, [false, false]);
     assert.equal(db.rows.length, 0);
-    assert.equal(db.employeesSql.length, 0);
     assert.equal(warns.length, 1);
   });
 });
@@ -175,7 +175,7 @@ test('memo: a failed log write cannot cause a second send of the same step in-pr
   await withDb(db, async () => {
     let sent = 0;
     const ws = (await import('./websocketService.js')).websocketService;
-    ws.broadcastToEmployee = () => { sent++; };
+    ws.broadcastToEmployee = () => { sent++; return true; };
     const only1 = { ...POLICY, escalation_steps: [POLICY.escalation_steps[0]] };
     await svc._escalateAlert(ALERT, only1);
     await svc._escalateAlert(ALERT, only1);

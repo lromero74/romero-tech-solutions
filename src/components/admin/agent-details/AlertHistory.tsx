@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Bell, Clock, CheckCircle, XCircle, AlertTriangle, Filter, TrendingUp,
+  Bell, AlertTriangle, Filter, TrendingUp,
   Calendar, Activity, BarChart3, Timer, AlertOctagon
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { themeClasses } from '../../../contexts/ThemeContext';
 import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageContext';
 import { agentService, AgentAlert } from '../../../services/agentService';
+import AlertListItem from '../../shared/AlertListItem';
+import AlertLayoutSwitcher from '../../shared/AlertLayoutSwitcher';
+import { useAlertLayout } from '../../../hooks/useAlertLayout';
 
 interface AlertHistoryProps {
   agentId: string;
@@ -30,6 +33,7 @@ interface AlertStats {
 }
 
 const AlertHistory: React.FC<AlertHistoryProps> = ({ agentId, onNavigateToMetric }) => {
+  const [layout, setLayout] = useAlertLayout();
   const [alerts, setAlerts] = useState<AgentAlert[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'acknowledged' | 'resolved'>('all');
@@ -155,68 +159,6 @@ const AlertHistory: React.FC<AlertHistoryProps> = ({ agentId, onNavigateToMetric
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [filteredAlerts]);
 
-  // Get severity badge classes
-  const getSeverityBadge = (severity: string) => {
-    switch (severity) {
-      case 'critical':
-        return 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-200';
-      case 'warning':
-        return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-200';
-      case 'info':
-        return 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-200';
-      default:
-        return 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200';
-    }
-  };
-
-  // Get status badge classes
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'active':
-        return 'bg-orange-100 text-orange-800 dark:bg-orange-900/20 dark:text-orange-200';
-      case 'acknowledged':
-        return 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-200';
-      case 'resolved':
-        return 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-200';
-      default:
-        return 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200';
-    }
-  };
-
-  // Get status icon
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'active':
-        return <AlertTriangle className="w-3 h-3" />;
-      case 'acknowledged':
-        return <Clock className="w-3 h-3" />;
-      case 'resolved':
-        return <CheckCircle className="w-3 h-3" />;
-      default:
-        return <Activity className="w-3 h-3" />;
-    }
-  };
-
-  // Format duration
-  const formatDuration = (startTime: string, endTime: string | null): string => {
-    if (!endTime) return 'Ongoing';
-
-    const start = new Date(startTime).getTime();
-    const end = new Date(endTime).getTime();
-    const durationMs = end - start;
-
-    const minutes = Math.floor(durationMs / 1000 / 60);
-    if (minutes < 60) return `${minutes}m`;
-
-    const hours = Math.floor(minutes / 60);
-    const remainingMinutes = minutes % 60;
-    if (hours < 24) return `${hours}h ${remainingMinutes}m`;
-
-    const days = Math.floor(hours / 24);
-    const remainingHours = hours % 24;
-    return `${days}d ${remainingHours}h`;
-  };
-
   // Extract resource type from alert message/type
   const getAlertResourceType = (alert: AgentAlert): 'cpu' | 'memory' | 'disk' | null => {
     const message = (alert.message || alert.alert_message || '').toLowerCase();
@@ -241,7 +183,7 @@ const AlertHistory: React.FC<AlertHistoryProps> = ({ agentId, onNavigateToMetric
   return (
     <div className="space-y-6">
       {/* Statistics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
         {/* Total Alerts */}
         <div className={`${themeClasses.bg.card} rounded-lg border ${themeClasses.border.primary} p-4`}>
           <div className="flex items-center justify-between">
@@ -356,7 +298,7 @@ const AlertHistory: React.FC<AlertHistoryProps> = ({ agentId, onNavigateToMetric
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
-              className={`text-xs px-2 py-1 rounded border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary}`}
+              className={`text-xs px-2 py-1 min-h-[40px] rounded border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary}`}
             >
               <option value="all">All</option>
               <option value="active">Active</option>
@@ -371,7 +313,7 @@ const AlertHistory: React.FC<AlertHistoryProps> = ({ agentId, onNavigateToMetric
             <select
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value as any)}
-              className={`text-xs px-2 py-1 rounded border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary}`}
+              className={`text-xs px-2 py-1 min-h-[40px] rounded border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary}`}
             >
               <option value="all">All</option>
               <option value="critical">Critical</option>
@@ -386,7 +328,7 @@ const AlertHistory: React.FC<AlertHistoryProps> = ({ agentId, onNavigateToMetric
             <select
               value={timeRangeFilter}
               onChange={(e) => setTimeRangeFilter(e.target.value as any)}
-              className={`text-xs px-2 py-1 rounded border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary}`}
+              className={`text-xs px-2 py-1 min-h-[40px] rounded border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary}`}
             >
               <option value="all">All Time</option>
               <option value="24h">Last 24 Hours</option>
@@ -395,7 +337,7 @@ const AlertHistory: React.FC<AlertHistoryProps> = ({ agentId, onNavigateToMetric
             </select>
           </div>
 
-          <div className="ml-auto">
+          <div className="sm:ml-auto">
             <span className={`text-xs ${themeClasses.text.muted}`}>
               Showing {filteredAlerts.length} of {statistics.total} alerts
             </span>
@@ -404,11 +346,14 @@ const AlertHistory: React.FC<AlertHistoryProps> = ({ agentId, onNavigateToMetric
       </div>
 
       {/* Timeline View */}
-      <div className={`${themeClasses.bg.card} rounded-lg border ${themeClasses.border.primary} p-6`}>
-        <h3 className={`text-lg font-semibold ${themeClasses.text.primary} mb-4 flex items-center`}>
-          <Calendar className="w-5 h-5 mr-2" />
-          Alert Timeline
-        </h3>
+      <div className={`${themeClasses.bg.card} rounded-lg border ${themeClasses.border.primary} p-3 sm:p-6 min-w-0`}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h3 className={`text-lg font-semibold ${themeClasses.text.primary} flex items-center min-w-0`}>
+            <Calendar className="w-5 h-5 mr-2 shrink-0" />
+            Alert Timeline
+          </h3>
+          <AlertLayoutSwitcher value={layout} onChange={setLayout} />
+        </div>
 
         {alertsByDay.length === 0 ? (
           <div className="text-center py-8">
@@ -436,83 +381,33 @@ const AlertHistory: React.FC<AlertHistoryProps> = ({ agentId, onNavigateToMetric
                 </div>
 
                 {/* Alerts for this day */}
-                <div className="space-y-2 ml-4 border-l-2 border-gray-200 dark:border-gray-700 pl-4">
+                <div className="space-y-2 ml-1 sm:ml-4 border-l-2 border-gray-200 dark:border-gray-700 pl-2 sm:pl-4 min-w-0">
                   {alerts.map((alert) => {
                     const resourceType = getAlertResourceType(alert);
                     const canNavigate = resourceType && onNavigateToMetric;
-
+                    const goToMetric = () => {
+                      if (canNavigate) onNavigateToMetric(alert.triggered_at || alert.created_at, resourceType);
+                    };
                     return (
                       <div
                         key={alert.id}
-                        className={`${themeClasses.bg.hover} rounded-lg border ${themeClasses.border.primary} p-3 ${
-                          canNavigate ? 'cursor-pointer hover:shadow-md transition-shadow' : ''
-                        }`}
-                        onClick={() => {
-                          if (canNavigate) {
-                            onNavigateToMetric(alert.triggered_at || alert.created_at, resourceType);
-                          }
-                        }}
+                        className={`min-w-0 ${canNavigate && layout !== 'table' ? 'cursor-pointer' : ''}`}
+                        onClick={layout !== 'table' ? goToMetric : undefined}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex-1">
-                            {/* Alert Header */}
-                            <div className="flex items-center gap-2 mb-2">
-                              <span className={`px-2 py-0.5 rounded text-xs font-medium ${getSeverityBadge(alert.severity)}`}>
-                                {alert.severity}
-                              </span>
-                              <span className={`px-2 py-0.5 rounded text-xs font-medium flex items-center gap-1 ${getStatusBadge(alert.status)}`}>
-                                {getStatusIcon(alert.status)}
-                                {alert.status}
-                              </span>
-                              <span className={`text-xs ${themeClasses.text.muted}`}>
-                                {new Date(alert.triggered_at || alert.created_at).toLocaleTimeString('en-US', {
-                                  hour: '2-digit',
-                                  minute: '2-digit'
-                                })}
-                              </span>
-                            </div>
-
-                            {/* Alert Message */}
-                            <p className={`text-sm ${themeClasses.text.primary} mb-2`}>
-                              {alert.message || alert.alert_message}
-                            </p>
-
-                            {/* Alert Metadata */}
-                            <div className="flex items-center gap-4 text-xs">
-                              {alert.alert_type && (
-                                <span className={`${themeClasses.text.secondary}`}>
-                                  Type: <span className="font-medium">{alert.alert_type}</span>
-                                </span>
-                              )}
-                              {alert.metric_value !== null && alert.threshold_value !== null && (
-                                <span className={`${themeClasses.text.secondary}`}>
-                                  Value: <span className="font-medium">{alert.metric_value}%</span> / Threshold: <span className="font-medium">{alert.threshold_value}%</span>
-                                </span>
-                              )}
-                              {alert.status !== 'active' && (
-                                <span className={`${themeClasses.text.secondary}`}>
-                                  Duration: <span className="font-medium">{formatDuration(alert.triggered_at || alert.created_at, alert.resolved_at)}</span>
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Resolution Notes */}
-                            {alert.resolution_notes && (
-                              <div className={`mt-2 pt-2 border-t ${themeClasses.border.primary}`}>
-                                <p className={`text-xs ${themeClasses.text.muted}`}>
-                                  <span className="font-medium">Resolution Notes:</span> {alert.resolution_notes}
-                                </p>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Navigate Icon */}
-                          {canNavigate && (
-                            <div className={`${themeClasses.text.muted} hover:text-blue-600 transition-colors`}>
-                              <TrendingUp className="w-4 h-4" />
-                            </div>
-                          )}
-                        </div>
+                        <AlertListItem
+                          layout={layout}
+                          alert={alert as unknown as Record<string, unknown>}
+                          actions={canNavigate ? (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); goToMetric(); }}
+                              className={`inline-flex items-center justify-center px-3 py-1 text-sm font-medium rounded-md border ${themeClasses.border.primary} ${themeClasses.text.secondary} ${themeClasses.bg.primary} hover:bg-gray-100 dark:hover:bg-gray-700`}
+                            >
+                              <TrendingUp className="w-4 h-4 mr-1" />
+                              View on chart
+                            </button>
+                          ) : undefined}
+                        />
                       </div>
                     );
                   })}

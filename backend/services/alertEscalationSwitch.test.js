@@ -39,7 +39,7 @@ test('switch ON + steps: escalation looks up the step roles and sends with the s
     _escalationEnabled: async () => true,
     _getActivePolicies: async () => [policy],
     _findAlertsNeedingEscalation: async () => [alert],
-    _wasStepAlreadyExecuted: async () => false,
+    _loadStepDeliveryRows: async () => [],
     _findEmployeesWithRoles: async (roles) => { looked.push(roles); return [{ id: 'e1', email: 'a@x.test' }]; },
     _sendEscalationNotification: async (a, emp, step) => { sent.push({ order: step.order, email: step.notify_email, sms: step.notify_sms, ws: step.notify_websocket }); return 1; },
   }, () => svc.checkForEscalation());
@@ -54,11 +54,11 @@ test('switch ON + later time reaches step 2 (step 1 already executed) with its r
   const policy = { id: 5, policy_name: 'P', trigger_after_minutes: 30, escalation_steps: STEPS };
   const looked = []; const sent = [];
   await withStubs({
-    _wasStepAlreadyExecuted: async (alertId, order) => order === 1,
+    _loadStepDeliveryRows: async (alertId, order) => (order === 1 ? [{ recipient_id: 'e1', channel: 'email', status: 'sent', error_message: null, age_minutes: 40 }] : []),
     _findEmployeesWithRoles: async (roles) => { looked.push(roles); return [{ id: 'e1' }]; },
     _sendEscalationNotification: async (a, e, step) => { sent.push([step.order, step.notify_sms]); return 1; },
   }, () => svc._escalateAlert({ id: 1, alert_title: 't', minutes_unacknowledged: 75 }, policy));
-  assert.deepEqual(looked, [['admin']]);
+  assert.deepEqual(looked, [['manager', 'executive'], ['admin']]);
   assert.deepEqual(sent, [[2, true]]);
   svc._stepClaims.clear();
 });

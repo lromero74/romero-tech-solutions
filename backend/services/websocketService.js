@@ -525,6 +525,31 @@ class WebSocketService {
     return delivered;
   }
 
+  /**
+   * Send a message to one staff member's live dashboard session(s): their authenticated admin/employee
+   * sockets (matched by socket.userId) plus any socket registered via user-login. Each socket gets it
+   * once. Returns true if at least one socket received it (false when the employee is not connected).
+   */
+  broadcastToEmployee(employeeId, message) {
+    if (!employeeId || !message || !message.type || !this.io) return false;
+    const socketIds = new Set();
+    for (const socketId of this.adminSockets) {
+      const socket = this.io.sockets.sockets.get(socketId);
+      if (socket && socket.userId === employeeId) socketIds.add(socketId);
+    }
+    const registered = this.connectedUsers.get(employeeId);
+    if (registered) socketIds.add(registered);
+    let delivered = false;
+    socketIds.forEach(socketId => {
+      const socket = this.io.sockets.sockets.get(socketId);
+      if (socket) {
+        socket.emit(message.type, message.data);
+        delivered = true;
+      }
+    });
+    return delivered;
+  }
+
   // Get connected user count
   getConnectedUserCount() {
     return this.connectedUsers.size;

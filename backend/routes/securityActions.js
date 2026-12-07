@@ -62,7 +62,7 @@ router.post(
       }
       const agent = agentResult.rows[0];
 
-      const isEmployee = req.user.role !== 'customer';
+      const isEmployee = req.user.role !== 'customer' && req.user.role !== 'client';
       if (!isEmployee && agent.business_id !== req.user.business_id) {
         return res.status(403).json({
           success: false,

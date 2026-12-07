@@ -18,6 +18,12 @@ export interface AgentDetailsComponentProps {
   // for example) can read the list without each component
   // re-fetching independently.
   commands?: AgentCommand[];
+  // True when the page is rendered for a client (customer) user. Staff-only
+  // controls (remote fixes) must never render when this is true.
+  isClient?: boolean;
+  // Called by panels after they queue a command / see its result so the page
+  // can refresh its command list.
+  onCommandsChanged?: () => void;
 }
 
 export interface MetricCardProps {

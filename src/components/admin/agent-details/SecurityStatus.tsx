@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
-import { Shield, Circle, AlertTriangle, Loader2 } from 'lucide-react';
+import React from 'react';
+import { Shield, Circle, AlertTriangle } from 'lucide-react';
 import { themeClasses } from '../../../contexts/ThemeContext';
 import { AgentDetailsComponentProps } from './types';
 import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageContext';
-import { agentService } from '../../../services/agentService';
+import { RemediationButton } from './RemediationButton';
+import { normalizeOs } from './remediationRegistry';
 import { usePermission } from '../../../hooks/usePermission';
-
-type SecurityCapability = 'clamav' | 'native_av' | 'firewall';
-type SecurityActionVerb = 'install' | 'uninstall' | 'enable' | 'disable';
 
 // Detect ClamAV in the agent's reported security_data array. Matches both
 // "ClamAV" (the daemon) and "ClamXav" (the macOS GUI wrapper).
@@ -22,54 +20,14 @@ function hasClamAV(securityData: unknown): boolean {
   });
 }
 
-// macOS / Linux native AV is "not really controllable from CLI"; we hide the
-// button there. Windows Defender is the only natively-controllable native AV.
-function nativeAVControllable(osType: string | undefined): boolean {
-  return (osType ?? '').toLowerCase() === 'windows';
-}
-
-export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMetrics, agent }) => {
+export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMetrics, agent, commands, isClient, onCommandsChanged }) => {
   const { t } = useOptionalClientLanguage();
   const { checkPermission } = usePermission();
   const canManage = checkPermission('manage.security_actions.enable');
-
-  // Track in-flight requests by capability — prevents double-clicks and
-  // shows a per-button spinner without a global loading state.
-  const [inflight, setInflight] = useState<Set<SecurityCapability>>(new Set());
-  const [lastResult, setLastResult] = useState<{
-    capability: SecurityCapability;
-    action: SecurityActionVerb;
-    ok: boolean;
-    message: string;
-  } | null>(null);
-
-  const runAction = async (capability: SecurityCapability, action: SecurityActionVerb) => {
-    if (!agent?.id) return;
-    setInflight(prev => new Set(prev).add(capability));
-    setLastResult(null);
-    try {
-      const resp = await agentService.requestSecurityAction(agent.id, { capability, action });
-      setLastResult({
-        capability,
-        action,
-        ok: resp.success === true,
-        message: resp.success === true
-          ? `${capability} ${action} queued (command id ${resp.data?.command_id?.slice(0, 8) ?? '?'}). Result will appear within a minute.`
-          : (resp.message ?? 'Failed to queue action.')
-      });
-    } catch (e) {
-      setLastResult({
-        capability, action, ok: false,
-        message: e instanceof Error ? e.message : 'Network error issuing security action.'
-      });
-    } finally {
-      setInflight(prev => {
-        const next = new Set(prev);
-        next.delete(capability);
-        return next;
-      });
-    }
-  };
+  // Operators (staff holding the permission) get remediation controls; never clients.
+  const isOperator = canManage && isClient !== true && !!agent?.id;
+  const isWindows = normalizeOs(agent?.os_type) === 'windows';
+  const remediationProps = { agent, commands, isClient, onChanged: onCommandsChanged };
 
   // Helper function to translate security error messages
   const translateErrorMessage = (errorMessage: string): string => {
@@ -102,7 +60,11 @@ export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMet
     return translationKey ? t(translationKey, undefined, method) : method;
   };
 
-  if (!latestMetrics || latestMetrics.security_products_count === null || latestMetrics.security_products_count === undefined || latestMetrics.security_products_count === 0) {
+  // Operators still see the panel when no security products were detected,
+  // otherwise "Missing" / "Disabled" findings (and their Fix buttons) vanish
+  // exactly when the device has nothing protecting it.
+  const hasProducts = !!latestMetrics && !!latestMetrics.security_products_count;
+  if (!latestMetrics || (!hasProducts && !isOperator)) {
     return null;
   }
 
@@ -130,6 +92,9 @@ export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMet
               {t('agentDetails.securityStatus.antivirus.noDetected', undefined, 'No antivirus detected!')}
             </p>
           )}
+          {!latestMetrics.antivirus_installed && isOperator && (
+            <div className="mt-1"><RemediationButton id="clamav.install" {...remediationProps} /></div>
+          )}
         </div>
 
         {/* Antivirus Enabled */}
@@ -149,6 +114,15 @@ export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMet
               <p className={`text-xs text-red-600`}>
                 {t('agentDetails.securityStatus.avProtection.notRunning', undefined, 'Antivirus is not running')}
               </p>
+            )}
+            {!latestMetrics.antivirus_enabled && isOperator && (
+              <div className="mt-1">
+                <RemediationButton
+                  id="native_av.enable"
+                  {...remediationProps}
+                  unsupportedHint="Cannot be enabled remotely on this OS"
+                />
+              </div>
             )}
           </div>
         )}
@@ -171,6 +145,9 @@ export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMet
                 {t('agentDetails.securityStatus.definitions.updateRequired', undefined, 'Update virus definitions')}
               </p>
             )}
+            {!latestMetrics.antivirus_up_to_date && isOperator && (
+              <p className={`text-xs ${themeClasses.text.muted} mt-1`}>No remote fix available</p>
+            )}
           </div>
         )}
 
@@ -190,6 +167,9 @@ export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMet
             <p className={`text-xs text-red-600`}>
               {t('agentDetails.securityStatus.firewall.notActive', undefined, 'Firewall is not active')}
             </p>
+          )}
+          {!latestMetrics.firewall_enabled && isOperator && (
+            <div className="mt-1"><RemediationButton id="firewall.enable" {...remediationProps} /></div>
           )}
         </div>
       </div>
@@ -280,95 +260,19 @@ export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMet
           manage.security_actions.enable. Buttons are conditional on the
           agent's reported state so we never show "install" when already
           installed. */}
-      {canManage && agent?.id && (
+      {isOperator && (
         <div className={`mt-4 pt-4 border-t ${themeClasses.border.primary}`}>
           <h4 className={`text-sm font-semibold ${themeClasses.text.primary} mb-3`}>
             {t('agentDetails.securityStatus.actions.title', undefined, 'Security Actions')}
           </h4>
-          <div className="flex flex-wrap gap-2">
-            {/* ClamAV install / uninstall */}
-            {hasClamAV(latestMetrics.security_data) ? (
-              <button
-                type="button"
-                onClick={() => runAction('clamav', 'uninstall')}
-                disabled={inflight.has('clamav')}
-                className="px-3 py-1.5 text-sm rounded border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-300 dark:hover:bg-red-900/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-              >
-                {inflight.has('clamav') && <Loader2 className="w-3 h-3 animate-spin" />}
-                {t('agentDetails.securityStatus.actions.uninstallClamAV', undefined, 'Uninstall ClamAV')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => runAction('clamav', 'install')}
-                disabled={inflight.has('clamav')}
-                className="px-3 py-1.5 text-sm rounded border border-green-300 text-green-700 hover:bg-green-50 dark:border-green-700 dark:text-green-300 dark:hover:bg-green-900/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-              >
-                {inflight.has('clamav') && <Loader2 className="w-3 h-3 animate-spin" />}
-                {t('agentDetails.securityStatus.actions.installClamAV', undefined, 'Install ClamAV')}
-              </button>
+          <div className="flex flex-wrap items-start gap-2">
+            {/* Each button opens the shared confirmation dialog. */}
+            <RemediationButton id={hasClamAV(latestMetrics.security_data) ? 'clamav.uninstall' : 'clamav.install'} variant="panel" {...remediationProps} />
+            {isWindows && (
+              <RemediationButton id={latestMetrics.antivirus_enabled ? 'native_av.disable' : 'native_av.enable'} variant="panel" {...remediationProps} />
             )}
-
-            {/* Native AV (Windows Defender) — only shown on Windows where it's controllable */}
-            {nativeAVControllable(agent.os_type) && (
-              latestMetrics.antivirus_enabled ? (
-                <button
-                  type="button"
-                  onClick={() => runAction('native_av', 'disable')}
-                  disabled={inflight.has('native_av')}
-                  className="px-3 py-1.5 text-sm rounded border border-yellow-300 text-yellow-700 hover:bg-yellow-50 dark:border-yellow-700 dark:text-yellow-300 dark:hover:bg-yellow-900/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-                >
-                  {inflight.has('native_av') && <Loader2 className="w-3 h-3 animate-spin" />}
-                  {t('agentDetails.securityStatus.actions.disableDefender', undefined, 'Disable Windows Defender')}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => runAction('native_av', 'enable')}
-                  disabled={inflight.has('native_av')}
-                  className="px-3 py-1.5 text-sm rounded border border-green-300 text-green-700 hover:bg-green-50 dark:border-green-700 dark:text-green-300 dark:hover:bg-green-900/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-                >
-                  {inflight.has('native_av') && <Loader2 className="w-3 h-3 animate-spin" />}
-                  {t('agentDetails.securityStatus.actions.enableDefender', undefined, 'Enable Windows Defender')}
-                </button>
-              )
-            )}
-
-            {/* Firewall enable / disable */}
-            {latestMetrics.firewall_enabled ? (
-              <button
-                type="button"
-                onClick={() => runAction('firewall', 'disable')}
-                disabled={inflight.has('firewall')}
-                className="px-3 py-1.5 text-sm rounded border border-yellow-300 text-yellow-700 hover:bg-yellow-50 dark:border-yellow-700 dark:text-yellow-300 dark:hover:bg-yellow-900/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-              >
-                {inflight.has('firewall') && <Loader2 className="w-3 h-3 animate-spin" />}
-                {t('agentDetails.securityStatus.actions.disableFirewall', undefined, 'Disable Firewall')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => runAction('firewall', 'enable')}
-                disabled={inflight.has('firewall')}
-                className="px-3 py-1.5 text-sm rounded border border-green-300 text-green-700 hover:bg-green-50 dark:border-green-700 dark:text-green-300 dark:hover:bg-green-900/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-              >
-                {inflight.has('firewall') && <Loader2 className="w-3 h-3 animate-spin" />}
-                {t('agentDetails.securityStatus.actions.enableFirewall', undefined, 'Enable Firewall')}
-              </button>
-            )}
+            <RemediationButton id={latestMetrics.firewall_enabled ? 'firewall.disable' : 'firewall.enable'} variant="panel" {...remediationProps} />
           </div>
-
-          {lastResult && (
-            <div
-              className={`mt-3 p-2 text-xs rounded ${
-                lastResult.ok
-                  ? 'bg-green-50 text-green-800 dark:bg-green-900/20 dark:text-green-200'
-                  : 'bg-red-50 text-red-800 dark:bg-red-900/20 dark:text-red-200'
-              }`}
-            >
-              {lastResult.message}
-            </div>
-          )}
         </div>
       )}
 

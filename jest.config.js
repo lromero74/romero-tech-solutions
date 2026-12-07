@@ -24,6 +24,7 @@ const config = {
   // Transform files
   transform: {
     '^.+\\.(ts|tsx)$': '<rootDir>/src/test-utils/importMetaTransform.cjs',
+    '[\\\\/]backend[\\\\/]utils[\\\\/]alertPresentation\\.js$': '<rootDir>/src/test-utils/esmJsTransform.cjs',
     '^.+\\.(js|jsx)$': 'babel-jest'
   },
 

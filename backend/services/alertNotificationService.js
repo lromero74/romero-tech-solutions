@@ -15,6 +15,7 @@ import {
   buildClientAlertHTML,
   buildClientAlertText
 } from '../templates/alertEmailTemplates.js';
+import { describeAlert, msgText, alertSmsLine } from '../utils/alertPresentation.js';
 
 class AlertNotificationService {
   /**
@@ -311,11 +312,7 @@ class AlertNotificationService {
       // SMS notification
       if (subscriber.notify_sms && recipientPhone) {
         try {
-          const smsMessage = alertTranslationService.getSMSTemplate('alert', 'en', {
-            severity: alert.severity.toUpperCase(),
-            agentName: alert.agent_name,
-            alertType: alert.alert_type
-          });
+          const smsMessage = alertSmsLine(alert, { lang: 'en' });
           await twilioService.sendAlertSMS(recipientPhone, smsMessage);
           await this._logNotification(alert, subscriber, 'employee', 'sms', 'sent', 'en');
           sent++;
@@ -383,11 +380,15 @@ class AlertNotificationService {
       // SMS notification
       if (subscriber.notify_sms && recipientPhone) {
         try {
-          const smsMessage = alertTranslationService.getSMSTemplate('alert', language, {
-            severity: alertTranslationService.getSeverity(alert.severity, language).toUpperCase(),
-            agentName: alert.agent_name,
-            alertType: language === 'es' ? alert.client_display_name_es : alert.client_display_name_en
-          });
+          const curatedName = language === 'es' ? alert.client_display_name_es : alert.client_display_name_en;
+          // Admin-curated client display name stays the headline when set; otherwise the shared one-liner.
+          const smsMessage = curatedName
+            ? alertTranslationService.getSMSTemplate('alert', language, {
+              severity: alertTranslationService.getSeverity(alert.severity, language).toUpperCase(),
+              agentName: alert.agent_name,
+              alertType: curatedName
+            })
+            : alertSmsLine(alert, { lang: language });
           await twilioService.sendAlertSMS(recipientPhone, smsMessage);
           await this._logNotification(alert, subscriber, 'client', 'sms', 'sent', language);
           sent++;
@@ -447,7 +448,7 @@ class AlertNotificationService {
 
     if (recipientType === 'employee') {
       // Technical alert for employees (always English)
-      const alertName = alert.alert_type.replace(/_/g, ' ').toUpperCase();
+      const alertName = msgText(describeAlert(alert).title, 'en');
       subject = alertTranslationService.getEmailSubject('alert', 'en', {
         alertName,
         agentName: alert.agent_name
@@ -456,7 +457,8 @@ class AlertNotificationService {
       textBody = buildEmployeeAlertText(alert, recipientName);
     } else {
       // Simplified client-facing alert with i18n
-      const alertName = language === 'es' ? alert.client_display_name_es : alert.client_display_name_en;
+      const alertName = (language === 'es' ? alert.client_display_name_es : alert.client_display_name_en)
+        || msgText(describeAlert(alert).title, language);
       subject = alertTranslationService.getEmailSubject('alert', language, {
         alertName,
         agentName: alert.agent_name

@@ -1,486 +1,173 @@
 /**
  * Alert Email Templates
- * HTML and text templates for alert notifications
- * Supports English and Spanish languages
+ * HTML and text templates for alert notifications (English for staff, en/es for clients).
+ *
+ * Every alert is laid out with the same skeleton as the web UI's alert card, produced by the
+ * shared normalizer (utils/alertPresentation.js): headline, device line, one-sentence summary,
+ * key facts, value-vs-limit bar, status, what to do next. ALL dynamic values are HTML-escaped
+ * with utils/htmlEscape.js; nothing here trusts alert, device, business or recipient text.
  */
 
 import { alertTranslationService } from '../services/alertTranslationService.js';
+import { describeAlert, msgText } from '../utils/alertPresentation.js';
+import { escapeHtml as esc } from '../utils/htmlEscape.js';
+
+const TONE_COLOR = { critical: '#dc2626', high: '#ea580c', warning: '#f59e0b', info: '#2563eb', neutral: '#6b7280' };
+const FACT_COLOR = { ok: '#047857', warn: '#b45309', bad: '#b91c1c', neutral: '#111827' };
+const FACT_GLYPH = {
+  cpu: '&#9881;', memory: '&#9638;', disk: '&#9707;', 'trend-up': '&#8599;', 'trend-down': '&#8600;', activity: '&#8767;',
+  alert: '&#9888;', gauge: '&#9719;', target: '&#9678;', timer: '&#9202;', backup: '&#9729;', server: '&#9635;',
+  certificate: '&#9993;', calendar: '&#9638;', shield: '&#9632;', clock: '&#9719;', refresh: '&#8635;', check: '&#10003;', note: '&#9998;',
+};
+
+const STYLE = `
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; background-color: #f5f5f5; margin: 0; padding: 0; }
+    .container { max-width: 600px; margin: 20px auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .content { padding: 24px 20px; }
+    .chip { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; text-transform: uppercase; color: #ffffff; }
+    .facts td { padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; vertical-align: top; }
+    .facts .label { font-size: 11px; color: #6b7280; text-transform: uppercase; }
+    .facts .value { font-size: 15px; font-weight: 600; word-break: break-word; }
+    .technical { margin-top: 16px; padding: 12px; background-color: #fef3c7; border-left: 4px solid #f59e0b; border-radius: 4px; }
+    .technical pre { background: #ffffff; padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+    .next { background: #eff6ff; padding: 12px 14px; border-radius: 4px; color: #1e3a8a; }
+    .action-button { display: inline-block; background-color: #667eea; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: 600; margin-top: 16px; }
+    .footer { background-color: #f9fafb; padding: 20px; text-align: center; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; }
+    .footer p { margin: 5px 0; }
+`;
+
+const safeJsonText = (v) => {
+  if (v === null || v === undefined) return '';
+  try {
+    const parsed = typeof v === 'string' ? JSON.parse(v) : v;
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return String(v);
+  }
+};
+
+/** HTML for the shared card body (everything between greeting and button). Exported for tests. */
+export function renderAlertCardHtml(d, lang, { audience = 'staff', business = null } = {}) {
+  const T = (msg) => esc(msgText(msg, lang));
+  const staff = audience === 'staff';
+  const color = TONE_COLOR[d.tone] || TONE_COLOR.neutral;
+  const facts = d.facts.filter((f) => staff || !f.staffOnly);
+  const cells = facts.map((f) => `<td><div class="label">${FACT_GLYPH[f.icon] || ''} ${T(f.label)}</div>
+      <div class="value" style="color:${FACT_COLOR[f.tone] || FACT_COLOR.neutral}">${T(f.value)}</div></td>`);
+  const rows = [];
+  for (let i = 0; i < cells.length; i += 2) rows.push(`<tr>${cells.slice(i, i + 2).join('')}</tr>`);
+  const pct = d.bar && d.bar.limit > 0 ? Math.max(0, Math.min(100, Math.round((d.bar.value / d.bar.limit) * 100))) : null;
+  const bar = pct === null ? '' : `
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:12px 0"><tr>
+        <td style="background:#e5e7eb;border-radius:4px;height:10px;font-size:0;line-height:0">
+          <div style="width:${pct}%;background:${FACT_COLOR[d.bar.tone] === FACT_COLOR.neutral ? '#6b7280' : FACT_COLOR[d.bar.tone]};height:10px;border-radius:4px">&nbsp;</div>
+        </td></tr></table>`;
+  const where = [d.device, staff ? (business || d.business) : null].filter(Boolean).map(esc).join(' &middot; ');
+  return `
+      <div style="margin-bottom:8px"><span class="chip" style="background:${color}">${T(d.severityLabel)}</span></div>
+      <h2 style="margin:4px 0 2px 0;font-size:20px">${T(d.title)}</h2>
+      <p style="margin:0 0 12px 0;color:#6b7280;font-size:13px">${where}${where ? ' &middot; ' : ''}${T(d.status.text)}</p>
+      <p style="font-size:16px">${T(d.summary)}</p>
+      ${rows.length ? `<table role="presentation" class="facts" width="100%" cellspacing="6" cellpadding="0">${rows.join('')}</table>` : ''}
+      ${bar}`;
+}
+
+function renderAlertCardText(d, lang, { audience = 'staff', business = null } = {}) {
+  const T = (msg) => msgText(msg, lang);
+  const staff = audience === 'staff';
+  const where = [d.device, staff ? (business || d.business) : null].filter(Boolean).join(' / ');
+  const lines = [`[${T(d.severityLabel).toUpperCase()}] ${T(d.title)}`, [where, T(d.status.text)].filter(Boolean).join(' - '), '', T(d.summary), ''];
+  for (const f of d.facts.filter((x) => staff || !x.staffOnly)) lines.push(`- ${T(f.label)}: ${T(f.value)}`);
+  return lines.join('\n');
+}
+
+const page = (lang, title, bodyHtml, footerLine, rights) => `
+<!DOCTYPE html>
+<html lang="${lang}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${esc(title)}</title>
+  <style>${STYLE}</style>
+</head>
+<body>
+  <div class="container">
+    <div class="content">
+${bodyHtml}
+    </div>
+    <div class="footer">
+      <p><strong>Romero Tech Solutions</strong></p>
+      <p>${esc(footerLine)}</p>
+      <p>&copy; 2025 Romero Tech Solutions. ${esc(rights)}</p>
+    </div>
+  </div>
+</body>
+</html>
+  `.trim();
 
 /**
  * Generate HTML email template for employee alert
- * @param {object} alert - Alert details
+ * @param {object} alert - Alert details (alert_history row + joins)
  * @param {string} recipientName - Recipient name
  * @param {string} dashboardUrl - URL to alert dashboard
  * @returns {string} HTML email content
  */
 export function buildEmployeeAlertHTML(alert, recipientName, dashboardUrl = 'https://romerotechsolutions.com/employees') {
   const t = alertTranslationService;
-
-  return `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>System Alert</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      line-height: 1.6;
-      color: #333;
-      background-color: #f5f5f5;
-      margin: 0;
-      padding: 0;
-    }
-    .container {
-      max-width: 600px;
-      margin: 20px auto;
-      background-color: #ffffff;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-    }
-    .header {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: #ffffff;
-      padding: 30px 20px;
-      text-align: center;
-    }
-    .header h1 {
-      margin: 0;
-      font-size: 24px;
-      font-weight: 600;
-    }
-    .severity-badge {
-      display: inline-block;
-      padding: 4px 12px;
-      border-radius: 12px;
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      margin-top: 8px;
-    }
-    .severity-critical {
-      background-color: #dc2626;
-      color: #ffffff;
-    }
-    .severity-high {
-      background-color: #ea580c;
-      color: #ffffff;
-    }
-    .severity-medium {
-      background-color: #f59e0b;
-      color: #ffffff;
-    }
-    .severity-low {
-      background-color: #10b981;
-      color: #ffffff;
-    }
-    .content {
-      padding: 30px 20px;
-    }
-    .greeting {
-      font-size: 16px;
-      margin-bottom: 20px;
-    }
-    .alert-details {
-      background-color: #f9fafb;
-      border-left: 4px solid #667eea;
-      padding: 16px;
-      margin: 20px 0;
-      border-radius: 4px;
-    }
-    .detail-row {
-      display: flex;
-      margin-bottom: 12px;
-    }
-    .detail-label {
-      font-weight: 600;
-      min-width: 140px;
-      color: #6b7280;
-    }
-    .detail-value {
-      color: #111827;
-    }
-    .technical-section {
-      margin-top: 20px;
-      padding: 16px;
-      background-color: #fef3c7;
-      border-radius: 4px;
-      border-left: 4px solid #f59e0b;
-    }
-    .technical-section h3 {
-      margin-top: 0;
-      font-size: 14px;
-      color: #92400e;
-    }
-    .technical-section pre {
-      background-color: #ffffff;
-      padding: 12px;
-      border-radius: 4px;
-      overflow-x: auto;
-      font-size: 12px;
-      line-height: 1.4;
-    }
-    .action-button {
-      display: inline-block;
-      background-color: #667eea;
-      color: #ffffff;
-      text-decoration: none;
-      padding: 12px 24px;
-      border-radius: 6px;
-      font-weight: 600;
-      margin-top: 20px;
-    }
-    .action-button:hover {
-      background-color: #5568d3;
-    }
-    .footer {
-      background-color: #f9fafb;
-      padding: 20px;
-      text-align: center;
-      font-size: 12px;
-      color: #6b7280;
-      border-top: 1px solid #e5e7eb;
-    }
-    .footer p {
-      margin: 5px 0;
-    }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>🚨 System Alert</h1>
-      <span class="severity-badge severity-${alert.severity.toLowerCase()}">
-        ${alert.severity.toUpperCase()}
-      </span>
-    </div>
-
-    <div class="content">
-      <p class="greeting">${t.t('en', 'greeting.employee', { name: recipientName })}</p>
-
-      <p>${t.t('en', 'employee.intro')}</p>
-
-      <div class="alert-details">
-        <div class="detail-row">
-          <span class="detail-label">${t.t('en', 'labels.system')}:</span>
-          <span class="detail-value">${alert.agent_name || 'Unknown'}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t('en', 'labels.business')}:</span>
-          <span class="detail-value">${alert.business_name || 'N/A'}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t('en', 'labels.alert')}:</span>
-          <span class="detail-value">${alert.alert_type.replace(/_/g, ' ').toUpperCase()}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t('en', 'labels.severity')}:</span>
-          <span class="detail-value">${alert.severity}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t('en', 'labels.metric')}:</span>
-          <span class="detail-value">${alert.metric_type.toUpperCase()}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t('en', 'labels.value')}:</span>
-          <span class="detail-value">${Math.round(alert.metric_value)}%</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t('en', 'labels.detected')}:</span>
-          <span class="detail-value">${t.formatDateTime(alert.triggered_at, 'en')}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t('en', 'labels.indicators')}:</span>
-          <span class="detail-value">${alert.indicator_count}</span>
-        </div>
-      </div>
-
-      ${alert.alert_description ? `<p><strong>${t.t('en', 'labels.description')}:</strong><br>${alert.alert_description}</p>` : ''}
-
-      ${alert.indicators_triggered ? `
-      <div class="technical-section">
-        <h3>${t.t('en', 'labels.technicalDetails')}</h3>
-        <pre>${JSON.stringify(JSON.parse(alert.indicators_triggered), null, 2)}</pre>
-      </div>
-      ` : ''}
-
-      <p>${t.t('en', 'employee.acknowledgement')}</p>
-
-      <a href="${dashboardUrl}" class="action-button">
-        ${t.t('en', 'actions.viewDashboard')}
-      </a>
-    </div>
-
-    <div class="footer">
-      <p><strong>Romero Tech Solutions</strong></p>
-      <p>Professional IT Support | Escondido, CA</p>
-      <p>© 2025 Romero Tech Solutions. All rights reserved.</p>
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
+  const d = describeAlert(alert);
+  const technical = safeJsonText(alert.indicators_triggered);
+  const body = `
+      <p>${esc(t.t('en', 'greeting.employee', { name: recipientName }))}</p>
+      ${renderAlertCardHtml(d, 'en', { audience: 'staff', business: alert.business_name })}
+      ${alert.alert_description ? `<p><strong>${esc(t.t('en', 'labels.description'))}:</strong><br>${esc(alert.alert_description)}</p>` : ''}
+      <p class="next"><strong>What to do next:</strong> ${esc(msgText(d.nextStep, 'en'))}</p>
+      ${technical ? `<div class="technical"><strong>${esc(t.t('en', 'labels.technicalDetails'))}</strong><pre>${esc(technical)}</pre></div>` : ''}
+      <a href="${esc(dashboardUrl)}" class="action-button">${esc(t.t('en', 'actions.viewDashboard'))}</a>`;
+  return page('en', 'System Alert', body, 'Professional IT Support | Escondido, CA', 'All rights reserved.');
 }
 
 /**
- * Generate HTML email template for client alert
- * @param {object} alert - Alert details
- * @param {string} recipientName - Recipient name
- * @param {string} language - Language code ('en' or 'es')
- * @param {string} dashboardUrl - URL to client dashboard
- * @returns {string} HTML email content
+ * Generate HTML email template for client alert. Admin-curated client display name/description
+ * (alert_configurations.client_*) stay authoritative when present; the generated summary/facts
+ * come from the shared normalizer in the recipient's language, with staff-only jargon hidden.
  */
 export function buildClientAlertHTML(alert, recipientName, language = 'en', dashboardUrl = 'https://romerotechsolutions.com/clogin') {
   const t = alertTranslationService;
   const lang = language === 'es' ? 'es' : 'en';
-
-  const alertName = lang === 'es' ? alert.client_display_name_es : alert.client_display_name_en;
-  const alertDescription = lang === 'es' ? alert.client_description_es : alert.client_description_en;
-
-  return `
-<!DOCTYPE html>
-<html lang="${lang}">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${t.t(lang, 'labels.alert')}</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      line-height: 1.6;
-      color: #333;
-      background-color: #f5f5f5;
-      margin: 0;
-      padding: 0;
-    }
-    .container {
-      max-width: 600px;
-      margin: 20px auto;
-      background-color: #ffffff;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-    }
-    .header {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: #ffffff;
-      padding: 30px 20px;
-      text-align: center;
-    }
-    .header h1 {
-      margin: 0;
-      font-size: 24px;
-      font-weight: 600;
-    }
-    .severity-badge {
-      display: inline-block;
-      padding: 4px 12px;
-      border-radius: 12px;
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      margin-top: 8px;
-    }
-    .severity-critical {
-      background-color: #dc2626;
-      color: #ffffff;
-    }
-    .severity-high {
-      background-color: #ea580c;
-      color: #ffffff;
-    }
-    .severity-medium {
-      background-color: #f59e0b;
-      color: #ffffff;
-    }
-    .severity-low {
-      background-color: #10b981;
-      color: #ffffff;
-    }
-    .content {
-      padding: 30px 20px;
-    }
-    .greeting {
-      font-size: 16px;
-      margin-bottom: 20px;
-    }
-    .intro-box {
-      background-color: #fef3c7;
-      border-left: 4px solid #f59e0b;
-      padding: 16px;
-      margin: 20px 0;
-      border-radius: 4px;
-    }
-    .alert-details {
-      background-color: #f9fafb;
-      border-left: 4px solid #667eea;
-      padding: 16px;
-      margin: 20px 0;
-      border-radius: 4px;
-    }
-    .detail-row {
-      margin-bottom: 12px;
-    }
-    .detail-label {
-      font-weight: 600;
-      color: #6b7280;
-      display: block;
-      margin-bottom: 4px;
-    }
-    .detail-value {
-      color: #111827;
-    }
-    .impact-list {
-      background-color: #eff6ff;
-      padding: 16px;
-      border-radius: 4px;
-      margin: 20px 0;
-    }
-    .impact-list h3 {
-      margin-top: 0;
-      font-size: 14px;
-      color: #1e40af;
-    }
-    .impact-list ul {
-      margin: 10px 0;
-      padding-left: 20px;
-    }
-    .impact-list li {
-      margin-bottom: 8px;
-      color: #1e3a8a;
-    }
-    .action-button {
-      display: inline-block;
-      background-color: #667eea;
-      color: #ffffff;
-      text-decoration: none;
-      padding: 12px 24px;
-      border-radius: 6px;
-      font-weight: 600;
-      margin-top: 20px;
-    }
-    .action-button:hover {
-      background-color: #5568d3;
-    }
-    .footer {
-      background-color: #f9fafb;
-      padding: 20px;
-      text-align: center;
-      font-size: 12px;
-      color: #6b7280;
-      border-top: 1px solid #e5e7eb;
-    }
-    .footer p {
-      margin: 5px 0;
-    }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>⚠️ ${t.t(lang, 'labels.alert')}</h1>
-      <span class="severity-badge severity-${alert.severity.toLowerCase()}">
-        ${t.getSeverity(alert.severity, lang)}
-      </span>
-    </div>
-
-    <div class="content">
-      <p class="greeting">${t.t(lang, 'greeting.customer')}</p>
-
-      <div class="intro-box">
-        <p><strong>${t.t(lang, 'client.intro')}</strong></p>
-      </div>
-
-      <div class="alert-details">
-        <div class="detail-row">
-          <span class="detail-label">${t.t(lang, 'labels.system')}:</span>
-          <span class="detail-value">${alert.agent_name}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t(lang, 'labels.alert')}:</span>
-          <span class="detail-value">${alertName}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t(lang, 'labels.severity')}:</span>
-          <span class="detail-value">${t.getSeverity(alert.severity, lang)}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">${t.t(lang, 'labels.detected')}:</span>
-          <span class="detail-value">${t.formatDateTime(alert.triggered_at, lang)}</span>
-        </div>
-      </div>
-
-      <p><strong>${t.t(lang, 'labels.description')}:</strong></p>
-      <p>${alertDescription}</p>
-
-      <div class="impact-list">
-        <h3>${t.t(lang, 'phrases.whatThisMeans')}</h3>
-        <ul>
-          <li>${t.t(lang, 'client.performanceImpact')}</li>
-          <li>${t.t(lang, 'client.responseDelays')}</li>
-          <li>${t.t(lang, 'phrases.noActionRequired')}</li>
-        </ul>
-      </div>
-
-      <p>${t.t(lang, 'phrases.monitoringSituation')}</p>
-      <p>${t.t(lang, 'phrases.pleaseContact')}</p>
-
-      <a href="${dashboardUrl}" class="action-button">
-        ${t.t(lang, 'actions.viewDashboard')}
-      </a>
-    </div>
-
-    <div class="footer">
-      <p><strong>Romero Tech Solutions</strong></p>
-      <p>${lang === 'es' ? 'Soporte Profesional de TI | Escondido, CA' : 'Professional IT Support | Escondido, CA'}</p>
-      <p>© 2025 Romero Tech Solutions. ${lang === 'es' ? 'Todos los derechos reservados.' : 'All rights reserved.'}</p>
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
+  const d = describeAlert(alert);
+  const curatedName = lang === 'es' ? alert.client_display_name_es : alert.client_display_name_en;
+  const curatedDesc = lang === 'es' ? alert.client_description_es : alert.client_description_en;
+  const card = renderAlertCardHtml(d, lang, { audience: 'client' });
+  const headline = curatedName ? `<p style="margin:0 0 8px 0"><strong>${esc(t.t(lang, 'labels.alert'))}:</strong> ${esc(curatedName)}</p>` : '';
+  const body = `
+      <p>${esc(t.t(lang, 'greeting.customer'))}</p>
+      <p><strong>${esc(t.t(lang, 'client.intro'))}</strong></p>
+      ${headline}
+      ${card}
+      ${curatedDesc ? `<p><strong>${esc(t.t(lang, 'labels.description'))}:</strong><br>${esc(curatedDesc)}</p>` : ''}
+      <p class="next"><strong>${esc(t.t(lang, 'phrases.whatThisMeans'))}</strong><br>${esc(msgText(d.nextStep, lang))}</p>
+      <p>${esc(t.t(lang, 'phrases.pleaseContact'))}</p>
+      <a href="${esc(dashboardUrl)}" class="action-button">${esc(t.t(lang, 'actions.viewDashboard'))}</a>`;
+  return page(lang, t.t(lang, 'labels.alert'), body,
+    lang === 'es' ? 'Soporte Profesional de TI | Escondido, CA' : 'Professional IT Support | Escondido, CA',
+    lang === 'es' ? 'Todos los derechos reservados.' : 'All rights reserved.');
 }
 
-/**
- * Generate plain text email for employee alert
- * @param {object} alert - Alert details
- * @param {string} recipientName - Recipient name
- * @param {string} dashboardUrl - URL to alert dashboard
- * @returns {string} Plain text email content
- */
+/** Plain text email for employee alert. */
 export function buildEmployeeAlertText(alert, recipientName, dashboardUrl = 'https://romerotechsolutions.com/employees') {
   const t = alertTranslationService;
-
-  const indicatorDetails = alert.indicators_triggered
-    ? JSON.stringify(JSON.parse(alert.indicators_triggered), null, 2)
-    : 'No additional technical details';
-
+  const d = describeAlert(alert);
+  const technical = safeJsonText(alert.indicators_triggered) || 'No additional technical details';
   return `
-SYSTEM ALERT - ${alert.severity.toUpperCase()}
-
 ${t.t('en', 'greeting.employee', { name: recipientName })}
 
-${t.t('en', 'employee.intro')}
+${renderAlertCardText(d, 'en', { audience: 'staff', business: alert.business_name })}
 
-ALERT DETAILS:
---------------
-${t.t('en', 'labels.system')}: ${alert.agent_name || 'Unknown'}
-${t.t('en', 'labels.business')}: ${alert.business_name || 'N/A'}
-${t.t('en', 'labels.alert')}: ${alert.alert_type.replace(/_/g, ' ').toUpperCase()}
-${t.t('en', 'labels.severity')}: ${alert.severity}
-${t.t('en', 'labels.metric')}: ${alert.metric_type.toUpperCase()}
-${t.t('en', 'labels.value')}: ${Math.round(alert.metric_value)}%
-${t.t('en', 'labels.detected')}: ${t.formatDateTime(alert.triggered_at, 'en')}
-${t.t('en', 'labels.indicators')}: ${alert.indicator_count}
+${alert.alert_description ? `${t.t('en', 'labels.description')}:\n${alert.alert_description}\n` : ''}
+What to do next: ${msgText(d.nextStep, 'en')}
 
-${alert.alert_description ? `DESCRIPTION:\n${alert.alert_description}\n` : ''}
-
-TECHNICAL INDICATORS:
-${indicatorDetails}
-
-${t.t('en', 'employee.acknowledgement')}
+${t.t('en', 'labels.technicalDetails')}:
+${technical}
 
 ${t.t('en', 'actions.viewDashboard')}: ${dashboardUrl}
 
@@ -491,42 +178,24 @@ Professional IT Support | Escondido, CA
   `.trim();
 }
 
-/**
- * Generate plain text email for client alert
- * @param {object} alert - Alert details
- * @param {string} recipientName - Recipient name
- * @param {string} language - Language code ('en' or 'es')
- * @param {string} dashboardUrl - URL to client dashboard
- * @returns {string} Plain text email content
- */
+/** Plain text email for client alert. */
 export function buildClientAlertText(alert, recipientName, language = 'en', dashboardUrl = 'https://romerotechsolutions.com/clogin') {
   const t = alertTranslationService;
   const lang = language === 'es' ? 'es' : 'en';
-
-  const alertName = lang === 'es' ? alert.client_display_name_es : alert.client_display_name_en;
-  const alertDescription = lang === 'es' ? alert.client_description_es : alert.client_description_en;
-
+  const d = describeAlert(alert);
+  const curatedName = lang === 'es' ? alert.client_display_name_es : alert.client_display_name_en;
+  const curatedDesc = lang === 'es' ? alert.client_description_es : alert.client_description_en;
   return `
-${t.t(lang, 'labels.alert').toUpperCase()} - ${t.getSeverity(alert.severity, lang).toUpperCase()}
-
 ${t.t(lang, 'greeting.customer')}
 
 ${t.t(lang, 'client.intro')}
 
-${t.t(lang, 'labels.system')}: ${alert.agent_name}
-${t.t(lang, 'labels.alert')}: ${alertName}
-${t.t(lang, 'labels.severity')}: ${t.getSeverity(alert.severity, lang)}
-${t.t(lang, 'labels.detected')}: ${t.formatDateTime(alert.triggered_at, lang)}
+${curatedName ? `${t.t(lang, 'labels.alert')}: ${curatedName}\n` : ''}${renderAlertCardText(d, lang, { audience: 'client' })}
 
-${t.t(lang, 'labels.description')}:
-${alertDescription}
-
+${curatedDesc ? `${t.t(lang, 'labels.description')}:\n${curatedDesc}\n` : ''}
 ${t.t(lang, 'phrases.whatThisMeans')}
-- ${t.t(lang, 'client.performanceImpact')}
-- ${t.t(lang, 'client.responseDelays')}
-- ${t.t(lang, 'phrases.noActionRequired')}
+${msgText(d.nextStep, lang)}
 
-${t.t(lang, 'phrases.monitoringSituation')}
 ${t.t(lang, 'phrases.pleaseContact')}
 
 ${t.t(lang, 'actions.viewDashboard')}: ${dashboardUrl}

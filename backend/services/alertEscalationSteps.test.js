@@ -72,12 +72,12 @@ test('_processPolicyEscalations: stepless policy warns once and never queries al
 
 test('loop continues past a broken alert', async () => {
   svc._warnedNoSteps.clear();
-  const origFind = svc._findAlertsNeedingEscalation, origW = svc._wasStepAlreadyExecuted, origE = svc._findEmployeesWithRoles;
+  const origFind = svc._findAlertsNeedingEscalation, origW = svc._loadStepDeliveryRows, origE = svc._findEmployeesWithRoles;
   svc._findAlertsNeedingEscalation = async () => [
     { id: 1, alert_title: 'bad', minutes_unacknowledged: 'x' },
     { id: 2, alert_title: 'good', minutes_unacknowledged: 500 },
   ];
-  svc._wasStepAlreadyExecuted = async (id) => { if (id === 1) throw new Error('boom'); return false; };
+  svc._loadStepDeliveryRows = async (id) => { if (id === 1) throw new Error('boom'); return []; };
   svc._findEmployeesWithRoles = async () => [];
   try {
     const policy = { id: 3, policy_name: 'R', trigger_after_minutes: 30, escalation_steps: JSON.stringify(STEPS) };
@@ -90,6 +90,6 @@ test('loop continues past a broken alert', async () => {
     assert.equal(r.checked, 2);
   } finally {
     delete svc._escalateAlert;
-    Object.assign(svc, { _findAlertsNeedingEscalation: origFind, _wasStepAlreadyExecuted: origW, _findEmployeesWithRoles: origE });
+    Object.assign(svc, { _findAlertsNeedingEscalation: origFind, _loadStepDeliveryRows: origW, _findEmployeesWithRoles: origE });
   }
 });
