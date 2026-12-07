@@ -52,7 +52,18 @@
 #                                              #   outdated GLOBAL npm packages and
 #                                              #   outdated pip packages (host python3,
 #                                              #   `pip --user`) and print before/after
-#                                              #   counts. Never sudo, never
+#                                              #   counts. The user-level stage never
+#                                              #   uses sudo. A second, narrow
+#                                              #   ROOT-OWNED stage then runs `sudo
+#                                              #   npm update -g -- <pkg>` only for
+#                                              #   global npm packages in a prefix
+#                                              #   the user cannot write, and `sudo
+#                                              #   python3 -m pip install --upgrade
+#                                              #   -- <pkg>` only for pip packages
+#                                              #   installed under /usr/local that
+#                                              #   are neither dnf-owned nor shadow a
+#                                              #   dnf python3dist package. Names
+#                                              #   are validated first. Never
 #                                              #   --break-system-packages (an
 #                                              #   externally-managed pip is skipped).
 #                                              #   Per-container npm/pip is NOT covered.
@@ -470,8 +481,10 @@ upgrade_containers() {
 
 # ----------------------------------------------------- language packages --
 # OPT-IN (--language-packages). Host user-level only: global npm packages and
-# pip packages for the host python3. Never sudo, never --break-system-packages.
-# One package failing never stops the rest. Per-container npm/pip is not touched.
+# pip packages for the host python3. The user-level stage never uses sudo; the
+# narrow root-owned stage (lp_root_stage) is the only sudo use. Never
+# --break-system-packages. One package failing never stops the rest.
+# Per-container npm/pip is not touched.
 
 # Prints one outdated global npm package name per line. Returns non-zero if the
 # listing could not be parsed (so "unknown" is never reported as 0).
@@ -501,10 +514,116 @@ lp_count() { # lp_count "<newline list>" -> number
     printf '%s' "$1" | awk 'NF{c++} END{print c+0}'
 }
 
-language_packages() {
-    local list n_before n_after p cur latest out changed failed
+# ---- root-owned stage helpers ----
+# Same strict name regexes the monitoring agent uses.
+lp_valid_npm_name() { [[ "$1" =~ ^(@[A-Za-z0-9][A-Za-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
+lp_valid_pip_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
+
+# PEP 503 normalisation: lowercase, runs of [-_.] -> '-'.
+lp_norm_pip_name() {
+    printf '%s' "$1" | tr 'A-Z' 'a-z' | sed -E 's/[-_.]+/-/g'
+}
+
+lp_externally_managed() {
+    python3 -c 'import os, sys, sysconfig
+sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")) else 1)'
+}
+
+# Narrow, opt-in ROOT-OWNED stage: fixes what the user-level stage cannot
+# (root-owned npm prefix; pip packages root installed under /usr/local).
+# Failures never stop the rest and never abort the script.
+lp_root_stage() {
+    local list n_before n_after p cur latest out up skipped failed root loc first
     echo
-    echo "=== Language packages (host, user-level; opt-in) ==="
+    echo "=== Language packages: root-owned stage (sudo, narrow) ==="
+    if ! command -v sudo >/dev/null 2>&1; then
+        echo "root-owned: sudo not available - skipped."
+        return 0
+    fi
+    up=0; skipped=0; failed=0
+
+    # ---- npm: only packages whose install dir the user cannot write ----
+    if command -v npm >/dev/null 2>&1 && command -v node >/dev/null 2>&1 \
+        && root=$(npm root -g 2>/dev/null) && [[ -n "$root" ]] \
+        && list=$(lp_npm_outdated); then
+        n_before=$(lp_count "$list")
+        echo "npm root-owned stage: outdated BEFORE: $n_before"
+        while read -r p; do
+            [[ -z "$p" ]] && continue
+            if ! lp_valid_npm_name "$p"; then
+                echo "  [SKIP] npm invalid package name: $p" >&2
+                skipped=$((skipped + 1)); continue
+            fi
+            [[ -w "$root/$p" ]] && continue   # user-writable: the user-level stage owns it
+            if out=$(sudo npm update -g -- "$p" 2>&1); then
+                echo "  [OK]   npm (root) updated: $p"
+                up=$((up + 1))
+            else
+                echo "  [FAIL] sudo npm update -g -- $p" >&2
+                printf '%s\n' "$out" | tail -3 | sed 's/^/         /' >&2
+                failed=$((failed + 1))
+            fi
+        done <<< "$list"
+        list=$(lp_npm_outdated) || list=""
+        n_after=$(lp_count "$list")
+        echo "npm root-owned stage: outdated AFTER:  $n_after"
+    else
+        echo "npm root-owned stage: not available/readable - skipped."
+    fi
+
+    # ---- pip: only /usr/local packages that are not dnf-owned / shadowing ----
+    if ! command -v python3 >/dev/null 2>&1 || ! python3 -m pip --version >/dev/null 2>&1; then
+        echo "pip root-owned stage: python3 -m pip not available - skipped."
+    elif lp_externally_managed; then
+        echo "pip root-owned stage: externally managed Python (PEP 668) - skipped." >&2
+    elif ! list=$(lp_pip_outdated); then
+        echo "pip root-owned stage: could not read 'pip list --outdated' - skipped." >&2
+    else
+        n_before=$(lp_count "$list")
+        echo "pip root-owned stage: outdated BEFORE: $n_before"
+        while read -r p cur latest; do
+            [[ -z "$p" ]] && continue
+            if ! lp_valid_pip_name "$p"; then
+                echo "  [SKIP] pip invalid package name: $p" >&2
+                skipped=$((skipped + 1)); continue
+            fi
+            out=$(python3 -m pip show -f -- "$p" 2>/dev/null) || out=""
+            loc=$(printf '%s\n' "$out" | awk '/^Location: /{sub(/^Location: /,""); print; exit}')
+            case "$loc" in
+                /usr/local/lib/*|/usr/local/lib64/*) ;;
+                *) continue ;;   # ~/.local etc.: the user-level stage owns it
+            esac
+            first=$(printf '%s\n' "$out" | awk '/^Files:/{f=1; next} f && NF{sub(/^ +/,""); print; exit}')
+            if [[ -n "$first" ]] && rpm -qf "$loc/$first" >/dev/null 2>&1; then
+                echo "  [SKIP] pip $p: dnf-owned ($loc)"
+                skipped=$((skipped + 1)); continue
+            fi
+            if rpm -q --whatprovides "python3dist($(lp_norm_pip_name "$p"))" >/dev/null 2>&1; then
+                echo "  [SKIP] pip $p: would shadow a dnf python3dist package"
+                skipped=$((skipped + 1)); continue
+            fi
+            if out=$(sudo python3 -m pip install --upgrade -- "$p" 2>&1); then
+                echo "  [OK]   pip (root) upgraded: $p $cur -> $latest"
+                up=$((up + 1))
+            else
+                echo "  [FAIL] sudo pip install --upgrade -- $p" >&2
+                printf '%s\n' "$out" | tail -3 | sed 's/^/         /' >&2
+                failed=$((failed + 1))
+            fi
+        done <<< "$list"
+        list=$(lp_pip_outdated) || list=""
+        n_after=$(lp_count "$list")
+        echo "pip root-owned stage: outdated AFTER:  $n_after"
+    fi
+    echo "root-owned: upgraded $up, skipped $skipped (dnf-owned/shadow/invalid), failed $failed"
+    [[ $failed -gt 0 ]] && problems=$((problems + 1))
+    return 0
+}
+
+language_packages() {
+    local list n_before n_after p cur latest out changed failed uroot
+    echo
+    echo "=== Language packages (host, user-level stage; opt-in) ==="
 
     # ---- npm (global) ----
     if ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
@@ -516,8 +635,15 @@ language_packages() {
         n_before=$(lp_count "$list")
         echo "npm (global) outdated BEFORE: $n_before"
         changed=0; failed=0
+        uroot=$(npm root -g 2>/dev/null || true)
         while read -r p; do
             [[ -z "$p" ]] && continue
+            # Not writable by this user (root-owned prefix): the root-owned stage below
+            # handles it; trying here would only produce a misleading EACCES failure.
+            if [[ -n "$uroot" && -e "$uroot/$p" && ! -w "$uroot/$p" ]]; then
+                echo "  [SKIP] npm $p: root-owned (handled by the root-owned stage below)"
+                continue
+            fi
             if out=$(npm update -g "$p" 2>&1); then
                 echo "  [OK]   npm updated: $p"
                 changed=$((changed + 1))
@@ -528,7 +654,7 @@ language_packages() {
             fi
         done <<< "$list"
         if [[ $failed -gt 0 ]]; then
-            echo "  hint: EACCES means the global prefix is root-owned; point npm at a user prefix (npm config set prefix ~/.npm-global). This script never uses sudo." >&2
+            echo "  hint: EACCES means the global prefix is root-owned; point npm at a user prefix (npm config set prefix ~/.npm-global). The root-owned stage below handles those with a narrow sudo; this user-level stage never uses sudo." >&2
             problems=$((problems + 1))
         fi
         list=$(lp_npm_outdated) || list=""
@@ -572,7 +698,8 @@ sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNA
             echo "pip outdated AFTER:  $n_after  (upgraded $changed, failed $failed)"
         fi
     fi
-    echo "note: per-container npm/pip packages are NOT covered; only the host user-level ones above."
+    lp_root_stage
+    echo "note: per-container npm/pip packages are NOT covered; only host packages: user-level ones, plus root-owned ones under /usr/local (npm prefix / pip) that are not dnf-owned."
 }
 
 restore_host() {

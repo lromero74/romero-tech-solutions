@@ -906,6 +906,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
               compositor: update.compositor ?? agent.compositor,
               rdpReady: update.rdpReady ?? agent.rdpReady,
               rdpHost: update.rdpHost ?? agent.rdpHost,
+              containersDetected: update.containersDetected ?? agent.containersDetected,
             };
           }
           return agent;

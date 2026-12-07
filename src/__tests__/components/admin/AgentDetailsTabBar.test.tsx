@@ -23,7 +23,7 @@ jest.mock('../../../components/admin/MetricsChartECharts/hooks/useSharedChartSet
 }));
 jest.mock('../../../components/admin/agent-details', () => {
   const N = () => null;
-  return { CurrentMetrics: N, SystemEventLogs: N, DiskHealthStatus: N, OSPatchStatus: N, PackageManagerStatus: N, HardwareTemperature: N, NetworkConnectivity: N, SecurityStatus: N, FailedLoginAttempts: N, ServiceMonitoring: N, BackupStatus: N, MaintenanceWindow: N, OSEndOfLifeStatus: N, CommandDetailsDialog: N, HealthChecksTab: N, TrendsTab: N };
+  return { CurrentMetrics: N, SystemEventLogs: N, DiskHealthStatus: N, OSPatchStatus: N, PackageManagerStatus: N, HardwareTemperature: N, NetworkConnectivity: N, SecurityStatus: N, FailedLoginAttempts: N, ServiceMonitoring: N, BackupStatus: N, MaintenanceWindow: N, OSEndOfLifeStatus: N, DeviceUpdateRulesCard: N, CommandDetailsDialog: N, HealthChecksTab: N, TrendsTab: N };
 });
 jest.mock('../../../components/admin/agent-details/AssetInventory', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../../components/admin/agent-details/AlertHistory', () => ({ __esModule: true, default: () => null }));

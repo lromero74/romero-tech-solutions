@@ -76,6 +76,7 @@ interface AgentStatusUpdate {
   compositor?: string;
   // Server-derived RDP readiness (backend/utils/rdpReady.js).
   rdpReady?: boolean;
+  containersDetected?: boolean | null;
   rdpHost?: string | null;
   // Server-derived set of command types still open for this agent
   // (subset of {'install_update', 'reboot_host'}) AFTER the

@@ -366,6 +366,7 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
       // Optional RDP-ready fields (Linux agents with RDP + Tailscale).
       // Strictly validated; see backend/utils/rdpReady.js.
       rdp_listening,
+      containers_detected,
       tailscale_up,
       tailscale_ip,
       tailscale_name,
@@ -385,6 +386,7 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
       ? compositor : null;
     // Untrusted values that end up in a downloaded .rdp file: allow-list only.
     const safeRdpListening = sanitizeBool(rdp_listening);
+    const safeContainersDetected = sanitizeBool(containers_detected);
     const safeTailscaleUp = sanitizeBool(tailscale_up);
     const safeTailscaleIp = sanitizeTailscaleIp(tailscale_ip);
     const safeTailscaleName = sanitizeTailscaleName(tailscale_name);
@@ -416,15 +418,18 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
            tailscale_up = COALESCE($10, tailscale_up),
            tailscale_ip = COALESCE($11, tailscale_ip),
            tailscale_name = COALESCE($12, tailscale_name),
+           containers_detected = COALESCE($13, containers_detected),
            updated_at = NOW()
        WHERE id = $1
        RETURNING device_name, status, agent_version, os_version, last_heartbeat,
                  remote_control_enabled, display_server, xauth_status, compositor,
-                 rdp_listening, tailscale_up, tailscale_ip, tailscale_name`,
+                 rdp_listening, tailscale_up, tailscale_ip, tailscale_name,
+                 containers_detected`,
       [agent_id, status || 'online', agent_version || null, os_version || null,
        (remote_control_enabled === true || remote_control_enabled === false) ? remote_control_enabled : null,
        safeDisplayServer, safeXauth, safeCompositor,
-       safeRdpListening, safeTailscaleUp, safeTailscaleIp, safeTailscaleName]
+       safeRdpListening, safeTailscaleUp, safeTailscaleIp, safeTailscaleName,
+       safeContainersDetected]
     );
 
     // Push the heartbeat-derived state to the admin dashboards in
@@ -521,6 +526,7 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
           xauthStatus: row.xauth_status,
           compositor: row.compositor,
           ...deriveRdp(row),
+          containersDetected: row.containers_detected ?? null,
           openCommandTypes,
         });
       } catch (broadcastErr) {

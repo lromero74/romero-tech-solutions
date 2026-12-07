@@ -13,6 +13,7 @@ import {
   buildRebootCancelledWsMessage,
 } from '../../utils/agentCommandPayloads.cjs';
 import { validatePackageNames } from '../../utils/packageNames.js';
+import { assertUpdateAllowed, blockedResponseBody } from '../../utils/updateRules.js';
 
 const router = express.Router();
 
@@ -489,6 +490,14 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
         message: 'Agent not found or access denied',
         code: 'AGENT_NOT_FOUND'
       });
+    }
+
+    // Per-device package update rules (admin-configured): refuse before queueing.
+    if (command_type === 'update_packages') {
+      const decision = await assertUpdateAllowed(agent_id, command_params.manager);
+      if (!decision.allowed) {
+        return res.status(409).json(blockedResponseBody(decision));
+      }
     }
 
     const commandId = uuidv4();

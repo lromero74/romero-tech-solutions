@@ -232,7 +232,9 @@ export async function verifyChain(filter = {}) {
 // the advisory lock and the chain insert share one connection. Defined here
 // (rather than in config/database.js) to keep this service self-contained.
 async function withTransaction(fn) {
-  const { pool } = await import('../config/database.js');
+  // config/database.js exports getPool(), not a `pool` binding (destructuring `pool` was undefined).
+  const { getPool } = await import('../config/database.js');
+  const pool = await getPool();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

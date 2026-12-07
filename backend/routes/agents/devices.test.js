@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import devicesRouter from './devices.js';
 
 // Guards the agents.js → agents/devices.js split: the sub-router must load
-// and expose exactly the 10 employee-facing device management endpoints.
+// and expose exactly the 11 employee-facing device management endpoints.
 test('devices router exposes all device management endpoints', () => {
   const routes = devicesRouter.stack
     .filter(layer => layer.route)
@@ -12,7 +12,7 @@ test('devices router exposes all device management endpoints', () => {
       methods: Object.keys(layer.route.methods).filter(m => m !== '_all')
     }));
 
-  assert.equal(routes.length, 10);
+  assert.equal(routes.length, 11);
 
   const paths = routes.map(r => `${r.methods[0].toUpperCase()} ${r.path}`).sort();
   assert.deepEqual(paths, [
@@ -25,6 +25,7 @@ test('devices router exposes all device management endpoints', () => {
     'PATCH /:agent_id',
     'POST /:agent_id/regenerate-token',
     'POST /registration-tokens',
-    'PUT /:agent_id/deactivate'
+    'PUT /:agent_id/deactivate',
+    'PUT /:agent_id/update-rules'
   ]);
 });

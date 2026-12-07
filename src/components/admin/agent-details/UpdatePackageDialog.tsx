@@ -36,7 +36,7 @@ type DialogState =
   | { kind: 'running'; commandId: string; progress?: ProgressTick }
   | { kind: 'completed'; result: UpdateResult }
   | { kind: 'partial'; result: UpdateResult }
-  | { kind: 'failed'; error: string; result?: UpdateResult };
+  | { kind: 'failed'; error: string; result?: UpdateResult; blocked?: boolean };
 
 interface PerPackageResult {
   package: string;
@@ -255,7 +255,9 @@ export const UpdatePackageDialog: React.FC<UpdatePackageDialogProps> = ({
         setState({ kind: 'failed', error: resp.message || 'Failed to queue command' });
       }
     } catch (err: any) {
-      setState({ kind: 'failed', error: err?.message || String(err) });
+      // The server refuses with 409 UPDATE_MANAGER_BLOCKED when an admin rule blocks
+      // this manager on the device; its message (incl. the admin's hint) is shown as-is.
+      setState({ kind: 'failed', error: err?.message || String(err), blocked: err?.code === 'UPDATE_MANAGER_BLOCKED' });
     }
   };
 
@@ -297,7 +299,7 @@ export const UpdatePackageDialog: React.FC<UpdatePackageDialogProps> = ({
             <ResultBody status="partial" result={state.result} onClose={onClose} />
           )}
           {state.kind === 'failed' && (
-            <FailureBody error={state.error} result={state.result} onClose={onClose} />
+            <FailureBody error={state.error} result={state.result} blocked={state.blocked} onClose={onClose} />
           )}
         </div>
       </div>
@@ -501,13 +503,14 @@ const ResultBody: React.FC<{
 const FailureBody: React.FC<{
   error: string;
   result?: UpdateResult;
+  blocked?: boolean;
   onClose: () => void;
-}> = ({ error, result, onClose }) => (
+}> = ({ error, result, blocked, onClose }) => (
   <>
     <div className="flex items-start gap-2 text-red-600 dark:text-red-400">
       <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
       <div className="space-y-1 min-w-0 break-words">
-        <p className="font-medium">Update failed</p>
+        <p className="font-medium">{blocked ? 'Update blocked' : 'Update failed'}</p>
         <p className="text-sm">{error}</p>
         {result?.pre_flight_error && (
           <p className="text-xs">Pre-flight: {result.pre_flight_error}</p>

@@ -5,6 +5,7 @@ import { AgentDetailsComponentProps } from './types';
 import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageContext';
 import { UpdatePackageDialog } from './UpdatePackageDialog';
 import { ChangelogDialog } from './ChangelogDialog';
+import { isManagerBlocked, BLOCKED_TOOLTIP } from './updateRulesUtils';
 
 // Human-readable labels for the system-updater identifiers the agent
 // reports on system-managed (vendor-owned) packages. Lets us render a
@@ -55,7 +56,8 @@ interface ChangelogTarget {
   toVersion: string;
 }
 
-export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agentId?: string }> = ({ latestMetrics, agentId }) => {
+export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agentId?: string }> = ({ latestMetrics, agentId, agent }) => {
+  const blockedManagers = agent?.blockedUpdateManagers;
   const { t } = useOptionalClientLanguage();
   const [dialog, setDialog] = useState<DialogTarget | null>(null);
   const [changelog, setChangelog] = useState<ChangelogTarget | null>(null);
@@ -291,12 +293,22 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
                     <div className="flex flex-wrap gap-2 mb-2">
                       {Array.from(new Set(actionableOutdated.map((p: any) => p.package_manager))).map((mgr: any) => (
                         canUpdate(mgr) ? (
+                          isManagerBlocked(blockedManagers, mgr) ? (
+                            <button
+                              key={mgr}
+                              disabled
+                              title={BLOCKED_TOOLTIP}
+                              className="px-3 py-2 min-h-[40px] text-xs rounded bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300 cursor-not-allowed">
+                              Update all {mgr} (blocked)
+                            </button>
+                          ) : (
                           <button
                             key={mgr}
                             onClick={() => requestUpdate(mgr, null)}
                             className="px-3 py-2 min-h-[40px] text-xs rounded bg-blue-600 text-white hover:bg-blue-700">
                             Update all {mgr}
                           </button>
+                          )
                         ) : null
                       ))}
                     </div>
@@ -335,7 +347,9 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
                           <td className="py-1 px-2 text-blue-800 dark:text-blue-200">{pkg.package_manager}</td>
                           {agentId && (
                             <td className="py-1 px-2">
-                              {canUpdate(pkg.package_manager) ? (
+                              {canUpdate(pkg.package_manager) && isManagerBlocked(blockedManagers, pkg.package_manager) ? (
+                                <span className="text-xs text-gray-500 dark:text-gray-400" title={BLOCKED_TOOLTIP}>Blocked</span>
+                              ) : canUpdate(pkg.package_manager) ? (
                                 <button
                                   onClick={() => requestUpdate(pkg.package_manager, pkg.name)}
                                   className="px-2 py-0.5 text-xs rounded bg-blue-600 text-white hover:bg-blue-700">

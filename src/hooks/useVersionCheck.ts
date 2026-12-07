@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-const CURRENT_VERSION = '1.122.1';
+const CURRENT_VERSION = '1.123.0';
 // Single source for the version label shown in dashboard headers (kept in lockstep by the version bump).
 export const APP_VERSION = CURRENT_VERSION;
 const CHECK_INTERVAL = 5 * 60 * 1000; // 5 minutes

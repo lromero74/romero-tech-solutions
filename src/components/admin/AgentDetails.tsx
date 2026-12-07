@@ -14,7 +14,7 @@ import { agentService, AgentDevice, AgentMetric, AgentAlert, AgentCommand, Agent
 import { automationService, AutomationPolicy, AutomationScript, PolicyExecutionHistory } from '../../services/automationService';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
 import MetricsChartECharts from './MetricsChartECharts';
-import { CurrentMetrics, SystemEventLogs, DiskHealthStatus, OSPatchStatus, PackageManagerStatus, HardwareTemperature, NetworkConnectivity, SecurityStatus, FailedLoginAttempts, ServiceMonitoring, BackupStatus, MaintenanceWindow, OSEndOfLifeStatus, CommandDetailsDialog, HealthChecksTab, TrendsTab } from './agent-details';
+import { CurrentMetrics, SystemEventLogs, DiskHealthStatus, OSPatchStatus, PackageManagerStatus, HardwareTemperature, NetworkConnectivity, SecurityStatus, FailedLoginAttempts, ServiceMonitoring, BackupStatus, MaintenanceWindow, OSEndOfLifeStatus, DeviceUpdateRulesCard, CommandDetailsDialog, HealthChecksTab, TrendsTab } from './agent-details';
 import AssetInventory from './agent-details/AssetInventory';
 import AlertHistory from './agent-details/AlertHistory';
 import { mergeAgentMetrics, coerceMetricNumerics } from './agent-details/agentMetricMerge';
@@ -1164,7 +1164,17 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
       <OSPatchStatus latestMetrics={latestMetrics} agentId={agentId} agent={agent} commands={commands} />
 
       {/* Package Manager Status */}
-      <PackageManagerStatus latestMetrics={latestMetrics} agentId={agentId} />
+      <PackageManagerStatus latestMetrics={latestMetrics} agentId={agentId} agent={agent} />
+
+      {/* Package update rules (staff only; server-enforced) */}
+      {!isClient && agentId && (
+        <DeviceUpdateRulesCard
+          agentId={agentId}
+          agent={agent}
+          latestMetrics={latestMetrics}
+          onSaved={(rules) => setAgent((prev) => (prev ? { ...prev, ...rules } : prev))}
+        />
+      )}
 
       {/* OS End-of-Life Status */}
       <OSEndOfLifeStatus latestMetrics={latestMetrics} />

@@ -17,6 +17,7 @@ export { SecurityStatus } from './SecurityStatus';
 export { FailedLoginAttempts } from './FailedLoginAttempts';
 export { ServiceMonitoring } from './ServiceMonitoring';
 export { BackupStatus } from './BackupStatus';
+export { DeviceUpdateRulesCard } from './DeviceUpdateRulesCard';
 export { MaintenanceWindow } from './MaintenanceWindow';
 export { OSEndOfLifeStatus } from './OSEndOfLifeStatus';
 export { CommandDetailsDialog } from './CommandDetailsDialog';

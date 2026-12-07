@@ -4,6 +4,7 @@ import { themeClasses } from '../../../contexts/ThemeContext';
 import { AgentDetailsComponentProps } from './types';
 import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageContext';
 import { UpdatePackageDialog } from './UpdatePackageDialog';
+import { isManagerBlocked, BLOCKED_TOOLTIP } from './updateRulesUtils';
 import { ChangelogDialog } from './ChangelogDialog';
 import { agentService } from '../../../services/agentService';
 import {
@@ -427,12 +428,22 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
               {agentId && updatableManagers.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-2">
                   {updatableManagers.map(mgr => (
+                    isManagerBlocked(agent?.blockedUpdateManagers, managerAlias[mgr as string]) ? (
+                      <button
+                        key={mgr}
+                        disabled
+                        title={BLOCKED_TOOLTIP}
+                        className="px-3 py-2 min-h-[40px] text-xs rounded bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300 cursor-not-allowed">
+                        Update all {mgr} (blocked)
+                      </button>
+                    ) : (
                     <button
                       key={mgr}
                       onClick={() => requestUpdate(mgr as string, null)}
                       className="px-3 py-2 min-h-[40px] text-xs rounded bg-blue-600 text-white hover:bg-blue-700">
                       Update all {mgr}
                     </button>
+                    )
                   ))}
                 </div>
               )}
@@ -501,6 +512,8 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
                               <span className="inline-flex items-center px-2 py-0.5 text-xs rounded bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-200">
                                 Restart to complete
                               </span>
+                            ) : canUpdate && isManagerBlocked(agent?.blockedUpdateManagers, managerAlias[p.package_manager]) ? (
+                              <span className={`text-xs ${themeClasses.text.muted}`} title={BLOCKED_TOOLTIP}>Blocked</span>
                             ) : canUpdate ? (
                               <button
                                 onClick={() => requestUpdate(p.package_manager, p.name)}

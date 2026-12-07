@@ -8,6 +8,10 @@ import { authMiddleware, requireEmployee } from '../../middleware/authMiddleware
 import meshcentralService from '../../services/meshcentralService.js';
 import { createMetricsHistoryHandler } from './metricsHistory.js';
 import { withRdp } from '../../utils/rdpReady.js';
+import { validate as isUuid } from 'uuid';
+import { requirePermission } from '../../middleware/permissionMiddleware.js';
+import * as actionAudit from '../../services/actionAuditService.js';
+import { sanitizeBlockedManagers, sanitizeHint, withUpdateRules, UpdateRuleError } from '../../utils/updateRules.js';
 
 const router = express.Router();
 
@@ -112,6 +116,9 @@ router.get('/', authMiddleware, async (req, res) => {
         ad.tailscale_up,
         ad.tailscale_ip,
         ad.tailscale_name,
+        ad.blocked_update_managers,
+        ad.update_block_hint,
+        ad.containers_detected,
         ad.created_at,
         b.business_name,
         b.is_individual,
@@ -217,7 +224,7 @@ router.get('/', authMiddleware, async (req, res) => {
     res.json({
       success: true,
       data: {
-        agents: result.rows.map(r => withRdp(r, isEmployee)),
+        agents: result.rows.map(r => withUpdateRules(withRdp(r, isEmployee), isEmployee)),
         count: result.rows.length
       }
     });
@@ -366,7 +373,7 @@ router.get('/:agent_id', authMiddleware, async (req, res) => {
 
     res.json({
       success: true,
-      data: withRdp(result.rows[0], isEmployee)
+      data: withUpdateRules(withRdp(result.rows[0], isEmployee), isEmployee)
     });
 
   } catch (error) {
@@ -378,6 +385,89 @@ router.get('/:agent_id', authMiddleware, async (req, res) => {
     });
   }
 });
+
+/**
+ * Save per-device package update rules (employee + permission gated).
+ * PUT /api/agents/:agent_id/update-rules
+ * body: { blocked_update_managers: string[], update_block_hint?: string|null }
+ * Enforced at update_packages enqueue time (routes/agents/commands.js).
+ */
+export async function updateRulesHandler(req, res) {
+  try {
+    const { agent_id } = req.params;
+    if (!isUuid(String(agent_id))) {
+      return res.status(400).json({ success: false, message: 'Invalid agent id', code: 'INVALID_AGENT_ID' });
+    }
+    const body = req.body || {};
+    let managers;
+    let hint;
+    try {
+      managers = sanitizeBlockedManagers(body.blocked_update_managers);
+      hint = sanitizeHint(body.update_block_hint);
+    } catch (e) {
+      if (e instanceof UpdateRuleError) {
+        return res.status(400).json({ success: false, message: e.message, code: 'INVALID_UPDATE_RULES' });
+      }
+      throw e;
+    }
+
+    const before = await query(
+      `SELECT id, business_id, device_name, blocked_update_managers, update_block_hint
+       FROM agent_devices WHERE id = $1 AND soft_delete = false`,
+      [agent_id]
+    );
+    if (before.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Agent not found', code: 'AGENT_NOT_FOUND' });
+    }
+    const prev = before.rows[0];
+
+    await query(
+      `UPDATE agent_devices
+       SET blocked_update_managers = $2, update_block_hint = $3, updated_at = NOW()
+       WHERE id = $1`,
+      [agent_id, managers, hint]
+    );
+
+    try {
+      await actionAudit.append({
+        actionType: 'device.update_rules.modify',
+        actorEmployeeId: req.user.id,
+        actorBusinessId: prev.business_id,
+        agentDeviceId: agent_id,
+        payload: {
+          device_name: prev.device_name,
+          before: { blocked_update_managers: prev.blocked_update_managers, update_block_hint: prev.update_block_hint },
+          after: { blocked_update_managers: managers, update_block_hint: hint }
+        },
+        sourceIp: req.ip,
+        userAgent: req.headers?.['user-agent'] || null
+      });
+    } catch (auditErr) {
+      // The audit trail is mandatory for rule changes: undo the write.
+      await query(
+        'UPDATE agent_devices SET blocked_update_managers = $2, update_block_hint = $3 WHERE id = $1',
+        [agent_id, prev.blocked_update_managers, prev.update_block_hint]
+      );
+      throw auditErr;
+    }
+
+    return res.json({
+      success: true,
+      data: { blockedUpdateManagers: managers, updateBlockHint: hint }
+    });
+  } catch (error) {
+    logger.error('Update device update-rules error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to save update rules' });
+  }
+}
+
+router.put(
+  '/:agent_id/update-rules',
+  authMiddleware,
+  requireEmployee,
+  requirePermission('modify.device_update_rules.enable'),
+  updateRulesHandler
+);
 
 /**
  * Deactivate Agent

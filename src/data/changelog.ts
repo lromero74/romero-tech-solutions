@@ -30,6 +30,20 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.123.0',
+    date: '2026-12-07',
+    added: [
+      '🛡️ Each device now has a "Package update rules" card where you can block updates through a chosen tool (for example the system updater on a machine that runs containers), with a note staff will see. Blocked updates are refused with that note.',
+      '📦 The dashboard now notes when a machine appears to be running containers, and suggests (but never applies) a block.',
+    ],
+    improved: [
+      '🔧 The host update script can now also update the root-installed Node and Python packages the dashboard flags as outdated, while skipping anything the system package manager owns.',
+    ],
+    fixed: [
+      '🐛 Security and reliability improvements, including the audit trail for security actions and patch approvals.',
+    ],
+  },
+  {
     version: '1.122.1',
     date: '2026-12-07',
     added: [],

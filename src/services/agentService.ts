@@ -44,6 +44,10 @@ export interface AgentDevice {
   // Tailscale name/IP used inside the downloaded .rdp file.
   rdpReady?: boolean;
   rdpHost?: string | null;
+  // Per-device package update rules (staff-only; never sent to clients).
+  blockedUpdateManagers?: string[];
+  updateBlockHint?: string | null;
+  containersDetected?: boolean | null;
   // Pending action commands (install_update, reboot_host) currently in
   // pending/delivered/executing status. Surfaced in the GET /api/agents
   // list response so the dashboard's "Update in progress" / "Reboot
@@ -619,6 +623,17 @@ class AgentService {
     }
   ): Promise<ApiResponse<{ command_id: string; agent_id: string; capability: string; action: string; status: string }>> {
     return apiService.post(`/agents/${agentId}/security-action`, payload);
+  }
+
+  /**
+   * Save per-device package update rules (blocked package managers + hint).
+   * Requires modify.device_update_rules.enable; server validates and audits.
+   */
+  async updateDeviceUpdateRules(
+    agentId: string,
+    rules: { blocked_update_managers: string[]; update_block_hint: string | null }
+  ): Promise<ApiResponse<{ blockedUpdateManagers: string[]; updateBlockHint: string | null }>> {
+    return apiService.put(`/agents/${agentId}/update-rules`, rules);
   }
 
   async requestUpdatePackages(
