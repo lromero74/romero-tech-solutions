@@ -6,6 +6,12 @@ import { authenticateAgent, requireAgentMatch } from '../../middleware/agentAuth
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 import { websocketService } from '../../services/websocketService.js';
 import { policySchedulerService } from '../../services/policySchedulerService.js';
+import {
+  normalizeProgressPayload,
+  buildProgressWsMessage,
+  buildStartedWsMessage,
+  buildRebootCancelledWsMessage,
+} from '../../utils/agentCommandPayloads.cjs';
 import { validatePackageNames } from '../../utils/packageNames.js';
 
 const router = express.Router();

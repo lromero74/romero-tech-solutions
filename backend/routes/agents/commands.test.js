@@ -25,3 +25,22 @@ test('commands router exposes all command endpoints', () => {
     'POST /:agent_id/commands/:command_id/started'
   ]);
 });
+
+// Regression: the agents.js split (v1.109.21) dropped the import of these payload helpers, so
+// /progress, /started and /reboot-cancelled hit a ReferenceError that their catch blocks
+// swallowed (live command updates never reached dashboards). Every helper the router calls
+// must be imported from the shared module.
+test('commands router imports every WS payload helper it calls', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('./commands.js', import.meta.url), 'utf8');
+  const helpers = await import('../../utils/agentCommandPayloads.cjs');
+  for (const name of [
+    'normalizeProgressPayload',
+    'buildProgressWsMessage',
+    'buildStartedWsMessage',
+    'buildRebootCancelledWsMessage',
+  ]) {
+    assert.match(src, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./\\.\\./utils/agentCommandPayloads\\.cjs'`), `${name} must be imported`);
+    assert.equal(typeof (helpers[name] || helpers.default?.[name]), 'function', `${name} must be exported by the helper module`);
+  }
+});

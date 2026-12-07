@@ -30,6 +30,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.121.6',
+    date: '2026-12-07',
+    added: [],
+    improved: [],
+    fixed: [
+      '🐛 Live progress for installs, updates and reboots on a device reaches the dashboard again instead of staying silent.',
+    ],
+  },
+  {
     version: '1.121.5',
     date: '2026-12-07',
     added: [],
