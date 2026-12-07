@@ -3,6 +3,7 @@ import { Briefcase, Edit, Trash2, Users, Building, X, MapPin, Undo2, Power, Load
 import { themeClasses } from '../../contexts/ThemeContext';
 import { usePermission } from '../../hooks/usePermission';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
+import { getCustomerDisplay } from '../../utils/customerDisplay';
 
 interface Business {
   id: string;
@@ -107,12 +108,13 @@ const AdminBusinesses: React.FC<AdminBusinessesProps> = ({
   const filteredBusinesses = getFilteredAndSortedBusinesses();
 
   // Helper function to get display name for business
-  const getBusinessDisplayName = (business: Business) => {
-    if (business.isIndividual && business.individualFirstName && business.individualLastName) {
-      return `${business.individualFirstName} ${business.individualLastName}`;
-    }
-    return business.businessName.replace(/^Individual:\s*/, '');
-  };
+  const getBusinessDisplayName = (business: Business) =>
+    getCustomerDisplay({
+      businessName: business.businessName,
+      isIndividual: business.isIndividual,
+      firstName: business.individualFirstName,
+      lastName: business.individualLastName
+    }).label;
 
   // Permission checks
   const { checkPermission } = usePermission();

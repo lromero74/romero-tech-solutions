@@ -162,6 +162,8 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
   // Use provided filters or fall back to defaults
   const clientFilters = clientFiltersProp || defaultClientFilters;
   const businessFilters = businessFiltersProp || defaultBusinessFilters;
+  const resetBusinessIdFilter = () =>
+    (businessFilters as ReturnType<typeof useBusinessFilters>).setBusinessIdFilter('all');
   const serviceLocationFilters = serviceLocationFiltersProp || defaultServiceLocationFilters;
 
   // Initialize CRUD hooks
@@ -504,7 +506,9 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
 
                 // Prevent activating clients whose parent business is soft deleted
                 if (statusType === 'active') {
-                  const parentBusiness = businesses.find(b => b.businessName === client.businessName);
+                  const parentBusiness = client.businessId
+                    ? businesses.find(b => b.id === client.businessId)
+                    : businesses.find(b => b.businessName === client.businessName);
                   if (parentBusiness?.softDelete) {
                     console.warn('Cannot activate client: parent business is soft deleted');
                     setConfirmationDialog({
@@ -585,7 +589,9 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
 
                 // If trying to restore, check if parent business is soft deleted
                 if (shouldRestore) {
-                  const parentBusiness = businesses.find(b => b.businessName === client.businessName);
+                  const parentBusiness = client.businessId
+                    ? businesses.find(b => b.id === client.businessId)
+                    : businesses.find(b => b.businessName === client.businessName);
                   if (parentBusiness?.softDelete) {
                     console.warn('Cannot restore client: parent business is soft deleted');
                     setConfirmationDialog({
@@ -686,7 +692,10 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
             businessSortOrder={businessFilters.filters.sortOrder}
             setBusinessSortOrder={businessFilters.setSortOrder}
             businessNameFilter={businessFilters.filters.businessNameFilter}
-            setBusinessNameFilter={businessFilters.setBusinessNameFilter}
+            setBusinessNameFilter={(value: string) => {
+              resetBusinessIdFilter();
+              businessFilters.setBusinessNameFilter(value);
+            }}
             businessClientCountFilter={businessFilters.filters.clientCountFilter}
             setBusinessClientCountFilter={businessFilters.setClientCountFilter}
             clearBusinessFilters={businessFilters.clearFilters}
@@ -813,7 +822,7 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
             }}
             // Click handlers
             onClientCountClick={onClientCountClick ? (businessId, businessName) => {
-              onClientCountClick(businessName);
+              onClientCountClick(businessName, businessId);
             } : undefined}
             onLocationCountClick={onLocationCountClick}
             // Show/hide filters
@@ -1212,6 +1221,7 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
               const business = businesses.find(b => b.id === businessId);
               if (business) {
                 // Set the business name filter
+                resetBusinessIdFilter();
                 businessFilters.setBusinessNameFilter(business.businessName);
                 // Navigate to businesses view
                 onViewChange?.('businesses');

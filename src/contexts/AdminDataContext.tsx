@@ -28,6 +28,8 @@ export interface Client {
   email: string;
   phone?: string;
   businessName: string;
+  businessId?: string;
+  isIndividual?: boolean;
   isActive: boolean;
   softDelete: boolean;
   needsSetup?: boolean;
@@ -416,7 +418,10 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
   ): Client[] => {
     return rawClients.map(client => {
       // Find the business for this client by matching business name
-      const business = businesses.find(b => b.businessName === client.businessName);
+      const ref = client as { businessId?: string; businessName?: string };
+      const business = ref.businessId
+        ? businesses.find(b => b.id === ref.businessId)
+        : businesses.find(b => b.businessName === ref.businessName);
       if (business) {
         // Find the headquarters service location for this business
         const headquartersLocation = serviceLocations.find(sl =>

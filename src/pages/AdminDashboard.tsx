@@ -279,7 +279,7 @@ const AdminDashboardContent: React.FC = () => {
   };
 
   // Handle business client count click (navigate to clients filtered by business)
-  const handleClientCountClick = (businessName: string) => {
+  const handleClientCountClick = (businessName: string, businessId?: string) => {
 
     // Navigate to clients first
     setCurrentView('clients');
@@ -291,7 +291,8 @@ const AdminDashboardContent: React.FC = () => {
 
     // Use setTimeout to ensure the view has switched before setting filters
     setTimeout(() => {
-      clientFilters.setBusinessFilter(businessName);
+      // Client filter keys are business ids (name only when the id is unknown)
+      clientFilters.setBusinessFilter(businessId || businessName);
 
       // Clear other filters
       clientFilters.setStatusFilter('all');
@@ -360,7 +361,7 @@ const AdminDashboardContent: React.FC = () => {
   };
 
   // Handle business name click (navigate to businesses filtered by business name)
-  const handleBusinessNameClick = (businessName: string) => {
+  const handleBusinessNameClick = (businessName: string, businessId?: string) => {
 
     // Navigate to businesses first
     setCurrentView('businesses');
@@ -372,7 +373,14 @@ const AdminDashboardContent: React.FC = () => {
 
     // Use setTimeout to ensure the view has switched before setting filters
     setTimeout(() => {
-      businessFilters.setBusinessNameFilter(businessName);
+      // Prefer the exact business id; fall back to the name lookup only when no id is known
+      if (businessId) {
+        businessFilters.setBusinessIdFilter(businessId);
+        businessFilters.setBusinessNameFilter('all');
+      } else {
+        businessFilters.setBusinessIdFilter('all');
+        businessFilters.setBusinessNameFilter(businessName);
+      }
 
       // Clear other filters for a focused view
       businessFilters.setStatusFilter('all');

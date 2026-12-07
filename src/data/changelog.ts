@@ -30,6 +30,18 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.121.5',
+    date: '2026-12-07',
+    added: [],
+    improved: [
+      '🏷️ The Client Management list now has a "Customer" column: individuals show the person\'s own name with a person icon, businesses show the company name with a building icon.',
+      '🔎 The Customer filter lists those same names, and clicking a customer opens the right business every time.',
+    ],
+    fixed: [
+      '🐛 Individuals no longer show up as "Individual: email address" in the Client Management list.',
+    ],
+  },
+  {
     version: '1.121.4',
     date: '2026-12-06',
     added: ['🏷️ See the app version in the header, and click it to read what changed in each release.'],

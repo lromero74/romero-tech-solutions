@@ -1,5 +1,13 @@
 import { useState, useCallback, useMemo } from 'react';
 import { Client } from '../../contexts/AdminDataContext';
+import { getCustomerDisplay } from '../../utils/customerDisplay';
+
+const customerLabel = (c: Client) => getCustomerDisplay({
+  businessName: c.businessName,
+  isIndividual: c.isIndividual,
+  firstName: c.firstName,
+  lastName: c.lastName
+}).label;
 
 export interface ClientFilters {
   statusFilter: string;
@@ -69,7 +77,8 @@ export const useClientFilters = (): UseClientFiltersReturn => {
       }
 
       // Filter by business
-      if (businessFilter !== 'all' && client.businessName !== businessFilter) {
+      // The filter value is a business id (name only for rows that have no id)
+      if (businessFilter !== 'all' && (client.businessId || client.businessName) !== businessFilter) {
         return false;
       }
 
@@ -134,8 +143,8 @@ export const useClientFilters = (): UseClientFiltersReturn => {
           bValue = b.email.toLowerCase();
           break;
         case 'businessName':
-          aValue = a.businessName.toLowerCase();
-          bValue = b.businessName.toLowerCase();
+          aValue = customerLabel(a).toLowerCase();
+          bValue = customerLabel(b).toLowerCase();
           break;
         case 'phone':
           aValue = a.phone?.toLowerCase() || '';

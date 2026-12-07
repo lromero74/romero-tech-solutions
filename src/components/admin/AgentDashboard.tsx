@@ -10,6 +10,7 @@ import { websocketService } from '../../services/websocketService';
 import AgentEditModal from './AgentEditModal';
 import { useAdminData } from '../../contexts/AdminDataContext';
 import AgentAlertAggregationModal from './AgentAlertAggregationModal';
+import { getCustomerDisplay } from '../../utils/customerDisplay';
 
 interface AgentDashboardProps {
   onViewAgentDetails?: (agentId: string) => void;
@@ -1006,13 +1007,13 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
   };
 
   // Get business display name (handles individuals vs businesses)
-  const getBusinessDisplayName = (agent: AgentDevice) => {
-    if (agent.is_individual && agent.individual_first_name && agent.individual_last_name) {
-      // For individuals, use actual first and last name from users table
-      return `${agent.individual_first_name} ${agent.individual_last_name}`;
-    }
-    return agent.business_name || '';
-  };
+  const getBusinessDisplayName = (agent: AgentDevice) =>
+    getCustomerDisplay({
+      businessName: agent.business_name,
+      isIndividual: agent.is_individual,
+      firstName: agent.individual_first_name,
+      lastName: agent.individual_last_name
+    }).label;
 
   // Get status color and icon
   const getStatusDisplay = (status: string) => {

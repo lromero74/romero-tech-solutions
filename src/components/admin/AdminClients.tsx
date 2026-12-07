@@ -10,19 +10,26 @@ import {
   ChevronUp,
   ChevronDown,
   MapPin,
-  Mail
+  Mail,
+  Building,
+  User
 } from 'lucide-react';
 import { themeClasses } from '../../contexts/ThemeContext';
 import { usePermission } from '../../hooks/usePermission';
 import { adminService } from '../../services/adminService';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
 import ConfirmationDialog from '../common/ConfirmationDialog';
+import { getCustomerDisplay } from '../../utils/customerDisplay';
 
 interface Client {
   id: string;
   email: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   businessName?: string;
+  businessId?: string;
+  isIndividual?: boolean;
   serviceLocationAddress?: {
     street: string;
     city: string;
@@ -89,7 +96,7 @@ interface AdminClientsProps {
   showSoftDeletedClients: boolean;
   toggleShowSoftDeletedClients: () => void;
   loadingClientOperations?: Record<string, boolean>;
-  onBusinessNameClick?: (businessName: string) => void;
+  onBusinessNameClick?: (businessName: string, businessId?: string) => void;
 }
 
 // Helper function to open address in default maps application
@@ -207,12 +214,33 @@ const AdminClients: React.FC<AdminClientsProps> = ({
     if (!client.softDelete) return true; // Not soft deleted, no restriction
 
     // Check if parent business is soft deleted
-    const parentBusiness = businesses.find(b => b.businessName === client.businessName);
+    const parentBusiness = client.businessId
+      ? businesses.find(b => b.id === client.businessId)
+      : businesses.find(b => b.businessName === client.businessName);
     return !parentBusiness?.softDelete; // Can restore if parent business is not soft deleted
   };
 
-  // Get unique business names for the business filter dropdown
-  const uniqueBusinessNames = [...new Set(clients.map(client => client.businessName).filter(Boolean))].sort();
+  const customerOf = (client: Client) => getCustomerDisplay({
+    businessName: client.businessName,
+    isIndividual: client.isIndividual,
+    firstName: client.firstName,
+    lastName: client.lastName
+  });
+
+  // Customer filter options: keyed by business id (name only when the id is missing), labelled
+  // with the display name. One option per customer, sorted by label.
+  const customerOptions = (() => {
+    const byKey = new Map<string, string>();
+    for (const client of clients) {
+      const key = client.businessId || client.businessName;
+      if (key && !byKey.has(key)) byKey.set(key, customerOf(client).label);
+    }
+    return [...byKey.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  })();
+
+  const renderCustomerIcon = (client: Client) => customerOf(client).kind === 'individual'
+    ? <User className="w-4 h-4 flex-shrink-0" aria-label="Individual" />
+    : <Building className="w-4 h-4 flex-shrink-0" aria-label="Business" />;
 
   // Photo modal state
   const [showPhotoModal, setShowPhotoModal] = useState(false);
@@ -500,10 +528,10 @@ const AdminClients: React.FC<AdminClientsProps> = ({
                       onChange={(e) => setClientBusinessFilter(e.target.value)}
                       className={`block w-full text-xs rounded border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary} focus:border-blue-500 focus:ring-blue-500`}
                     >
-                      <option value="all">All Businesses</option>
-                      {uniqueBusinessNames.map(businessName => (
-                        <option key={businessName} value={businessName}>
-                          {businessName}
+                      <option value="all">All customers</option>
+                      {customerOptions.map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
                         </option>
                       ))}
                     </select>
@@ -545,7 +573,7 @@ const AdminClients: React.FC<AdminClientsProps> = ({
                       onClick={() => handleSort('businessName')}
                       className={`flex items-center ${themeClasses.text.secondary} hover:${themeClasses.text.accent} ${themeClasses.bg.hover} uppercase tracking-wider cursor-pointer transition-colors duration-150 rounded px-1 py-1 -mx-1 -my-1`}
                     >
-                      Business
+                      Customer
                       <span className={`ml-1 ${themeClasses.text.muted}`}>{getSortIndicator('businessName')}</span>
                     </button>
                   </th>
@@ -625,17 +653,18 @@ const AdminClients: React.FC<AdminClientsProps> = ({
                       <div>
                         {client.businessName ? (
                           <button
-                            onClick={() => onBusinessNameClick?.(client.businessName)}
-                            className={`text-sm font-medium cursor-pointer transition-colors duration-200 text-left ${themeClasses.text.primary}`}
+                            onClick={() => onBusinessNameClick?.(client.businessName!, client.businessId)}
+                            className={`inline-flex items-center gap-1 min-w-0 text-sm font-medium cursor-pointer transition-colors duration-200 text-left break-words ${themeClasses.text.primary}`}
                             onMouseEnter={(e) => {
                               e.currentTarget.style.color = '#2563eb';
                             }}
                             onMouseLeave={(e) => {
                               e.currentTarget.style.color = '';
                             }}
-                            title="Click to view this business"
+                            title="Click to view this customer"
                           >
-                            {client.businessName}
+                            {renderCustomerIcon(client)}
+                            <span className="min-w-0 break-words">{customerOf(client).label}</span>
                           </button>
                         ) : (
                           <div className={`text-sm font-medium ${themeClasses.text.primary}`}>N/A</div>
@@ -818,7 +847,7 @@ const AdminClients: React.FC<AdminClientsProps> = ({
             <div className={`mt-4 text-center ${themeClasses.text.primary}`}>
               <h3 className="text-lg font-medium">{selectedPhoto.client.name}</h3>
               {selectedPhoto.client.businessName && (
-                <p className={`text-sm ${themeClasses.text.secondary}`}>{selectedPhoto.client.businessName}</p>
+                <p className={`text-sm break-words ${themeClasses.text.secondary}`}>{customerOf(selectedPhoto.client).label}</p>
               )}
             </div>
           </div>
@@ -885,14 +914,15 @@ const AdminClients: React.FC<AdminClientsProps> = ({
             {/* Client details grid */}
             <div className="grid grid-cols-2 gap-3 mb-3 text-sm">
               <div className="col-span-2">
-                <span className={`text-xs ${themeClasses.text.muted}`}>Business</span>
+                <span className={`text-xs ${themeClasses.text.muted}`}>Customer</span>
                 {client.businessName ? (
                   <button
-                    onClick={() => onBusinessNameClick?.(client.businessName)}
-                    className={`text-sm font-medium cursor-pointer transition-colors duration-200 text-left ${themeClasses.text.primary} hover:text-blue-600 mt-1 block`}
-                    title="Click to view this business"
+                    onClick={() => onBusinessNameClick?.(client.businessName!, client.businessId)}
+                    className={`inline-flex items-center gap-1 min-w-0 max-w-full text-sm font-medium cursor-pointer transition-colors duration-200 text-left ${themeClasses.text.primary} hover:text-blue-600 mt-1`}
+                    title="Click to view this customer"
                   >
-                    {client.businessName}
+                    {renderCustomerIcon(client)}
+                    <span className="min-w-0 break-words">{customerOf(client).label}</span>
                   </button>
                 ) : (
                   <div className={`text-sm font-medium ${themeClasses.text.primary} mt-1`}>N/A</div>

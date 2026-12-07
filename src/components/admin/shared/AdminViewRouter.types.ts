@@ -4,8 +4,8 @@ export interface AdminViewRouterProps {
   currentView: AdminView;
   onViewChange?: (view: AdminView) => void;
   onLocationCountClick?: (businessName: string) => void;
-  onClientCountClick?: (businessName: string) => void;
-  onBusinessNameClick?: (businessName: string) => void;
+  onClientCountClick?: (businessName: string, businessId?: string) => void;
+  onBusinessNameClick?: (businessName: string, businessId?: string) => void;
   onShowAddServiceLocation?: () => void;
   // serviceLocationPrefillBusinessName?: string;
   serviceLocationFilters?: unknown;

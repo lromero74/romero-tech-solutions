@@ -10,6 +10,7 @@ export interface BusinessFilters {
   locationCountFilter: string;
   clientCountFilter: string;
   businessNameFilter: string;
+  businessIdFilter: string;
 }
 
 export interface UseBusinessFiltersReturn {
@@ -22,6 +23,7 @@ export interface UseBusinessFiltersReturn {
   setLocationCountFilter: (value: string) => void;
   setClientCountFilter: (value: string) => void;
   setBusinessNameFilter: (value: string) => void;
+  setBusinessIdFilter: (value: string) => void;
   clearFilters: () => void;
   getFilteredAndSortedBusinesses: (businesses: Business[], clients: unknown[]) => Business[];
 }
@@ -35,6 +37,7 @@ const initialFilters: BusinessFilters = {
   locationCountFilter: 'all',
   clientCountFilter: 'all',
   businessNameFilter: 'all',
+  businessIdFilter: 'all',
 };
 
 export const useBusinessFilters = (): UseBusinessFiltersReturn => {
@@ -46,6 +49,7 @@ export const useBusinessFilters = (): UseBusinessFiltersReturn => {
   const [locationCountFilter, setLocationCountFilter] = useState<string>(initialFilters.locationCountFilter);
   const [clientCountFilter, setClientCountFilter] = useState<string>(initialFilters.clientCountFilter);
   const [businessNameFilter, setBusinessNameFilter] = useState<string>(initialFilters.businessNameFilter);
+  const [businessIdFilter, setBusinessIdFilter] = useState<string>(initialFilters.businessIdFilter);
 
   const clearFilters = useCallback(() => {
     setStatusFilter(initialFilters.statusFilter);
@@ -56,6 +60,7 @@ export const useBusinessFilters = (): UseBusinessFiltersReturn => {
     setLocationCountFilter(initialFilters.locationCountFilter);
     setClientCountFilter(initialFilters.clientCountFilter);
     setBusinessNameFilter(initialFilters.businessNameFilter);
+    setBusinessIdFilter(initialFilters.businessIdFilter);
   }, []);
 
   const getFilteredAndSortedBusinesses = useCallback((businesses: Business[], clients: unknown[] = []): Business[] => {
@@ -126,6 +131,11 @@ export const useBusinessFilters = (): UseBusinessFiltersReturn => {
         return false;
       }
 
+      // Exact business id (set when navigating from a client row)
+      if (businessIdFilter !== 'all' && business.id !== businessIdFilter) {
+        return false;
+      }
+
       return true;
     });
 
@@ -178,7 +188,7 @@ export const useBusinessFilters = (): UseBusinessFiltersReturn => {
     });
 
     return filteredBusinesses;
-  }, [statusFilter, industryFilter, sortBy, sortOrder, searchTerm, locationCountFilter, clientCountFilter, businessNameFilter]);
+  }, [statusFilter, industryFilter, sortBy, sortOrder, searchTerm, locationCountFilter, clientCountFilter, businessNameFilter, businessIdFilter]);
 
   const filters = useMemo(() => ({
     statusFilter,
@@ -189,7 +199,8 @@ export const useBusinessFilters = (): UseBusinessFiltersReturn => {
     locationCountFilter,
     clientCountFilter,
     businessNameFilter,
-  }), [statusFilter, industryFilter, sortBy, sortOrder, searchTerm, locationCountFilter, clientCountFilter, businessNameFilter]);
+    businessIdFilter,
+  }), [statusFilter, industryFilter, sortBy, sortOrder, searchTerm, locationCountFilter, clientCountFilter, businessNameFilter, businessIdFilter]);
 
   return {
     filters,
@@ -201,6 +212,7 @@ export const useBusinessFilters = (): UseBusinessFiltersReturn => {
     setLocationCountFilter,
     setClientCountFilter,
     setBusinessNameFilter,
+    setBusinessIdFilter,
     clearFilters,
     getFilteredAndSortedBusinesses,
   };
