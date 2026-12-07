@@ -30,6 +30,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.122.1',
+    date: '2026-12-07',
+    added: [],
+    improved: [],
+    fixed: [
+      '🐛 Deleting a device now also removes it from the remote-control list, instead of leaving a stale entry behind.',
+    ],
+  },
+  {
     version: '1.122.0',
     date: '2026-12-07',
     added: [

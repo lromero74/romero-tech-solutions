@@ -320,11 +320,12 @@ export async function removeDeviceByName(deviceName) {
     }
     for (const nodeId of matches) {
       try {
-        // 'removedevice' is the canonical action; send + don't wait
+        // 'removedevices' (PLURAL) is MeshCentral's action (meshuser.js). The singular
+        // 'removedevice' is silently ignored, which left deleted devices behind. Send + don't wait
         // for a strict response (MeshCentral acks via an event on
         // the socket, not a responseid echo). The action propagates
         // through the agent + DB regardless.
-        ws.send(JSON.stringify({ action: 'removedevice', nodeids: [nodeId] }));
+        ws.send(JSON.stringify({ action: 'removedevices', nodeids: [nodeId] }));
       } catch (e) {
         console.warn(`[meshcentralService] removedevice failed for ${nodeId}:`, e.message);
       }
