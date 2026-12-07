@@ -70,6 +70,12 @@ Go: config validation matrix (relative path, symlink, world-writable, missing us
 3. **Failures alert automatically.** A non-zero exit, a timeout, or a window that never reports back (missing result after timeout + grace) raises an alert on the device through the existing alert path (not suppressed by the run's own suppression window: failures must be seen).
 4. **Dry-run is exposed as Preview.** Verified 2026-12-07 in scripts/fedora-host-update.sh: `--dry-run` runs the read-only discovery, prints the plan and pending counts from cached metadata, and exits 0 before any stop/update/restart. Other hosts declare their own `dry_run_args` (optional); the Preview button only appears if the host declared it. Guard test: keep a test asserting the wrapper's dry-run path exits before any mutating step.
 
-## Remaining open items
-- Grace period default (30 min) and whether a missed schedule should retry once.
-- Whether the first approver for a require_approval host may be an executive acting alone when only one person exists (likely no: leave it to the host owner to not enable approval then).
+## Resolved by judgement (2026-12-07, Louis delegated)
+- **Grace period:** 30 minutes (a per-schedule override is out of scope). A run due while the backend was down is dispatched late only inside the grace period; after that it is marked `missed`, an alert is raised, and it is NOT retried automatically. Reason: a window stops services host-wide, so it must not fire unattended at a time nobody chose; a human reschedules it.
+- **Single-approver hosts:** self-approval is never allowed. With `require_approval` on and no second eligible employee, the command simply waits for approval. The device's Maintenance window card shows a warning when fewer than two employees hold `execute.maintenance_window.enable`, so the host owner learns this before relying on it. The dashboard never turns approval off on the host's behalf (it is host-owned config).
+
+## Build order (when approved)
+1. Confirm result reporting: how agent commands report results and whether a late result for an old command id is accepted (first, because the detached-run design depends on it).
+2. Agent: config validation, heartbeat facts, `run_maintenance_window` command, detached run + persisted result. Release and verify signatures.
+3. Web: migration (device columns, scheduled runs table, permission), command allow-list and approval forcing, scheduler tick, alert-mute window creation, failure alerts, UI card, scheduling form. Release.
+4. Host owner adds the `maintenance_window` block on fedora.local; Preview, then a supervised Run in a quiet hour; then a scheduled run.
