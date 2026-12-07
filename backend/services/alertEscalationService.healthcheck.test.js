@@ -10,7 +10,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { shouldFireHealthCheckAlert, healthCheckLabel } from './alertEscalationService.js';
+import {
+  shouldFireHealthCheckAlert, healthCheckLabel, findOpenHealthCheckAlert,
+  resolveClearedHealthCheckAlerts, STAGE1_HEALTH_CHECK_TYPES,
+} from './alertEscalationService.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SRC = readFileSync(join(here, 'alertEscalationService.js'), 'utf8');
@@ -67,18 +70,100 @@ test('processHealthCheckResult exists on the prototype', () => {
     'must attach processHealthCheckResult to AlertEscalationService prototype');
 });
 
-test('dedupe query checks within HEALTH_CHECK_DEDUPE_HOURS and skips resolved alerts', () => {
+test('dedupe query scopes to health_check, check_type, severity and unresolved alerts', () => {
   assert.ok(/HEALTH_CHECK_DEDUPE_HOURS\s*=\s*4/.test(SRC),
-    'dedupe window constant must be 4 hours per PRP');
-  // Find the dedupe SELECT block (text between "Dedupe:" comment and the next semicolon)
-  const dedupeStart = SRC.indexOf('Dedupe:');
-  const dedupeBlock = SRC.slice(dedupeStart, dedupeStart + 1500);
-  assert.ok(/alert_type = 'health_check'/.test(dedupeBlock),
+    'anomaly types keep the 4 hour dedupe window');
+  const start = SRC.indexOf('export async function findOpenHealthCheckAlert');
+  const block = SRC.slice(start, start + 1200);
+  assert.ok(/alert_type = 'health_check'/.test(block),
     'dedupe must scope to alert_type=health_check (avoid matching CPU/disk alerts)');
-  assert.ok(/indicators_triggered ->> 'check_type'/.test(dedupeBlock),
+  assert.ok(/indicators_triggered ->> 'check_type'/.test(block),
     'dedupe must filter by check_type from JSONB (the discriminator)');
-  assert.ok(/resolved_at IS NULL/.test(dedupeBlock),
+  assert.ok(/resolved_at IS NULL/.test(block),
     'dedupe must skip resolved alerts — resolved → safe to refire on new occurrence');
+  assert.ok(/severity = \$2/.test(block), 'dedupe must match the same severity');
+});
+
+// ----- Dedupe: open alert is open regardless of age (Stage-1), window only for anomaly types -----
+
+function fakeRun(rows = []) {
+  const calls = [];
+  const run = async (sql, params) => { calls.push({ sql, params }); return { rows }; };
+  return { run, calls };
+}
+
+test('findOpenHealthCheckAlert: Stage-1 check types pass a NULL window (any age dedupes)', async () => {
+  for (const ct of ['reboot_pending', 'scheduled_tasks']) {
+    const { run, calls } = fakeRun([{ id: 7 }]);
+    const res = await findOpenHealthCheckAlert(run, { agent_device_id: 'a1', severity: 'warning', check_type: ct });
+    assert.deepEqual(res.rows, [{ id: 7 }]);
+    assert.deepEqual(calls[0].params, ['a1', 'warning', ct, null]);
+    assert.match(calls[0].sql, /\$4::text IS NULL OR triggered_at >=/);
+    assert.match(calls[0].sql, /resolved_at IS NULL/);
+  }
+});
+
+test('findOpenHealthCheckAlert: anomaly types keep the 4 hour window', async () => {
+  for (const ct of ['metric_anomaly_cpu', 'stat_anomaly_memory', 'stat_trend_disk']) {
+    const { run, calls } = fakeRun();
+    await findOpenHealthCheckAlert(run, { agent_device_id: 'a1', severity: 'critical', check_type: ct });
+    assert.deepEqual(calls[0].params, ['a1', 'critical', ct, '4']);
+  }
+});
+
+test('findOpenHealthCheckAlert: severity is a bound parameter so a different severity does not dedupe', async () => {
+  const { run, calls } = fakeRun();
+  await findOpenHealthCheckAlert(run, { agent_device_id: 'a1', severity: 'critical', check_type: 'reboot_pending' });
+  assert.equal(calls[0].params[1], 'critical');
+  assert.match(calls[0].sql, /AND severity = \$2/);
+});
+
+test('STAGE1_HEALTH_CHECK_TYPES excludes anomaly types and is the route validation set', () => {
+  assert.ok(STAGE1_HEALTH_CHECK_TYPES.has('reboot_pending'));
+  assert.ok(!STAGE1_HEALTH_CHECK_TYPES.has('metric_anomaly_cpu'));
+  assert.ok(!STAGE1_HEALTH_CHECK_TYPES.has('stat_anomaly_cpu'));
+  const route = readFileSync(join(here, '..', 'routes', 'agents', 'monitoring.js'), 'utf8');
+  assert.ok(/VALID_CHECK_TYPES = STAGE1_HEALTH_CHECK_TYPES/.test(route));
+});
+
+test('processHealthCheckResult dedupes through findOpenHealthCheckAlert (no inline window)', () => {
+  assert.ok(/await findOpenHealthCheckAlert\(query,/.test(SRC));
+  assert.ok(!/deduped within window/.test(SRC));
+});
+
+// ----- Auto-clear -----
+
+test('resolveClearedHealthCheckAlerts: SQL scoping and parameters', async () => {
+  const { run, calls } = fakeRun([{ id: 5 }, { id: 9 }]);
+  const ids = await resolveClearedHealthCheckAlerts(
+    { agent_device_id: 'agent-1', check_type: 'reboot_pending', severity: 'info' }, run);
+  assert.deepEqual(ids, [5, 9]);
+  assert.equal(calls.length, 1);
+  const { sql, params } = calls[0];
+  assert.match(sql, /^\s*UPDATE alert_history/);
+  assert.match(sql, /agent_id = \$1/);
+  assert.match(sql, /alert_type = 'health_check'/);
+  assert.match(sql, /indicators_triggered ->> 'check_type'\) = \$2/);
+  assert.match(sql, /severity <> \$3/);
+  assert.match(sql, /resolved_at IS NULL/);
+  assert.match(sql, /resolved_at = now\(\)/);
+  assert.match(sql, /updated_at = now\(\)/);
+  assert.match(sql, /notes = COALESCE\(notes \|\| E'\\n', ''\) \|\| \$4/);
+  assert.ok(!/resolved_by/.test(sql), 'resolved_by stays NULL for auto-resolves');
+  assert.deepEqual(params, ['agent-1', 'reboot_pending', 'info', 'Auto-resolved: check returned to info']);
+});
+
+test('resolveClearedHealthCheckAlerts: current severity is passed so same-severity alerts are excluded', async () => {
+  const { run, calls } = fakeRun();
+  await resolveClearedHealthCheckAlerts({ agent_device_id: 'a', check_type: 'time_drift', severity: 'warning' }, run);
+  assert.equal(calls[0].params[2], 'warning');
+  assert.match(calls[0].params[3], /returned to warning/);
+});
+
+test('resolveClearedHealthCheckAlerts sends no notifications (no routeAlert in its body)', () => {
+  const start = SRC.indexOf('export async function resolveClearedHealthCheckAlerts');
+  const body = SRC.slice(start, SRC.indexOf('\n}\n', start));
+  assert.ok(!/routeAlert|emailService|twilio|websocket/i.test(body));
 });
 
 test('insert hooks the existing alert_history pipeline', () => {

@@ -343,6 +343,7 @@ test('trend path: severity changes warning -> critical reach the pipeline (no lo
   await runTrendCycle(mk(trendRows('A', 'a', 88, 1.8)).deps, NOW);
   assert.deepEqual(fired, ['warning', 'critical']);
   const src = readFileSync(new URL('./alertEscalationService.js', import.meta.url), 'utf8');
-  const block = src.slice(src.indexOf('Dedupe:'), src.indexOf('Dedupe:') + 900);
+  const start = src.indexOf('export async function findOpenHealthCheckAlert');
+  const block = src.slice(start, start + 1200);   // dedupe SQL lives in findOpenHealthCheckAlert
   assert.match(block, /AND severity = \$2/);   // a warning in the window does not swallow a critical
 });

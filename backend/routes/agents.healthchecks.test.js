@@ -117,3 +117,20 @@ test('POST /:agent_id/check-result fires alert pipeline for warning/critical onl
   assert.ok(/processHealthCheckResult\([\s\S]+?\)\.catch\(/.test(block),
     'alert call must be fire-and-forget — failures must not block the check_result write');
 });
+
+test('POST /:agent_id/check-result auto-clears for EVERY result (incl. info), fire-and-forget, not for certificate_expiry', () => {
+  const block = findRoute('post', '/:agent_id/check-result');
+  const idx = block.indexOf('resolveClearedHealthCheckAlerts(');
+  assert.ok(idx > 0, 'must call resolveClearedHealthCheckAlerts');
+  const upsert = block.indexOf('INSERT INTO agent_check_results');
+  assert.ok(upsert > 0 && idx > upsert, 'clear must run after the result is stored');
+  const before = block.slice(upsert, idx);
+  assert.ok(!/sev === 'warning' \|\| sev === 'critical'/.test(before), 'must not be gated on warning/critical');
+  assert.ok(/check_type !== 'certificate_expiry'/.test(before.slice(-200)),
+    'per-certificate alerts manage their own lifecycle');
+  const call = block.slice(idx, idx + 400);
+  assert.ok(/severity: sev/.test(call), 'must pass the current severity');
+  assert.ok(/\)\.catch\(err => \{\s*logger\.error\(/.test(call),
+    'failure must be logged and swallowed — never fail the upload');
+  assert.ok(!/await resolveClearedHealthCheckAlerts/.test(block), 'must not block the response');
+});

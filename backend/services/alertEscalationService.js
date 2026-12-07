@@ -19,8 +19,23 @@ import { getEscalationSettings } from './alertRuleSettings.js';
 // this map only decides whether to FIRE at all from a check_result.
 const HEALTH_CHECK_FIRE_SEVERITIES = new Set(['warning', 'critical']);
 
-// Dedupe window — don't fire the same (agent, check_type, severity) twice
-// inside this period unless the prior alert was resolved.
+// Agent Stage-1 health checks (accepted by the agent check-result route). An open alert for one of
+// these dedupes REGARDLESS of age: an ongoing condition is one open alert, not a new one every few
+// hours. It is resolved by resolveClearedHealthCheckAlerts when the check changes severity/passes.
+export const STAGE1_HEALTH_CHECK_TYPES = new Set([
+  // Stage 1
+  'reboot_pending', 'time_drift', 'crashdumps', 'top_processes',
+  'listening_ports', 'update_history_failures', 'domain_status', 'mapped_drives',
+  // Stage 2.4 / 2.5 / 2.6
+  'battery_health', 'power_policy', 'gpu_status',
+  // Stage 3.7 / 3.5 / 3.2
+  'certificate_expiry', 'scheduled_tasks', 'peripherals',
+  // Stage 3.6 / 3.3 / 3.4
+  'logon_history', 'browser_extensions', 'license_keys'
+]);
+
+// Dedupe window for every OTHER caller (metric_anomaly_*, stat_anomaly_*, stat_trend_*): don't fire
+// the same (agent, check_type, severity) twice inside this period unless the prior alert was resolved.
 const HEALTH_CHECK_DEDUPE_HOURS = 4;
 
 // In-process memo of (alert, step) claims; see AlertEscalationService._stepClaims.
@@ -758,12 +773,57 @@ async function _getHealthCheckConfigId() {
 }
 
 /**
+ * Open (unresolved) health_check alert for (agent, check_type, severity), or empty rows.
+ * Stage-1 check types match regardless of age (one open alert per ongoing condition); other types
+ * (anomalies) only match inside HEALTH_CHECK_DEDUPE_HOURS. `run` is injectable for tests.
+ */
+export async function findOpenHealthCheckAlert(run, { agent_device_id, severity, check_type }) {
+  const windowHours = STAGE1_HEALTH_CHECK_TYPES.has(check_type) ? null : String(HEALTH_CHECK_DEDUPE_HOURS);
+  return run(
+    `SELECT id
+       FROM alert_history
+      WHERE agent_id = $1
+        AND alert_type = 'health_check'
+        AND severity = $2
+        AND (indicators_triggered ->> 'check_type') = $3
+        AND ($4::text IS NULL OR triggered_at >= now() - ($4::text || ' hours')::interval)
+        AND resolved_at IS NULL
+      LIMIT 1`,
+    [agent_device_id, severity, check_type, windowHours]
+  );
+}
+
+/**
+ * Auto-clear: resolve OPEN health_check alerts for (agent, check_type) whose severity differs from
+ * the check's CURRENT severity (info resolves all; warning resolves critical; critical resolves
+ * warning as superseded). Same-severity open alerts are untouched. No notifications; resolved_by
+ * stays NULL. `run` is injectable for tests. Returns the resolved alert ids.
+ */
+export async function resolveClearedHealthCheckAlerts({ agent_device_id, check_type, severity }, run = query) {
+  const { rows } = await run(
+    `UPDATE alert_history
+        SET resolved_at = now(),
+            updated_at = now(),
+            notes = COALESCE(notes || E'\\n', '') || $4
+      WHERE agent_id = $1
+        AND alert_type = 'health_check'
+        AND (indicators_triggered ->> 'check_type') = $2
+        AND severity <> $3
+        AND resolved_at IS NULL
+      RETURNING id`,
+    [agent_device_id, check_type, severity, `Auto-resolved: check returned to ${severity}`]
+  );
+  return rows.map(r => r.id);
+}
+
+/**
  * Process a single agent_check_result and fire an alert if it crosses severity
  * threshold and isn't deduped.
  *
  * Hooks the existing alert_history → alertNotificationService.routeAlert() pipeline:
  *   - Skips silently for severity='info'.
- *   - Dedupes by (agent_id, check_type, severity) within HEALTH_CHECK_DEDUPE_HOURS.
+ *   - Dedupes by (agent_id, check_type, severity). Stage-1 check types dedupe against any open alert
+ *     regardless of age; other types (anomalies) only within HEALTH_CHECK_DEDUPE_HOURS.
  *     If a prior unresolved alert exists, no new row is inserted.
  *   - Inserts an alert_history row referencing the seeded 'health_check' config.
  *   - Calls alertNotificationService.routeAlert(insertedId) for delivery.
@@ -794,22 +854,13 @@ async function processHealthCheckResult(input) {
     return { fired: false, alertHistoryId: null, reason: 'severity below threshold' };
   }
 
-  // Dedupe: any unresolved health_check alert for the same (agent, check_type, severity)
-  // inside the dedupe window? (callers that did their own dedupe pass skipDedupe)
-  const dedupe = input.skipDedupe ? { rows: [] } : await query(
-    `SELECT id
-       FROM alert_history
-      WHERE agent_id = $1
-        AND alert_type = 'health_check'
-        AND severity = $2
-        AND (indicators_triggered ->> 'check_type') = $3
-        AND triggered_at >= now() - ($4 || ' hours')::interval
-        AND resolved_at IS NULL
-      LIMIT 1`,
-    [agent_device_id, severity, check_type, String(HEALTH_CHECK_DEDUPE_HOURS)]
-  );
+  // Dedupe: any unresolved health_check alert for the same (agent, check_type, severity)?
+  // (callers that did their own dedupe pass skipDedupe)
+  const dedupe = input.skipDedupe ? { rows: [] } : await findOpenHealthCheckAlert(query, {
+    agent_device_id, severity, check_type,
+  });
   if (dedupe.rows.length > 0) {
-    return { fired: false, alertHistoryId: dedupe.rows[0].id, reason: 'deduped within window' };
+    return { fired: false, alertHistoryId: dedupe.rows[0].id, reason: 'deduped (already open)' };
   }
 
   const configId = input.alertConfigId ?? await _getHealthCheckConfigId();

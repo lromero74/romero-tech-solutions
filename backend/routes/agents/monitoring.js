@@ -6,7 +6,7 @@ import { authMiddleware, requireEmployee } from '../../middleware/authMiddleware
 import { requirePermission } from '../../middleware/permissionMiddleware.js';
 import { websocketService } from '../../services/websocketService.js';
 import { candleAggregationService } from '../../services/candleAggregationService.js';
-import { alertEscalationService } from '../../services/alertEscalationService.js';
+import { alertEscalationService, STAGE1_HEALTH_CHECK_TYPES, resolveClearedHealthCheckAlerts } from '../../services/alertEscalationService.js';
 import { getLatestForecast, getDiskHistory, forecastSeverity } from '../../services/diskForecastService.js';
 import { getBaselines } from '../../services/anomalyDetectionService.js';
 import { getHistory as getWanIpHistory } from '../../services/wanIpService.js';
@@ -24,17 +24,8 @@ const router = express.Router();
 // (separate router, gated by business_id ownership instead of permission key).
 // =============================================================================
 
-const VALID_CHECK_TYPES = new Set([
-  // Stage 1
-  'reboot_pending', 'time_drift', 'crashdumps', 'top_processes',
-  'listening_ports', 'update_history_failures', 'domain_status', 'mapped_drives',
-  // Stage 2.4 / 2.5 / 2.6
-  'battery_health', 'power_policy', 'gpu_status',
-  // Stage 3.7 / 3.5 / 3.2
-  'certificate_expiry', 'scheduled_tasks', 'peripherals',
-  // Stage 3.6 / 3.3 / 3.4
-  'logon_history', 'browser_extensions', 'license_keys'
-]);
+// Single source of truth lives in alertEscalationService (it also decides which types dedupe/auto-clear).
+const VALID_CHECK_TYPES = STAGE1_HEALTH_CHECK_TYPES;
 
 router.post('/:agent_id/check-result', authenticateAgent, requireAgentMatch, async (req, res) => {
   try {
@@ -137,7 +128,16 @@ router.post('/:agent_id/check-result', authenticateAgent, requireAgentMatch, asy
       });
     }
 
-    // Fire alert pipeline for warning/critical (deduped 4h, opt-in subscribers
+    // Auto-clear: open alerts for this check whose severity no longer matches the current result
+    // (including info/passed) are resolved. Fire-and-forget, no notification, never blocks the
+    // upload. certificate_expiry has per-certificate alert types and manages its own lifecycle.
+    if (check_type !== 'certificate_expiry') {
+      resolveClearedHealthCheckAlerts({ agent_device_id: agent_id, check_type, severity: sev }).catch(err => {
+        logger.error(`❌ resolveClearedHealthCheckAlerts failed for agent ${agent_id} check ${check_type}:`, err);
+      });
+    }
+
+    // Fire alert pipeline for warning/critical (an already-open identical alert dedupes; opt-in subscribers
     // via alert_subscribers / client_alert_subscriptions). Async — failures here
     // never block the check_result write path.
     if (sev === 'warning' || sev === 'critical') {
