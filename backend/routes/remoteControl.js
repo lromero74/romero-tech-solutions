@@ -32,6 +32,7 @@ import { authMiddleware } from '../middleware/authMiddleware.js';
 import { requirePermission } from '../middleware/permissionMiddleware.js';
 import meshcentral, { listDevices } from '../services/meshcentralService.js';
 import { issueDashboardTicket } from '../services/nativeTunnelService.js';
+import { deriveRdp, buildRdpFile, rdpFileName } from '../utils/rdpReady.js';
 
 const router = express.Router();
 
@@ -734,6 +735,91 @@ router.post(
       return fail(res, 500, 'INTERNAL', 'Failed to initiate Native Remote Control session', e);
     }
   }
+);
+
+// ──── POST /agents/:agent_id/rdp/file ─────────────────────────────────
+//
+// Linux/Wayland devices that are "RDP-ready" (RDP server listening +
+// Tailscale up, reported by the agent heartbeat) get an .rdp connection
+// file instead of the native Wayland path (which needs someone at the
+// machine to approve a consent prompt). The file carries NO credentials:
+// the technician types the RDP password in their own client.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function buildRdpFileHandler({ run = query } = {}) {
+  return async (req, res) => {
+    if (!featureEnabled()) {
+      return res.status(503).json({
+        success: false,
+        code: 'FEATURE_DISABLED',
+        message: 'Remote control feature is currently disabled',
+      });
+    }
+
+    const { agent_id } = req.params;
+    const userId = req.user?.id;
+    if (!userId) return fail(res, 401, 'UNAUTHENTICATED', 'No user in session');
+    if (!UUID_RE.test(String(agent_id))) {
+      return fail(res, 400, 'INVALID_AGENT_ID', 'Invalid agent id');
+    }
+
+    try {
+      const agentRow = await run(
+        `SELECT id, device_name, rdp_listening, tailscale_up, tailscale_ip, tailscale_name
+           FROM agent_devices
+          WHERE id = $1 AND soft_delete = false`,
+        [agent_id]
+      );
+      if (agentRow.rows.length === 0) {
+        return fail(res, 404, 'AGENT_NOT_FOUND', 'Agent device not found');
+      }
+      const agent = agentRow.rows[0];
+      const { rdpReady, rdpHost } = deriveRdp(agent);
+      if (!rdpReady) {
+        return fail(res, 409, 'RDP_NOT_READY',
+          'This device is not ready for Remote Desktop (RDP and Tailscale must both be active on it).');
+      }
+
+      const body = buildRdpFile(rdpHost);
+
+      // Audit row (same table as the other remote-control starts). The
+      // connection happens in the technician's own client, so the row is
+      // recorded as an already-completed "file issued" event.
+      const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
+        req.socket?.remoteAddress || null;
+      const auditRow = await run(
+        `INSERT INTO remote_control_sessions
+           (agent_device_id, initiated_by_user, technician_ip, ended_at,
+            disconnect_reason, duration_seconds, metadata)
+         VALUES ($1, $2, $3::inet, NOW(), 'rdp_file_issued', 0, $4)
+         RETURNING id`,
+        [agent_id, userId, ip, JSON.stringify({
+          transport: 'rdp_file',
+          approval_required: false,
+          status: 'completed',
+          rdp_host: rdpHost,
+        })]
+      );
+      console.log(
+        `[remoteControl] RDP file issued audit=${auditRow.rows[0].id} ` +
+        `agent=${agent_id} user=${userId}`
+      );
+
+      res.setHeader('Content-Type', 'application/x-rdp');
+      res.setHeader('Content-Disposition', `attachment; filename="${rdpFileName(agent.device_name)}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).send(body);
+    } catch (e) {
+      return fail(res, 500, 'INTERNAL', 'Failed to build the Remote Desktop file', e);
+    }
+  };
+}
+
+router.post(
+  '/agents/:agent_id/rdp/file',
+  authMiddleware,
+  requirePermission('manage.remote_control.enable'),
+  buildRdpFileHandler()
 );
 
 // ──── POST /sessions/:audit_id/native/end ─────────────────────────────

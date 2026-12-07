@@ -257,6 +257,33 @@ class ApiService {
   }
 
   /**
+   * POST that returns a non-JSON file body (e.g. an .rdp download) as a Blob,
+   * plus the server's filename (only if it is a plain [A-Za-z0-9._-] name).
+   * CSRF + auth + credentials as request(); errors come from the JSON envelope.
+   */
+  async postBlob(endpoint: string, data?: unknown): Promise<{ blob: Blob; filename: string | null }> {
+    const url = endpoint.startsWith('http') ? endpoint : `${this.baseUrl}${endpoint}`;
+    const headers: HeadersInit = { 'Content-Type': 'application/json', ...this.getAuthHeaders() };
+    const csrfToken = await this.getCsrfToken();
+    if (csrfToken) Object.assign(headers, { 'x-csrf-token': csrfToken });
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(data ?? {}),
+      credentials: 'include',
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      const error = new Error(body?.message || `HTTP ${response.status} ${response.statusText}`) as Error & { code?: string; status?: number };
+      error.code = body?.code;
+      error.status = response.status;
+      throw error;
+    }
+    const match = /filename="([A-Za-z0-9._-]+)"/.exec(response.headers.get('Content-Disposition') || '');
+    return { blob: await response.blob(), filename: match ? match[1] : null };
+  }
+
+  /**
    * GET request
    */
   async get<T = unknown>(endpoint: string, options?: RequestOptions): Promise<T> {

@@ -11,6 +11,9 @@ import AgentEditModal from './AgentEditModal';
 import { useAdminData } from '../../contexts/AdminDataContext';
 import AgentAlertAggregationModal from './AgentAlertAggregationModal';
 import { getCustomerDisplay } from '../../utils/customerDisplay';
+import { getRemoteControlRoute } from '../../utils/remoteControlRoute';
+import { downloadBlob } from '../../services/fleetReportService';
+import { RdpDownloadedModal, WaylandPromptNotice } from './RemoteControlNotices';
 
 interface AgentDashboardProps {
   onViewAgentDetails?: (agentId: string) => void;
@@ -229,6 +232,12 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
       pendingAgent?: AgentDevice;
     };
   }>({ show: false });
+
+  // RDP file download confirmation + Wayland consent-prompt notice.
+  const [rdpDownloaded, setRdpDownloaded] = useState<string | null>(null);
+  const [waylandNotice, setWaylandNotice] = useState(false);
+  const waylandNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (waylandNoticeTimer.current) clearTimeout(waylandNoticeTimer.current); }, []);
 
   // Get businesses and service locations for the edit modal
   const { businesses, serviceLocations } = useAdminData();
@@ -581,9 +590,27 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
     // Anything else falls through to the MeshCentral iframe path
     // below. Windows MeshAgent KVM still works fine; Linux X11
     // continues on the iframe path until v1.18.6 preflight clears.
-    const isNativeEligible =
-      agent.os_type === 'darwin' ||
-      (agent.os_type === 'linux' && agent.display_server === 'wayland');
+    const route = getRemoteControlRoute(agent);
+    // RDP-ready Linux/Wayland: hand staff an .rdp file (no consent prompt
+    // needed at the machine). Credentials are typed in their RDP client.
+    if (route === 'rdp') {
+      try {
+        const { blob, filename } = await agentService.requestRdpFile(agent.id);
+        downloadBlob(blob, filename || 'remote-desktop.rdp');
+        setRdpDownloaded(agent.device_name);
+      } catch (e: any) {
+        setError(e?.message || 'Failed to download the Remote Desktop file');
+      }
+      return;
+    }
+    // Wayland without RDP: the native flow still works but needs someone
+    // at the machine to approve a prompt. Non-blocking heads-up.
+    if (route === 'native-wayland-prompt') {
+      setWaylandNotice(true);
+      if (waylandNoticeTimer.current) clearTimeout(waylandNoticeTimer.current);
+      waylandNoticeTimer.current = setTimeout(() => setWaylandNotice(false), 10000);
+    }
+    const isNativeEligible = route === 'native' || route === 'native-wayland-prompt';
     if (isNativeEligible) {
       setRemoteControl({
         show: true,
@@ -877,6 +904,8 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
               display_server: update.displayServer ?? agent.display_server,
               xauth_status: update.xauthStatus ?? agent.xauth_status,
               compositor: update.compositor ?? agent.compositor,
+              rdpReady: update.rdpReady ?? agent.rdpReady,
+              rdpHost: update.rdpHost ?? agent.rdpHost,
             };
           }
           return agent;
@@ -2317,6 +2346,11 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {rdpDownloaded && (
+        <RdpDownloadedModal deviceName={rdpDownloaded} onClose={() => setRdpDownloaded(null)} />
+      )}
+      {waylandNotice && <WaylandPromptNotice onDismiss={() => setWaylandNotice(false)} />}
 
       {/* Remote Control Session Modal — full-viewport iframe */}
       {remoteControl.show && (

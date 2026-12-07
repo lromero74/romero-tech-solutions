@@ -30,6 +30,17 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.122.0',
+    date: '2026-12-07',
+    added: [
+      '🖥️ Remote Control now opens a Remote Desktop file for Linux machines that are set up for it, so you can connect without anyone at the machine approving a prompt.',
+    ],
+    improved: [
+      '⚠️ Linux machines that are not set up for it now warn you that someone at the machine must approve the session.',
+    ],
+    fixed: [],
+  },
+  {
     version: '1.121.6',
     date: '2026-12-07',
     added: [],

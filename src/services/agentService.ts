@@ -39,6 +39,11 @@ export interface AgentDevice {
   display_server?: 'x11' | 'wayland' | 'headless' | 'unknown' | null;
   xauth_status?: 'ok' | 'missing' | 'unknown' | null;
   compositor?: string | null;
+  // Server-derived (backend/utils/rdpReady.js): Linux device with an RDP
+  // server listening and Tailscale up. rdpHost is the validated
+  // Tailscale name/IP used inside the downloaded .rdp file.
+  rdpReady?: boolean;
+  rdpHost?: string | null;
   // Pending action commands (install_update, reboot_host) currently in
   // pending/delivered/executing status. Surfaced in the GET /api/agents
   // list response so the dashboard's "Update in progress" / "Reboot
@@ -850,6 +855,11 @@ class AgentService {
     ApiResponse<{ already_ended?: boolean }>
   > {
     return apiService.post(`/remote-control/sessions/${auditId}/wayland/end`, {});
+  }
+
+  /** .rdp connection file for an RDP-ready Linux device (no credentials in it). */
+  async requestRdpFile(agentId: string): Promise<{ blob: Blob; filename: string | null }> {
+    return apiService.postBlob(`/remote-control/agents/${agentId}/rdp/file`, {});
   }
 
   /**

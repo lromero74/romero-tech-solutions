@@ -7,6 +7,7 @@ import { authenticateAgent } from '../../middleware/agentAuthMiddleware.js';
 import { authMiddleware, requireEmployee } from '../../middleware/authMiddleware.js';
 import meshcentralService from '../../services/meshcentralService.js';
 import { createMetricsHistoryHandler } from './metricsHistory.js';
+import { withRdp } from '../../utils/rdpReady.js';
 
 const router = express.Router();
 
@@ -107,6 +108,10 @@ router.get('/', authMiddleware, async (req, res) => {
         ad.display_server,
         ad.xauth_status,
         ad.compositor,
+        ad.rdp_listening,
+        ad.tailscale_up,
+        ad.tailscale_ip,
+        ad.tailscale_name,
         ad.created_at,
         b.business_name,
         b.is_individual,
@@ -212,7 +217,7 @@ router.get('/', authMiddleware, async (req, res) => {
     res.json({
       success: true,
       data: {
-        agents: result.rows,
+        agents: result.rows.map(r => withRdp(r, isEmployee)),
         count: result.rows.length
       }
     });
@@ -361,7 +366,7 @@ router.get('/:agent_id', authMiddleware, async (req, res) => {
 
     res.json({
       success: true,
-      data: result.rows[0]
+      data: withRdp(result.rows[0], isEmployee)
     });
 
   } catch (error) {

@@ -10,6 +10,7 @@ import { confluenceDetectionService } from '../../services/confluenceDetectionSe
 import { alertEscalationService } from '../../services/alertEscalationService.js';
 import { dispatchAnomalyAlerts } from '../../services/statAlertingService.js';
 import { sanitizeRelativeRedirectPath } from '../../utils/redirectSafety.js';
+import { sanitizeBool, sanitizeTailscaleIp, sanitizeTailscaleName, deriveRdp } from '../../utils/rdpReady.js';
 
 const router = express.Router();
 
@@ -362,6 +363,12 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
       display_server,
       xauth_status,
       compositor,
+      // Optional RDP-ready fields (Linux agents with RDP + Tailscale).
+      // Strictly validated; see backend/utils/rdpReady.js.
+      rdp_listening,
+      tailscale_up,
+      tailscale_ip,
+      tailscale_name,
     } = req.body;
 
     // Whitelist values from the agent payload before they hit the
@@ -376,6 +383,11 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
     // Compositor is free-form text but cap length defensively.
     const safeCompositor = (typeof compositor === 'string' && compositor.length > 0 && compositor.length <= 64)
       ? compositor : null;
+    // Untrusted values that end up in a downloaded .rdp file: allow-list only.
+    const safeRdpListening = sanitizeBool(rdp_listening);
+    const safeTailscaleUp = sanitizeBool(tailscale_up);
+    const safeTailscaleIp = sanitizeTailscaleIp(tailscale_ip);
+    const safeTailscaleName = sanitizeTailscaleName(tailscale_name);
 
     // Update agent status and last_heartbeat. agent_version (v1.16.77+),
     // os_version (v1.16.87+), remote_control_enabled (v1.18.1+),
@@ -400,13 +412,19 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
            display_server = COALESCE($6, display_server),
            xauth_status = COALESCE($7, xauth_status),
            compositor = COALESCE($8, compositor),
+           rdp_listening = COALESCE($9, rdp_listening),
+           tailscale_up = COALESCE($10, tailscale_up),
+           tailscale_ip = COALESCE($11, tailscale_ip),
+           tailscale_name = COALESCE($12, tailscale_name),
            updated_at = NOW()
        WHERE id = $1
        RETURNING device_name, status, agent_version, os_version, last_heartbeat,
-                 remote_control_enabled, display_server, xauth_status, compositor`,
+                 remote_control_enabled, display_server, xauth_status, compositor,
+                 rdp_listening, tailscale_up, tailscale_ip, tailscale_name`,
       [agent_id, status || 'online', agent_version || null, os_version || null,
        (remote_control_enabled === true || remote_control_enabled === false) ? remote_control_enabled : null,
-       safeDisplayServer, safeXauth, safeCompositor]
+       safeDisplayServer, safeXauth, safeCompositor,
+       safeRdpListening, safeTailscaleUp, safeTailscaleIp, safeTailscaleName]
     );
 
     // Push the heartbeat-derived state to the admin dashboards in
@@ -502,6 +520,7 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
           displayServer: row.display_server,
           xauthStatus: row.xauth_status,
           compositor: row.compositor,
+          ...deriveRdp(row),
           openCommandTypes,
         });
       } catch (broadcastErr) {

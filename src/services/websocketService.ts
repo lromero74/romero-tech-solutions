@@ -74,6 +74,9 @@ interface AgentStatusUpdate {
   displayServer?: 'x11' | 'wayland' | 'headless' | 'unknown';
   xauthStatus?: 'ok' | 'missing' | 'unknown';
   compositor?: string;
+  // Server-derived RDP readiness (backend/utils/rdpReady.js).
+  rdpReady?: boolean;
+  rdpHost?: string | null;
   // Server-derived set of command types still open for this agent
   // (subset of {'install_update', 'reboot_host'}) AFTER the
   // heartbeat-sweep ran. The dashboard uses this as the source of
