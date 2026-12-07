@@ -58,21 +58,21 @@ export const CommandDetailsDialog: React.FC<CommandDetailsDialogProps> = ({ comm
   const succeeded = perPackage.filter(p => p.outcome === 'succeeded');
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <div className={`${themeClasses.bg.modal} rounded-lg shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col`}>
-        <div className={`flex items-center justify-between p-4 border-b ${themeClasses.border.primary}`}>
-          <h2 className={`text-lg font-semibold ${themeClasses.text.primary}`}>
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2 sm:p-4">
+      <div className={`${themeClasses.bg.modal} rounded-lg shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col min-w-0`}>
+        <div className={`flex items-center justify-between gap-2 p-4 border-b ${themeClasses.border.primary}`}>
+          <h2 className={`text-lg font-semibold min-w-0 break-words ${themeClasses.text.primary}`}>
             Command details: {command.command_type}
           </h2>
-          <button onClick={onClose} className={`p-1 rounded ${themeClasses.bg.hover}`}>
+          <button onClick={onClose} className={`p-2 flex-shrink-0 rounded ${themeClasses.bg.hover}`}>
             <X className={`w-5 h-5 ${themeClasses.text.secondary}`} />
           </button>
         </div>
 
-        <div className="p-4 overflow-y-auto space-y-4">
+        <div className="p-4 overflow-y-auto space-y-4 min-w-0">
           {/* Top-level status summary */}
           <div className={`p-3 rounded ${themeClasses.bg.secondary}`}>
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className={themeClasses.text.secondary}>Status:</span>
               <span className={`px-2 py-0.5 rounded text-xs font-medium ${outcomeBadge(
                 command.status === 'completed' ? 'succeeded' :
@@ -85,13 +85,13 @@ export const CommandDetailsDialog: React.FC<CommandDetailsDialogProps> = ({ comm
             {command.error_message && (
               <div className="mt-2 flex items-start gap-2 text-sm">
                 <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-                <span className="text-red-700 dark:text-red-300">{command.error_message}</span>
+                <span className="text-red-700 dark:text-red-300 min-w-0 break-words">{command.error_message}</span>
               </div>
             )}
             {inner?.pre_flight_error && (
               <div className="mt-2 flex items-start gap-2 text-sm">
                 <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-                <span className="text-red-700 dark:text-red-300">Pre-flight: {inner.pre_flight_error}</span>
+                <span className="text-red-700 dark:text-red-300 min-w-0 break-words">Pre-flight: {inner.pre_flight_error}</span>
               </div>
             )}
             {inner?.summary && (
@@ -158,13 +158,13 @@ export const CommandDetailsDialog: React.FC<CommandDetailsDialogProps> = ({ comm
 
 const PackageResultBlock: React.FC<{ r: PerPackageResult }> = ({ r }) => (
   <div className={`p-3 rounded border ${themeClasses.border.primary} ${themeClasses.bg.secondary}`}>
-    <div className="flex items-center justify-between gap-2 mb-1">
-      <span className={`text-sm font-medium ${themeClasses.text.primary}`}>{r.package}</span>
+    <div className="flex flex-wrap items-center justify-between gap-2 mb-1 min-w-0">
+      <span className={`text-sm font-medium min-w-0 break-all ${themeClasses.text.primary}`}>{r.package}</span>
       <span className={`px-2 py-0.5 rounded text-xs font-medium ${outcomeBadge(r.outcome)}`}>
         {r.outcome || '—'}
       </span>
     </div>
-    <div className={`text-xs ${themeClasses.text.secondary} mb-1`}>
+    <div className={`text-xs break-words ${themeClasses.text.secondary} mb-1`}>
       {(r.version_before || r.version_after) && (
         <span>
           {r.version_before || '?'}

@@ -483,7 +483,7 @@ function PayloadView({ checkType, payload, certCtx }: { checkType: HealthCheckTy
     default: {
       // Defensive — future check types not yet rendered get a JSON dump.
       return (
-        <pre className={`text-xs font-mono p-2 rounded ${themeClasses.bg.tertiary} ${themeClasses.text.secondary} max-h-64 overflow-auto`}>
+        <pre className={`text-xs font-mono p-2 rounded max-w-full ${themeClasses.bg.tertiary} ${themeClasses.text.secondary} max-h-64 overflow-auto`}>
           {JSON.stringify(payload, null, 2)}
         </pre>
       );
@@ -585,7 +585,7 @@ const HealthChecksTab: React.FC<Props> = ({ agentId }) => {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 min-w-0">
       {sorted.map(r => {
         const open = expanded.has(r.check_type);
         return (
@@ -596,7 +596,7 @@ const HealthChecksTab: React.FC<Props> = ({ agentId }) => {
           >
             <button
               type="button"
-              className={`w-full flex items-center justify-between px-3 py-2 text-left ${themeClasses.text.primary}`}
+              className={`w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 min-h-[40px] text-left ${themeClasses.text.primary}`}
               onClick={() => {
                 setExpanded(prev => {
                   const next = new Set(prev);
@@ -607,7 +607,7 @@ const HealthChecksTab: React.FC<Props> = ({ agentId }) => {
               }}
               aria-expanded={open}
             >
-              <span className="flex items-center gap-2">
+              <span className="flex flex-wrap items-center gap-2 min-w-0">
                 {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                 {severityIcon(r.severity)}
                 <span className="text-sm font-medium">
@@ -622,7 +622,7 @@ const HealthChecksTab: React.FC<Props> = ({ agentId }) => {
               </span>
             </button>
             {open && (
-              <div className={`px-3 py-3 border-t ${themeClasses.border.primary}`}>
+              <div className={`px-3 py-3 border-t min-w-0 break-words ${themeClasses.border.primary}`}>
                 <PayloadView
                   checkType={r.check_type}
                   payload={r.payload}
@@ -670,8 +670,8 @@ const ProcessRow: React.FC<{
   const showFullPath = name && name !== short;
   return (
     <div className="leading-tight">
-      <div className="flex items-baseline gap-2 font-mono">
-        <span className="font-semibold truncate" title={name}>{short}</span>
+      <div className="flex items-baseline gap-2 font-mono min-w-0">
+        <span className="font-semibold truncate min-w-0" title={name}>{short}</span>
         <span className={`${themeClasses.text.muted} flex-shrink-0`}>
           PID {pid} · {value !== undefined ? value.toFixed(1) : '?'}{unit}
         </span>

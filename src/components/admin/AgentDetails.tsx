@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Monitor, Server, Laptop, Smartphone, Circle, AlertTriangle, Activity,
   RefreshCw, ArrowLeft, Terminal, Bell, Clock, CheckCircle, XCircle,
@@ -56,6 +56,29 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'alerts' | 'commands' | 'inventory' | 'policies' | 'health' | 'trends'>('overview');
+  // Tab bar scroll affordance (mobile): a right-edge fade while more tabs are
+  // off-screen, and keep the active tab visible inside the bar.
+  const tabBarRef = useRef<HTMLDivElement | null>(null);
+  const [tabsMoreRight, setTabsMoreRight] = useState(false);
+  const updateTabsFade = useCallback(() => {
+    const el = tabBarRef.current;
+    if (!el) return;
+    setTabsMoreRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+  useEffect(() => {
+    updateTabsFade();
+    const el = tabBarRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateTabsFade);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  useEffect(() => {
+    const active = tabBarRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (active && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    }
+  }, [activeTab]);
   const [activeResourceTab, setActiveResourceTab] = useState<'cpu' | 'memory' | 'disk'>('cpu');
   const [loadedCharts, setLoadedCharts] = useState<Set<'cpu' | 'memory' | 'disk'>>(new Set(['cpu'])); // Track which charts have been loaded
   const METRICS_FETCH_WINDOW = 168; // Always fetch 7 days of history
@@ -734,7 +757,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
             >
               <ArrowLeft className={`w-5 h-5 ${themeClasses.text.primary}`} />
             </button>
-            <h1 className={`text-3xl font-bold ${themeClasses.text.primary}`}>{t('agentDetails.titles.agentDetails', undefined, 'Agent Details')}</h1>
+            <h1 className={`text-2xl sm:text-3xl font-bold min-w-0 break-words ${themeClasses.text.primary}`}>{t('agentDetails.titles.agentDetails', undefined, 'Agent Details')}</h1>
           </div>
         )}
         <div className={`${themeClasses.bg.card} rounded-lg border ${themeClasses.border.primary} p-8 text-center`}>
@@ -757,7 +780,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
             >
               <ArrowLeft className={`w-5 h-5 ${themeClasses.text.primary}`} />
             </button>
-            <h1 className={`text-3xl font-bold ${themeClasses.text.primary}`}>{t('agentDetails.titles.agentDetails', undefined, 'Agent Details')}</h1>
+            <h1 className={`text-2xl sm:text-3xl font-bold min-w-0 break-words ${themeClasses.text.primary}`}>{t('agentDetails.titles.agentDetails', undefined, 'Agent Details')}</h1>
           </div>
         )}
         <div className={`${themeClasses.bg.card} rounded-lg border ${themeClasses.border.primary} p-8 text-center`}>
@@ -795,7 +818,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
             >
               <ArrowLeft className={`w-5 h-5 ${themeClasses.text.primary}`} />
             </button>
-            <h1 className={`text-3xl font-bold ${themeClasses.text.primary}`}>{t('agentDetails.titles.agentDetails', undefined, 'Agent Details')}</h1>
+            <h1 className={`text-2xl sm:text-3xl font-bold min-w-0 break-words ${themeClasses.text.primary}`}>{t('agentDetails.titles.agentDetails', undefined, 'Agent Details')}</h1>
           </div>
         )}
         <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
@@ -808,24 +831,24 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
   const statusDisplay = getStatusDisplay(agent.status);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 max-w-full">
       {/* Header */}
       {!hideHeader && (
-        <div className="flex items-center justify-between">
-          <div className="flex items-center">
+        <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="flex items-center min-w-0">
             <button
               onClick={onBack}
-              className={`mr-4 p-2 rounded-lg border ${themeClasses.border.primary} ${themeClasses.bg.hover} hover:${themeClasses.bg.card}`}
+              className={`mr-4 p-2 rounded-lg border flex-shrink-0 ${themeClasses.border.primary} ${themeClasses.bg.hover} hover:${themeClasses.bg.card}`}
               title={t('agentDetails.actions.backToAgentList', undefined, 'Back to agent list')}
             >
               <ArrowLeft className={`w-5 h-5 ${themeClasses.text.primary}`} />
             </button>
-            <h1 className={`text-3xl font-bold ${themeClasses.text.primary}`}>{t('agentDetails.titles.agentDetails', undefined, 'Agent Details')}</h1>
+            <h1 className={`text-2xl sm:text-3xl font-bold min-w-0 break-words ${themeClasses.text.primary}`}>{t('agentDetails.titles.agentDetails', undefined, 'Agent Details')}</h1>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-2 sm:gap-3">
             <button
               onClick={loadAgentDetails}
-              className="inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-md text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700"
+              className="inline-flex items-center min-h-[40px] px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-md text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700"
               title={t('agentDetails.actions.refresh', undefined, 'Refresh')}
             >
               <RefreshCw className="w-4 h-4 mr-2" />
@@ -834,7 +857,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
             {canSendCommands ? (
               <button
                 onClick={() => onSendCommand?.(agentId)}
-                className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700"
+                className="inline-flex items-center min-h-[40px] px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700"
               >
                 <Terminal className="w-4 h-4 mr-2" />
                 {t('agentDetails.actions.sendCommand', undefined, 'Send Command')}
@@ -848,7 +871,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                   message: t('agentDetails.messages.noPermissionToSendCommands', undefined, 'You do not have permission to send commands')
                 })}
                 disabled
-                className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-gray-400 cursor-not-allowed opacity-50"
+                className="inline-flex items-center min-h-[40px] px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-gray-400 cursor-not-allowed opacity-50"
                 title={t('agentDetails.messages.permissionRequired', undefined, 'Permission required')}
               >
                 <Terminal className="w-4 h-4 mr-2" />
@@ -860,17 +883,17 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
       )}
 
       {/* Agent Info Card */}
-      <div className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-6`}>
-        <div className="flex items-start justify-between">
-          <div className="flex items-center space-x-4">
-            <div className={`h-16 w-16 rounded-lg ${statusDisplay.bgColor} flex items-center justify-center ${statusDisplay.color}`}>
+      <div className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-4 sm:p-6 min-w-0`}>
+        <div className="flex flex-wrap items-start justify-between gap-3 min-w-0">
+          <div className="flex items-center space-x-4 min-w-0">
+            <div className={`h-16 w-16 flex-shrink-0 rounded-lg ${statusDisplay.bgColor} flex items-center justify-center ${statusDisplay.color}`}>
               {getDeviceIcon(agent.device_type)}
             </div>
-            <div>
-              <h2 className={`text-2xl font-bold ${themeClasses.text.primary}`}>
+            <div className="min-w-0">
+              <h2 className={`text-xl sm:text-2xl font-bold break-words ${themeClasses.text.primary}`}>
                 {agent.device_name}
               </h2>
-              <p className={`text-sm ${themeClasses.text.secondary}`}>
+              <p className={`text-sm break-words ${themeClasses.text.secondary}`}>
                 {agent.device_type} • {(() => {
                   // Same logic as AgentDashboard.formatAgentOS — show
                   // os_version on its own when it carries a marketing
@@ -893,14 +916,14 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
               </p>
             </div>
           </div>
-          <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${statusDisplay.bgColor} ${statusDisplay.color}`}>
+          <span className={`inline-flex items-center flex-shrink-0 px-3 py-1 rounded-full text-sm font-medium ${statusDisplay.bgColor} ${statusDisplay.color}`}>
             <span className="mr-2">{statusDisplay.icon}</span>
             {statusDisplay.label}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
-          <div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 mt-6 min-w-0">
+          <div className="min-w-0 break-words">
             <p className={`text-xs ${themeClasses.text.muted} mb-1`}>{t('agentDetails.labels.business', undefined, 'Business')}</p>
             <p className={`text-sm font-medium ${themeClasses.text.primary}`}>
               {agent.business_name || t('agentDetails.messages.notAvailable', undefined, 'N/A')}
@@ -917,12 +940,12 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                   const mapsUrl = `https://maps.google.com/maps?q=${encodedAddress}`;
                   window.open(mapsUrl, '_blank', 'noopener,noreferrer');
                 }}
-                className={`text-sm ${themeClasses.text.primary} hover:text-blue-600 transition-colors text-left group`}
+                className={`text-sm ${themeClasses.text.primary} hover:text-blue-600 transition-colors text-left group max-w-full break-words`}
                 title={t('agentDetails.actions.openInMaps', undefined, 'Click to open in maps')}
               >
-                <div className="flex items-start">
+                <div className="flex items-start min-w-0">
                   <MapPin className={`w-4 h-4 ${themeClasses.text.muted} group-hover:text-blue-600 mr-1 mt-0.5 flex-shrink-0 transition-colors`} />
-                  <div>
+                  <div className="min-w-0">
                     <div className="font-medium group-hover:text-blue-600 transition-colors">
                       {agent.location_name || t('agentDetails.labels.location', undefined, 'Location')}
                     </div>
@@ -959,14 +982,14 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
       {/* Metrics History Charts */}
       {metricsHistory.length > 0 && (
         <div className="space-y-6" data-metrics-section>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
             <h3 className={`text-xl font-semibold ${themeClasses.text.primary} flex items-center`}>
               <TrendingUp className="w-6 h-6 mr-2" />
               {t('agentDetails.titles.metricsTrends', undefined, 'Metrics Trends')}
             </h3>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 min-w-0">
               {/* Chart Settings Controls */}
-              <div className="flex items-center gap-2 px-3 py-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800">
+              <div className="flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800">
                 <button
                   onClick={toggleLinkSettings}
                   className={`flex items-center gap-2 px-2 py-1 rounded text-xs font-medium transition-colors ${
@@ -1006,10 +1029,10 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
               </div>
 
               {/* Resource Tab Selector */}
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => setActiveResourceTab('cpu')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  className={`px-4 py-2 min-h-[40px] rounded-lg text-sm font-medium transition-colors ${
                     activeResourceTab === 'cpu'
                       ? 'bg-blue-600 text-white'
                       : `${themeClasses.bg.hover} ${themeClasses.text.secondary} hover:${themeClasses.bg.card}`
@@ -1020,7 +1043,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                 </button>
                 <button
                   onClick={() => setActiveResourceTab('memory')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  className={`px-4 py-2 min-h-[40px] rounded-lg text-sm font-medium transition-colors ${
                     activeResourceTab === 'memory'
                       ? 'bg-purple-600 text-white'
                       : `${themeClasses.bg.hover} ${themeClasses.text.secondary} hover:${themeClasses.bg.card}`
@@ -1031,7 +1054,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                 </button>
                 <button
                   onClick={() => setActiveResourceTab('disk')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  className={`px-4 py-2 min-h-[40px] rounded-lg text-sm font-medium transition-colors ${
                     activeResourceTab === 'disk'
                       ? 'bg-amber-600 text-white'
                       : `${themeClasses.bg.hover} ${themeClasses.text.secondary} hover:${themeClasses.bg.card}`
@@ -1186,10 +1209,13 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
       <DiskHealthStatus latestMetrics={latestMetrics} />
       {/* Tabs */}
       <div className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg overflow-hidden`}>
-        <div className="flex border-b border-gray-200 dark:border-gray-700">
+        <div className="relative">
+        <div ref={tabBarRef} onScroll={updateTabsFade} className="flex overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-gray-200 dark:border-gray-700" role="tablist">
           <button
             onClick={() => setActiveTab('overview')}
-            className={`flex-1 px-6 py-3 text-sm font-medium ${
+            role="tab"
+            aria-selected={activeTab === 'overview'}
+            className={`flex-1 flex-shrink-0 whitespace-nowrap px-4 sm:px-6 py-3 text-sm font-medium ${
               activeTab === 'overview'
                 ? `${themeClasses.text.primary} border-b-2 border-purple-600`
                 : `${themeClasses.text.secondary} hover:${themeClasses.text.primary}`
@@ -1200,7 +1226,9 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('alerts')}
-            className={`flex-1 px-6 py-3 text-sm font-medium ${
+            role="tab"
+            aria-selected={activeTab === 'alerts'}
+            className={`flex-1 flex-shrink-0 whitespace-nowrap px-4 sm:px-6 py-3 text-sm font-medium ${
               activeTab === 'alerts'
                 ? `${themeClasses.text.primary} border-b-2 border-purple-600`
                 : `${themeClasses.text.secondary} hover:${themeClasses.text.primary}`
@@ -1211,7 +1239,9 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('commands')}
-            className={`flex-1 px-6 py-3 text-sm font-medium ${
+            role="tab"
+            aria-selected={activeTab === 'commands'}
+            className={`flex-1 flex-shrink-0 whitespace-nowrap px-4 sm:px-6 py-3 text-sm font-medium ${
               activeTab === 'commands'
                 ? `${themeClasses.text.primary} border-b-2 border-purple-600`
                 : `${themeClasses.text.secondary} hover:${themeClasses.text.primary}`
@@ -1222,7 +1252,9 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('inventory')}
-            className={`flex-1 px-6 py-3 text-sm font-medium ${
+            role="tab"
+            aria-selected={activeTab === 'inventory'}
+            className={`flex-1 flex-shrink-0 whitespace-nowrap px-4 sm:px-6 py-3 text-sm font-medium ${
               activeTab === 'inventory'
                 ? `${themeClasses.text.primary} border-b-2 border-purple-600`
                 : `${themeClasses.text.secondary} hover:${themeClasses.text.primary}`
@@ -1233,7 +1265,9 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('policies')}
-            className={`flex-1 px-6 py-3 text-sm font-medium ${
+            role="tab"
+            aria-selected={activeTab === 'policies'}
+            className={`flex-1 flex-shrink-0 whitespace-nowrap px-4 sm:px-6 py-3 text-sm font-medium ${
               activeTab === 'policies'
                 ? `${themeClasses.text.primary} border-b-2 border-purple-600`
                 : `${themeClasses.text.secondary} hover:${themeClasses.text.primary}`
@@ -1244,7 +1278,9 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('health')}
-            className={`flex-1 px-6 py-3 text-sm font-medium ${
+            role="tab"
+            aria-selected={activeTab === 'health'}
+            className={`flex-1 flex-shrink-0 whitespace-nowrap px-4 sm:px-6 py-3 text-sm font-medium ${
               activeTab === 'health'
                 ? `${themeClasses.text.primary} border-b-2 border-purple-600`
                 : `${themeClasses.text.secondary} hover:${themeClasses.text.primary}`
@@ -1255,7 +1291,9 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('trends')}
-            className={`flex-1 px-6 py-3 text-sm font-medium ${
+            role="tab"
+            aria-selected={activeTab === 'trends'}
+            className={`flex-1 flex-shrink-0 whitespace-nowrap px-4 sm:px-6 py-3 text-sm font-medium ${
               activeTab === 'trends'
                 ? `${themeClasses.text.primary} border-b-2 border-purple-600`
                 : `${themeClasses.text.secondary} hover:${themeClasses.text.primary}`
@@ -1265,15 +1303,23 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
             {t('agentDetails.tabs.trends', undefined, 'Trends')}
           </button>
         </div>
+        {tabsMoreRight && (
+          <div
+            data-testid="tabbar-fade"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white to-transparent dark:from-gray-800"
+          />
+        )}
+        </div>
 
-        <div className="p-6">
+        <div className="p-4 sm:p-6 min-w-0">
           {/* Overview Tab */}
           {activeTab === 'overview' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
+                <div className="min-w-0">
                   <p className={`text-xs ${themeClasses.text.muted} mb-1`}>{t('agentDetails.labels.agentId', undefined, 'Agent ID')}</p>
-                  <p className={`text-sm font-mono ${themeClasses.text.primary}`}>{agent.id}</p>
+                  <p className={`text-sm font-mono break-all ${themeClasses.text.primary}`}>{agent.id}</p>
                 </div>
                 <div>
                   <p className={`text-xs ${themeClasses.text.muted} mb-1`}>{t('agentDetails.labels.created', undefined, 'Created')}</p>
@@ -1346,10 +1392,10 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                     role={hasDetails ? 'button' : undefined}
                     tabIndex={hasDetails ? 0 : undefined}
                   >
-                    <div className="flex items-start justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <Terminal className={`w-4 h-4 ${themeClasses.text.muted}`} />
-                        <span className={`text-sm font-medium ${themeClasses.text.primary}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-2 mb-2 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Terminal className={`w-4 h-4 flex-shrink-0 ${themeClasses.text.muted}`} />
+                        <span className={`text-sm font-medium break-words min-w-0 ${themeClasses.text.primary}`}>
                           {formatCommandType(command.command_type)}
                         </span>
                       </div>
@@ -1357,7 +1403,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                         {command.status}
                       </span>
                     </div>
-                    <div className="flex items-center gap-4 text-xs text-gray-600 dark:text-gray-400">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-400">
                       <span className="flex items-center">
                         <Clock className="w-3 h-3 mr-1" />
                         {formatRelativeTime(command.created_at)}
@@ -1376,7 +1422,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                       )}
                     </div>
                     {command.error_message && (
-                      <div className="mt-2 p-2 bg-red-50 dark:bg-red-900/20 rounded text-xs text-red-800 dark:text-red-200">
+                      <div className="mt-2 p-2 bg-red-50 dark:bg-red-900/20 rounded text-xs text-red-800 dark:text-red-200 break-words">
                         {command.error_message}
                       </div>
                     )}
@@ -1407,7 +1453,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
           {activeTab === 'policies' && (
             <div className="space-y-4">
               {/* Assign Policy Button */}
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                 <p className={`text-sm ${themeClasses.text.secondary}`}>
                   {policies.length} {policies.length === 1
                     ? t('agentDetails.labels.policy', undefined, 'policy')
@@ -1416,7 +1462,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                 {canManageAgents && (
                   <button
                     onClick={() => setShowAssignModal(true)}
-                    className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-colors"
+                    className="inline-flex items-center min-h-[40px] px-3 py-1.5 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-colors"
                   >
                     <Plus className="w-4 h-4 mr-1.5" />
                     {t('agentDetails.actions.assignPolicy', undefined, 'Assign Policy')}
@@ -1446,18 +1492,18 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                       key={policy.assignment_id}
                       className={`p-4 rounded-lg border ${themeClasses.border.primary} ${themeClasses.bg.hover}`}
                     >
-                      <div className="flex items-start justify-between mb-2">
-                        <div className="flex-1">
-                          <h4 className={`text-sm font-semibold ${themeClasses.text.primary}`}>
+                      <div className="flex flex-wrap items-start justify-between gap-2 mb-2 min-w-0">
+                        <div className="flex-1 min-w-0">
+                          <h4 className={`text-sm font-semibold break-words ${themeClasses.text.primary}`}>
                             {policy.policy_name}
                           </h4>
                           {policy.description && (
-                            <p className={`text-xs ${themeClasses.text.secondary} mt-1`}>
+                            <p className={`text-xs break-words ${themeClasses.text.secondary} mt-1`}>
                               {policy.description}
                             </p>
                           )}
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className={`px-2 py-1 rounded text-xs font-medium ${
                             policy.assignment_type === 'direct'
                               ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-200'
@@ -1472,7 +1518,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                             <button
                               onClick={() => handleRemovePolicy(policy.id, policy.assignment_id, policy.policy_name)}
                               disabled={removingAssignment === policy.assignment_id}
-                              className="p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors disabled:opacity-50"
+                              className="p-2.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors disabled:opacity-50"
                               title={t('agentDetails.actions.removePolicyAssignment', undefined, 'Remove policy assignment')}
                             >
                               {removingAssignment === policy.assignment_id ? (
@@ -1484,7 +1530,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                           )}
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 text-xs mt-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs mt-3 break-words min-w-0">
                         <div>
                           <span className={`${themeClasses.text.muted}`}>{t('agentDetails.labels.type', undefined, 'Type')}:</span>
                           <span className={`ml-1 ${themeClasses.text.primary} capitalize`}>
@@ -1498,20 +1544,20 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                           </span>
                         </div>
                         {policy.script_name && (
-                          <div className="col-span-2">
+                          <div className="sm:col-span-2 min-w-0">
                             <span className={`${themeClasses.text.muted}`}>{t('agentDetails.labels.script', undefined, 'Script')}:</span>
-                            <span className={`ml-1 ${themeClasses.text.primary}`}>{policy.script_name}</span>
+                            <span className={`ml-1 break-all ${themeClasses.text.primary}`}>{policy.script_name}</span>
                           </div>
                         )}
                         {policy.schedule_cron && (
-                          <div className="col-span-2">
+                          <div className="sm:col-span-2 min-w-0">
                             <span className={`${themeClasses.text.muted}`}>{t('agentDetails.labels.schedule', undefined, 'Schedule')}:</span>
-                            <span className={`ml-1 font-mono text-xs ${themeClasses.text.primary}`}>
+                            <span className={`ml-1 font-mono text-xs break-all ${themeClasses.text.primary}`}>
                               {policy.schedule_cron}
                             </span>
                           </div>
                         )}
-                        <div className="col-span-2">
+                        <div className="sm:col-span-2 min-w-0">
                           <span className={`${themeClasses.text.muted}`}>{t('agentDetails.labels.status', undefined, 'Status')}:</span>
                           <span className={`ml-1 ${policy.enabled ? 'text-green-600 dark:text-green-400' : 'text-gray-600'}`}>
                             {policy.enabled
@@ -1531,14 +1577,14 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
 
               {/* Execution History Section */}
               <div className="space-y-3 mt-8">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                   <h4 className={`text-lg font-semibold ${themeClasses.text.primary} flex items-center`}>
                     <Play className="w-5 h-5 mr-2" />
                     {t('agentDetails.titles.recentExecutions', undefined, 'Recent Executions')}
                   </h4>
                   <button
                     onClick={loadExecutionHistory}
-                    className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
+                    className="inline-flex items-center min-h-[40px] px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
                   >
                     <RefreshCw className="w-4 h-4 mr-1.5" />
                     {t('agentDetails.actions.refresh', undefined, 'Refresh')}
@@ -1640,22 +1686,22 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
               {/* Assign Policy Modal */}
               {showAssignModal && (
                 <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                  <div className={`${themeClasses.bg.card} rounded-lg shadow-xl max-w-2xl w-full max-h-[80vh] overflow-hidden flex flex-col`}>
+                  <div className={`${themeClasses.bg.card} rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col min-w-0`}>
                     {/* Modal Header */}
-                    <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
-                      <h3 className={`text-lg font-semibold ${themeClasses.text.primary}`}>
+                    <div className="flex items-center justify-between gap-2 p-4 sm:p-6 border-b border-gray-200 dark:border-gray-700">
+                      <h3 className={`text-lg font-semibold break-words min-w-0 ${themeClasses.text.primary}`}>
                         {t('agentDetails.titles.assignPolicyTo', { deviceName: agent?.device_name }, `Assign Policy to ${agent?.device_name}`)}
                       </h3>
                       <button
                         onClick={() => setShowAssignModal(false)}
-                        className={`p-1 rounded-lg ${themeClasses.text.muted} hover:${themeClasses.bg.hover}`}
+                        className={`p-2 flex-shrink-0 rounded-lg ${themeClasses.text.muted} hover:${themeClasses.bg.hover}`}
                       >
                         <XCircle className="w-5 h-5" />
                       </button>
                     </div>
 
                     {/* Modal Body */}
-                    <div className="flex-1 overflow-y-auto p-6">
+                    <div className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
                       {loadingPolicies ? (
                         <div className="text-center py-8">
                           <Activity className={`w-8 h-8 mx-auto mb-3 animate-spin ${themeClasses.text.muted}`} />
@@ -1675,17 +1721,17 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                                   key={policy.id}
                                   className={`p-4 rounded-lg border ${themeClasses.border.primary} ${themeClasses.bg.hover} hover:shadow-md transition-shadow`}
                                 >
-                                  <div className="flex items-start justify-between">
-                                    <div className="flex-1">
-                                      <h4 className={`text-sm font-semibold ${themeClasses.text.primary}`}>
+                                  <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                                    <div className="flex-1 min-w-0">
+                                      <h4 className={`text-sm font-semibold break-words ${themeClasses.text.primary}`}>
                                         {policy.policy_name}
                                       </h4>
                                       {policy.description && (
-                                        <p className={`text-xs ${themeClasses.text.secondary} mt-1`}>
+                                        <p className={`text-xs break-words ${themeClasses.text.secondary} mt-1`}>
                                           {policy.description}
                                         </p>
                                       )}
-                                      <div className="flex items-center gap-3 mt-2 text-xs">
+                                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs break-words">
                                         <span className={`${themeClasses.text.muted}`}>
                                           {t('agentDetails.labels.type', undefined, 'Type')}: <span className="capitalize">{policy.policy_type.replace(/_/g, ' ')}</span>
                                         </span>
@@ -1702,7 +1748,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                                     <button
                                       onClick={() => handleAssignPolicy(policy.id)}
                                       disabled={assigningPolicy === policy.id}
-                                      className="ml-4 px-3 py-1.5 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                      className="min-h-[40px] px-3 py-1.5 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                       {assigningPolicy === policy.id ? (
                                         <>
@@ -1734,7 +1780,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                     </div>
 
                     {/* Modal Footer */}
-                    <div className="flex items-center justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700">
+                    <div className="flex items-center justify-end gap-3 p-4 sm:p-6 border-t border-gray-200 dark:border-gray-700">
                       <button
                         onClick={() => setShowAssignModal(false)}
                         className={`px-4 py-2 text-sm font-medium ${themeClasses.text.secondary} hover:${themeClasses.bg.hover} rounded-lg transition-colors`}

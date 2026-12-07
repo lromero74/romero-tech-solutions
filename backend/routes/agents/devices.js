@@ -10,6 +10,17 @@ import { createMetricsHistoryHandler } from './metricsHistory.js';
 
 const router = express.Router();
 
+// Individual-type businesses have exactly one human; show their name even if
+// no user is flagged is_primary_contact (prefer the flagged one, else earliest).
+// Non-individual businesses match no row, so the names stay NULL.
+export const INDIVIDUAL_CONTACT_JOIN = `LEFT JOIN LATERAL (
+        SELECT u2.first_name, u2.last_name
+        FROM users u2
+        WHERE b.is_individual = true AND u2.business_id = b.id
+        ORDER BY u2.is_primary_contact DESC NULLS LAST, u2.created_at ASC
+        LIMIT 1
+      ) u ON true`;
+
 /**
  * Create Registration Token (Employee Only)
  * POST /api/agents/registration-tokens
@@ -159,7 +170,7 @@ router.get('/', authMiddleware, async (req, res) => {
         ) AS patch_summary
       FROM agent_devices ad
       LEFT JOIN businesses b ON ad.business_id = b.id
-      LEFT JOIN users u ON b.id = u.business_id AND b.is_individual = true AND u.is_primary_contact = true
+      ${INDIVIDUAL_CONTACT_JOIN}
       LEFT JOIN service_locations sl ON ad.service_location_id = sl.id
       WHERE ad.soft_delete = false
     `;

@@ -273,16 +273,16 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
       {/* Warning for outdated packages */}
       {displayCounts.total > 0 && (
         <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
-          <div className="flex items-start">
+          <div className="flex items-start min-w-0">
             <Info className="w-5 h-5 text-blue-600 dark:text-blue-400 mr-2 flex-shrink-0 mt-0.5" />
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <p className={`text-sm font-medium text-blue-800 dark:text-blue-200 mb-2`}>
                 {displayCounts.total} {displayCounts.total === 1
                   ? t('agentDetails.packageManagerStatus.outdatedDetected', undefined, 'outdated package detected')
                   : t('agentDetails.packageManagerStatus.outdatedDetectedPlural', undefined, 'outdated packages detected')}
               </p>
               {actionableOutdated.length > 0 && (
-                <div className="mt-2 max-h-72 overflow-y-auto">
+                <div className="mt-2 max-h-72 overflow-auto">
                   {/* Per-manager "Update all" buttons, aggregated from
                       the actionable (post-optimistic-filter,
                       non-system-managed) set so we hide the button
@@ -294,14 +294,14 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
                           <button
                             key={mgr}
                             onClick={() => requestUpdate(mgr, null)}
-                            className="px-2 py-1 text-xs rounded bg-blue-600 text-white hover:bg-blue-700">
+                            className="px-3 py-2 min-h-[40px] text-xs rounded bg-blue-600 text-white hover:bg-blue-700">
                             Update all {mgr}
                           </button>
                         ) : null
                       ))}
                     </div>
                   )}
-                  <table className="w-full text-xs">
+                  <table className="w-full min-w-[32rem] text-xs">
                     <thead>
                       <tr className="border-b border-blue-200 dark:border-blue-700">
                         <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">{t('agentDetails.packageManagerStatus.tableHeaderPackage', undefined, 'Package')}</th>
@@ -372,8 +372,8 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
         <div className="mt-4">
           <button
             onClick={() => setSystemPanelOpen(o => !o)}
-            className={`w-full flex items-center justify-between p-3 rounded-lg border ${themeClasses.border.primary} ${themeClasses.bg.hover} text-left`}>
-            <div className="flex items-center">
+            className={`w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 min-h-[40px] rounded-lg border ${themeClasses.border.primary} ${themeClasses.bg.hover} text-left`}>
+            <div className="flex flex-wrap items-center min-w-0">
               <Lock className={`w-4 h-4 mr-2 ${themeClasses.text.secondary}`} />
               <span className={`text-sm font-medium ${themeClasses.text.primary}`}>
                 {Array.from(systemOutdatedByUpdater.values()).reduce((n, l) => n + l.length, 0)} system-managed package(s)
@@ -393,8 +393,8 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
                 const showCltBanner = updater === 'macos_clt';
                 return (
                   <div key={updater} className={`p-3 rounded-lg border ${themeClasses.border.primary} ${themeClasses.bg.secondary}`}>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className={`text-sm font-semibold ${themeClasses.text.primary}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2 min-w-0">
+                      <span className={`text-sm font-semibold break-words ${themeClasses.text.primary}`}>
                         {label} ({pkgs.length})
                       </span>
                       {showCltBanner && (cltUpdateAvailable ? (
@@ -414,7 +414,8 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
                         ? 'These ship inside Apple\'s Command Line Tools. They refresh when you install a CLT update — pip can\'t replace them in /Library/Developer/CommandLineTools.'
                         : `These are RPM-installed by ${label} (system Python's site-packages). PyPI has newer versions, but the OS hasn't packaged them yet. They'll update if/when 'sudo dnf update' ships a newer RPM — could be in any release, not just a major distro upgrade. pip can't replace them safely (PEP 668 blocks it; --break-system-packages would shadow without replacing the RPM copy). No admin action needed.`}
                     </p>
-                    <table className="w-full text-xs">
+                    <div className="overflow-x-auto">
+                    <table className="w-full min-w-[28rem] text-xs">
                       <thead>
                         <tr className={`border-b ${themeClasses.border.primary}`}>
                           <th className={`text-left py-1 px-2 font-semibold ${themeClasses.text.primary}`}>Package</th>
@@ -451,6 +452,7 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
                         ))}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 );
               })}

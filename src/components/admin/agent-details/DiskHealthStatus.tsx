@@ -92,7 +92,7 @@ export const DiskHealthStatus: React.FC<AgentDetailsComponentProps> = ({ latestM
                   : `${themeClasses.border.primary} ${themeClasses.bg.hover}`
               }`}
             >
-              <div className="flex items-start justify-between mb-3">
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 min-w-0 mb-3">
                 <div className="flex items-center">
                   <HardDrive className={`w-5 h-5 mr-2 ${
                     disk.failure_predicted || disk.overall_health === 'FAILED' ? 'text-red-600 dark:text-red-400' :
@@ -100,7 +100,7 @@ export const DiskHealthStatus: React.FC<AgentDetailsComponentProps> = ({ latestM
                     'text-green-600 dark:text-green-400'
                   }`} />
                   <div>
-                    <p className={`text-sm font-medium ${themeClasses.text.primary}`}>{disk.device}</p>
+                    <p className={`text-sm font-medium break-all ${themeClasses.text.primary}`}>{disk.device}</p>
                     <p className={`text-xs ${themeClasses.text.muted}`}>
                       {t('agentDetails.diskHealthStatus.smartStatus', undefined, 'SMART Status:')} {disk.overall_health}
                     </p>
@@ -151,7 +151,7 @@ export const DiskHealthStatus: React.FC<AgentDetailsComponentProps> = ({ latestM
               {/* Warnings */}
               {(disk.failure_predicted || disk.reallocated_sectors > 0 || disk.temperature_c > 60) && (
                 <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
-                  <div className="flex items-start">
+                  <div className="flex items-start min-w-0">
                     <AlertTriangle className={`w-4 h-4 mr-2 flex-shrink-0 mt-0.5 ${
                       disk.failure_predicted || disk.overall_health === 'FAILED' ? 'text-red-600 dark:text-red-400' : 'text-yellow-600 dark:text-yellow-400'
                     }`} />
@@ -188,7 +188,7 @@ export const DiskHealthStatus: React.FC<AgentDetailsComponentProps> = ({ latestM
       {/* Critical Warning Banner */}
       {latestMetrics.disk_failures_predicted > 0 && (
         <div className="mt-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
-          <div className="flex items-start">
+          <div className="flex items-start min-w-0">
             <AlertTriangle className="w-6 h-6 text-red-600 mr-3 flex-shrink-0" />
             <div>
               <p className="text-sm font-bold text-red-800 dark:text-red-200 mb-1">

@@ -261,8 +261,8 @@ export const HardwareTemperature: React.FC<AgentDetailsComponentProps> = ({ late
                           : `${themeClasses.border.primary} ${themeClasses.bg.hover}`
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <div className="flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 min-w-0">
+                        <div className="flex-1 min-w-0">
                           <div className="flex items-center">
                             <span className={`text-sm font-medium ${themeClasses.text.primary}`}>
                               {sensor.sensor_name}
@@ -371,9 +371,9 @@ export const HardwareTemperature: React.FC<AgentDetailsComponentProps> = ({ late
           {/* Temperature Alert */}
           {latestMetrics.temperature_critical_count && latestMetrics.temperature_critical_count > 0 && (
             <div className="mt-6 p-4 bg-red-100 dark:bg-red-900/20 border border-red-300 dark:border-red-800 rounded-lg">
-              <div className="flex items-start">
+              <div className="flex items-start min-w-0">
                 <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 mr-3 mt-0.5" />
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-red-800 dark:text-red-200">
                     {t(
                       latestMetrics.temperature_critical_count !== 1

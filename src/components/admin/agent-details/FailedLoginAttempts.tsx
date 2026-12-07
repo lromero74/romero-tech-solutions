@@ -99,22 +99,22 @@ export const FailedLoginAttempts: React.FC<AgentDetailsComponentProps> = ({ late
                   : `${themeClasses.border.primary} ${themeClasses.bg.hover}`
               }`}
             >
-              <div className="flex items-start justify-between mb-2">
-                <div className="flex-1">
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 min-w-0 mb-2">
+                <div className="flex-1 min-w-0">
                   <div className="flex items-center mb-2">
                     <AlertTriangle className={`w-4 h-4 mr-2 ${
                       attempt.count >= 10 ? 'text-red-600 dark:text-red-400' :
                       attempt.count >= 5 ? 'text-yellow-600 dark:text-yellow-400' :
                       'text-gray-600'
                     }`} />
-                    <p className={`text-sm font-medium ${themeClasses.text.primary}`}>
+                    <p className={`text-sm font-medium break-all ${themeClasses.text.primary}`}>
                       {attempt.ip}
                     </p>
                   </div>
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
                       <span className={themeClasses.text.muted}>{t('agentDetails.failedLoginAttempts.username', undefined, 'Username:')}</span>{' '}
-                      <span className={`${themeClasses.text.secondary} font-medium`}>{attempt.username}</span>
+                      <span className={`${themeClasses.text.secondary} font-medium break-all`}>{attempt.username}</span>
                     </div>
                     <div>
                       <span className={themeClasses.text.muted}>{t('agentDetails.failedLoginAttempts.method', undefined, 'Method:')}</span>{' '}
@@ -136,7 +136,7 @@ export const FailedLoginAttempts: React.FC<AgentDetailsComponentProps> = ({ late
                     </div>
                   </div>
                   {attempt.error_message && (
-                    <p className={`text-xs ${themeClasses.text.muted} mt-2`}>
+                    <p className={`text-xs break-words ${themeClasses.text.muted} mt-2`}>
                       {attempt.error_message}
                     </p>
                   )}
@@ -155,9 +155,9 @@ export const FailedLoginAttempts: React.FC<AgentDetailsComponentProps> = ({ late
       {/* Security Alert */}
       {latestMetrics.failed_login_last_24h > 10 && (
         <div className="mt-6 p-4 bg-red-100 dark:bg-red-900/20 border border-red-300 dark:border-red-800 rounded-lg">
-          <div className="flex items-start">
+          <div className="flex items-start min-w-0">
             <AlertOctagon className="w-5 h-5 text-red-600 dark:text-red-400 mr-3 mt-0.5" />
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-red-800 dark:text-red-200">
                 {t('agentDetails.failedLoginAttempts.alertTitle', undefined, 'High Security Alert:')} {t('agentDetails.failedLoginAttempts.alertMessage', { count: latestMetrics.failed_login_last_24h }, `${latestMetrics.failed_login_last_24h} failed login attempts in 24 hours`)}
               </p>

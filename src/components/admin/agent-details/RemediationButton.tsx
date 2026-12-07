@@ -195,7 +195,7 @@ export const RemediationButton: React.FC<RemediationButtonProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby={`remediation-title-${id}`}
-          className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-5 w-full max-w-md`}
+          className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-4 sm:p-5 w-full max-w-md max-h-[90vh] overflow-y-auto break-words`}
         >
           <h3 id={`remediation-title-${id}`} className={`text-lg font-semibold ${themeClasses.text.primary} mb-2`}>
             {entry.label}?
@@ -207,13 +207,13 @@ export const RemediationButton: React.FC<RemediationButtonProps> = ({
             </span>
             {entry.riskNote(os)}
           </p>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <button
               ref={cancelRef}
               type="button"
               onClick={() => setPhase('idle')}
               disabled={phase === 'submitting'}
-              className={`px-3 py-1.5 text-sm rounded border ${themeClasses.border.primary} ${themeClasses.text.primary} disabled:opacity-50`}
+              className={`px-3 py-2 min-h-[40px] text-sm rounded border ${themeClasses.border.primary} ${themeClasses.text.primary} disabled:opacity-50`}
             >
               Cancel
             </button>
@@ -221,7 +221,7 @@ export const RemediationButton: React.FC<RemediationButtonProps> = ({
               type="button"
               onClick={confirm}
               disabled={phase === 'submitting'}
-              className="px-3 py-1.5 text-sm rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1.5"
+              className="px-3 py-2 min-h-[40px] text-sm rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1.5"
             >
               {phase === 'submitting' && <Loader2 className="w-3 h-3 animate-spin" />}
               Confirm
@@ -234,7 +234,7 @@ export const RemediationButton: React.FC<RemediationButtonProps> = ({
     : null;
 
   return (
-    <span className="inline-flex flex-col items-start gap-1" data-testid={`remediation-${id}`}>
+    <span className="inline-flex flex-col items-start gap-1 max-w-full min-w-0 break-words" data-testid={`remediation-${id}`}>
       {(phase === 'idle' || phase === 'confirm' || phase === 'submitting' || phase === 'done' || phase === 'failed') && phase !== 'done' && (
         <button
           ref={openerRef}

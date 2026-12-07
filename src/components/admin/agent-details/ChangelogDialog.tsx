@@ -109,23 +109,23 @@ export const ChangelogDialog: React.FC<ChangelogDialogProps> = ({
   }, [ecosystem, manager, packageName, fromVersion, toVersion]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className={`${themeClasses.bg.card} ${themeClasses.shadow.md} w-full max-w-3xl rounded-lg`}>
-        <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 p-4">
-          <div>
-            <h2 className={`text-lg font-semibold ${themeClasses.text.primary}`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
+      <div className={`${themeClasses.bg.card} ${themeClasses.shadow.md} w-full max-w-3xl max-h-[90vh] flex flex-col min-w-0 rounded-lg`}>
+        <div className="flex items-center justify-between gap-2 border-b border-gray-200 dark:border-gray-700 p-4">
+          <div className="min-w-0">
+            <h2 className={`text-lg font-semibold break-words ${themeClasses.text.primary}`}>
               {packageName}: {fromVersion} → {toVersion}
             </h2>
             <p className={`text-xs ${themeClasses.text.secondary}`}>
               {manager} · advisories from {ecosystem || 'n/a'}
             </p>
           </div>
-          <button onClick={onClose} className={themeClasses.text.secondary} aria-label="Close">
+          <button onClick={onClose} className={`p-2 flex-shrink-0 ${themeClasses.text.secondary}`} aria-label="Close">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-4 space-y-3 max-h-[70vh] overflow-y-auto">
+        <div className="p-4 space-y-3 flex-1 min-h-0 min-w-0 overflow-y-auto break-words">
           {loading && (
             <div className="flex items-center gap-3 py-6 justify-center">
               <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
@@ -136,7 +136,7 @@ export const ChangelogDialog: React.FC<ChangelogDialogProps> = ({
           {!loading && error && (
             <div className="flex items-start gap-2 text-yellow-700 dark:text-yellow-300">
               <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <span className="min-w-0 break-words">{error}</span>
             </div>
           )}
 
@@ -165,8 +165,8 @@ export const ChangelogDialog: React.FC<ChangelogDialogProps> = ({
                     key={v.id}
                     className="border border-gray-200 dark:border-gray-700 rounded p-3 space-y-1">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
-                        <code className={`text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 ${themeClasses.text.primary}`}>
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <code className={`text-xs break-all px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 ${themeClasses.text.primary}`}>
                           {v.id}
                         </code>
                         {v.severity && v.severity.length > 0 && (
@@ -211,7 +211,7 @@ export const ChangelogDialog: React.FC<ChangelogDialogProps> = ({
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-gray-200 dark:border-gray-700 p-4">
+        <div className="flex flex-shrink-0 justify-end gap-2 border-t border-gray-200 dark:border-gray-700 p-4">
           <button
             onClick={onClose}
             className="px-4 py-2 rounded border border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">

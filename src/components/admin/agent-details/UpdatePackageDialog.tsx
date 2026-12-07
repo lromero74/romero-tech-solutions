@@ -263,20 +263,20 @@ export const UpdatePackageDialog: React.FC<UpdatePackageDialogProps> = ({
                      state.kind === 'partial' || state.kind === 'failed';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className={`${themeClasses.bg.card} ${themeClasses.shadow.md} w-full max-w-2xl rounded-lg`}>
-        <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 p-4">
-          <h2 className={`text-lg font-semibold ${themeClasses.text.primary}`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
+      <div className={`${themeClasses.bg.card} ${themeClasses.shadow.md} w-full max-w-2xl max-h-[90vh] flex flex-col min-w-0 rounded-lg`}>
+        <div className="flex items-center justify-between gap-2 border-b border-gray-200 dark:border-gray-700 p-4">
+          <h2 className={`text-lg font-semibold min-w-0 break-words ${themeClasses.text.primary}`}>
             Update {manager} package{packages.length === 1 ? '' : 's'}
           </h2>
           {isClosable && (
-            <button onClick={onClose} className={themeClasses.text.secondary} aria-label="Close">
+            <button onClick={onClose} className={`p-2 flex-shrink-0 ${themeClasses.text.secondary}`} aria-label="Close">
               <X className="w-5 h-5" />
             </button>
           )}
         </div>
 
-        <div className="p-4 space-y-3">
+        <div className="p-4 space-y-3 flex-1 min-h-0 min-w-0 overflow-y-auto break-words">
           {state.kind === 'idle' && (
             <ConfirmBody
               manager={manager} scope={scope} packages={packages} cliPreview={cliPreview}
@@ -344,7 +344,7 @@ function previewCommand(manager: string, scope: string, packages: string[]): str
 }
 
 const Status: React.FC<{ icon: 'spin' | 'check' | 'fail'; label: string }> = ({ icon, label }) => (
-  <div className="flex items-center gap-3 py-6 justify-center">
+  <div className="flex items-center gap-3 py-6 justify-center text-center min-w-0">
     {icon === 'spin' && <Loader2 className="w-6 h-6 animate-spin text-blue-500" />}
     {icon === 'check' && <CheckCircle2 className="w-6 h-6 text-green-500" />}
     {icon === 'fail' && <AlertCircle className="w-6 h-6 text-red-500" />}
@@ -377,7 +377,7 @@ const RunningBody: React.FC<{ progress?: ProgressTick }> = ({ progress }) => {
     <div className="py-6 px-2">
       <div className="flex items-center gap-3 mb-3">
         <Loader2 className="w-5 h-5 animate-spin text-blue-500 flex-shrink-0" />
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <div className={`text-sm font-medium ${themeClasses.text.primary}`}>
             {phaseLabel}{itemNote ? ` (${itemNote})` : ''}…
           </div>
@@ -412,7 +412,7 @@ const ConfirmBody: React.FC<{
     <p className={themeClasses.text.secondary}>
       The agent will run the following command on the device:
     </p>
-    <pre className="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 rounded p-3 text-xs overflow-x-auto font-mono">
+    <pre className="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 rounded p-3 text-xs overflow-x-auto max-w-full font-mono">
       {cliPreview}
     </pre>
     {scope === 'all' && (
@@ -424,19 +424,19 @@ const ConfirmBody: React.FC<{
     {packages.length > 0 && packages.length <= 20 && (
       <ul className="text-xs space-y-1">
         {packages.map(p => (
-          <li key={p} className={themeClasses.text.secondary}>• {p}</li>
+          <li key={p} className={`break-all ${themeClasses.text.secondary}`}>• {p}</li>
         ))}
       </ul>
     )}
-    <div className="flex justify-end gap-2 pt-2">
+    <div className="flex flex-wrap justify-end gap-2 pt-2">
       <button
         onClick={onCancel}
-        className="px-4 py-2 rounded border border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
+        className="px-4 py-2 min-h-[40px] rounded border border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
         Cancel
       </button>
       <button
         onClick={onConfirm}
-        className="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700">
+        className="px-4 py-2 min-h-[40px] rounded bg-blue-600 text-white hover:bg-blue-700">
         Update
       </button>
     </div>
@@ -449,7 +449,7 @@ const ResultBody: React.FC<{
   onClose: () => void;
 }> = ({ status, result, onClose }) => (
   <>
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {status === 'completed' ? (
         <CheckCircle2 className="w-5 h-5 text-green-500" />
       ) : (
@@ -493,7 +493,7 @@ const ResultBody: React.FC<{
       </table>
     </div>
     <div className="flex justify-end pt-2">
-      <button onClick={onClose} className="px-4 py-2 rounded bg-blue-600 text-white">Close</button>
+      <button onClick={onClose} className="px-4 py-2 min-h-[40px] rounded bg-blue-600 text-white">Close</button>
     </div>
   </>
 );
@@ -506,7 +506,7 @@ const FailureBody: React.FC<{
   <>
     <div className="flex items-start gap-2 text-red-600 dark:text-red-400">
       <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-      <div className="space-y-1">
+      <div className="space-y-1 min-w-0 break-words">
         <p className="font-medium">Update failed</p>
         <p className="text-sm">{error}</p>
         {result?.pre_flight_error && (
@@ -515,7 +515,7 @@ const FailureBody: React.FC<{
       </div>
     </div>
     <div className="flex justify-end pt-2">
-      <button onClick={onClose} className="px-4 py-2 rounded bg-blue-600 text-white">Close</button>
+      <button onClick={onClose} className="px-4 py-2 min-h-[40px] rounded bg-blue-600 text-white">Close</button>
     </div>
   </>
 );

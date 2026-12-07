@@ -138,7 +138,7 @@ export const SystemEventLogs: React.FC<AgentDetailsComponentProps> = ({ latestMe
 
       {/* Headline counts — lifted from the merged set so they match
           the table's view. */}
-      <div className="grid grid-cols-4 gap-4 mb-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-4 min-w-0">
         {[
           { label: 'Critical', count: counts.critical, color: 'text-red-600 dark:text-red-400', filter: 'critical' as const },
           { label: 'Error',    count: counts.error,    color: 'text-orange-500 dark:text-orange-400', filter: 'error' as const },
@@ -187,14 +187,14 @@ export const SystemEventLogs: React.FC<AgentDetailsComponentProps> = ({ latestMe
             {sources.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
-        <div className="flex items-center gap-1 flex-1 min-w-[200px]">
+        <div className="flex items-center gap-1 flex-1 min-w-0 basis-full sm:basis-auto sm:min-w-[200px]">
           <Search className={`w-4 h-4 ${themeClasses.text.muted}`} />
           <input
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search message, source, ID…"
-            className={`flex-1 text-xs px-2 py-1 rounded border ${themeClasses.input}`}
+            className={`flex-1 min-w-0 text-xs px-2 py-1 rounded border ${themeClasses.input}`}
           />
         </div>
         {(levelFilter !== 'all' || sourceFilter !== 'all' || search) && (
@@ -218,8 +218,8 @@ export const SystemEventLogs: React.FC<AgentDetailsComponentProps> = ({ latestMe
         </div>
       ) : (
         <div className={`border ${themeClasses.border.primary} rounded-lg overflow-hidden`}>
-          <div className="overflow-y-auto" style={{ maxHeight: 420 }}>
-            <table className="w-full text-xs">
+          <div className="overflow-auto" style={{ maxHeight: 420 }}>
+            <table className="w-full min-w-[40rem] text-xs">
               <thead className={`sticky top-0 ${themeClasses.bg.secondary}`}>
                 <tr className={`border-b ${themeClasses.border.primary}`}>
                   <th className="text-left py-1.5 px-2 font-semibold w-24">Level</th>
@@ -266,26 +266,26 @@ export const SystemEventLogs: React.FC<AgentDetailsComponentProps> = ({ latestMe
 
       {/* Detail dialog */}
       {selected && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setSelected(null)}>
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2 sm:p-4" onClick={() => setSelected(null)}>
           <div
             onClick={e => e.stopPropagation()}
-            className={`${themeClasses.bg.modal} rounded-lg shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col`}>
-            <div className={`flex items-center justify-between p-4 border-b ${themeClasses.border.primary}`}>
-              <h2 className={`text-base font-semibold flex items-center gap-2 ${themeClasses.text.primary}`}>
+            className={`${themeClasses.bg.modal} rounded-lg shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col min-w-0`}>
+            <div className={`flex items-center justify-between gap-2 p-4 border-b ${themeClasses.border.primary}`}>
+              <h2 className={`text-base font-semibold flex items-center gap-2 min-w-0 break-words ${themeClasses.text.primary}`}>
                 {levelIcon(selected.event_level)}
                 Event detail — {(selected.event_level || '?').toUpperCase()}
               </h2>
-              <button onClick={() => setSelected(null)} className={`p-1 rounded ${themeClasses.bg.hover}`}>
+              <button onClick={() => setSelected(null)} className={`p-2 flex-shrink-0 rounded ${themeClasses.bg.hover}`}>
                 <X className={`w-5 h-5 ${themeClasses.text.secondary}`} />
               </button>
             </div>
-            <div className="p-4 overflow-y-auto space-y-2 text-sm">
+            <div className="p-4 overflow-y-auto space-y-2 text-sm min-w-0 break-words">
               <DetailRow label="Time">{new Date(selected.event_time).toLocaleString()}</DetailRow>
               <DetailRow label="Source">{selected.event_source}</DetailRow>
               {selected.event_id && <DetailRow label="Event ID">{selected.event_id}</DetailRow>}
               {selected.event_category && <DetailRow label="Category">{selected.event_category}</DetailRow>}
               <DetailRow label="Message">
-                <pre className={`whitespace-pre-wrap font-sans ${themeClasses.text.primary}`}>{selected.event_message}</pre>
+                <pre className={`whitespace-pre-wrap break-words font-sans ${themeClasses.text.primary}`}>{selected.event_message}</pre>
               </DetailRow>
               {selected.event_data && Object.keys(selected.event_data).length > 0 && (
                 <details>
@@ -305,9 +305,9 @@ export const SystemEventLogs: React.FC<AgentDetailsComponentProps> = ({ latestMe
   // local helper kept inline so we don't pollute the export surface
   function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
     return (
-      <div className="grid grid-cols-[8rem_1fr] gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-[8rem_1fr] gap-1 sm:gap-3 min-w-0">
         <div className={`text-xs font-medium ${themeClasses.text.secondary}`}>{label}</div>
-        <div className={`text-sm ${themeClasses.text.primary}`}>{children}</div>
+        <div className={`text-sm min-w-0 break-words ${themeClasses.text.primary}`}>{children}</div>
       </div>
     );
   }

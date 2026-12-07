@@ -127,8 +127,8 @@ const CertificateExpiryView: React.FC<{ payload: Record<string, unknown>; cert?:
         </div>
       )}
       {pending && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Ignore certificate">
-          <div className={`w-full max-w-md rounded-lg p-4 space-y-3 ${themeClasses.bg.card} ${themeClasses.text.primary} border ${themeClasses.border.primary}`}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4" role="dialog" aria-modal="true" aria-label="Ignore certificate">
+          <div className={`w-full max-w-md max-h-[90vh] overflow-y-auto break-words rounded-lg p-4 space-y-3 ${themeClasses.bg.card} ${themeClasses.text.primary} border ${themeClasses.border.primary}`}>
             <div className="font-semibold">Ignore this certificate?</div>
             <p className="text-sm">
               This certificate will stay listed but will no longer count toward this device&apos;s certificate expiry
@@ -141,7 +141,7 @@ const CertificateExpiryView: React.FC<{ payload: Record<string, unknown>; cert?:
               <input type="text" maxLength={500} value={reason} onChange={e => setReason(e.target.value)}
                 className={`mt-1 w-full rounded border px-2 py-1 ${themeClasses.border.primary} ${themeClasses.bg.card} ${themeClasses.text.primary}`} />
             </label>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button type="button" disabled={busy} onClick={() => setPending(null)}
                 className={`px-3 py-2 rounded border ${themeClasses.border.primary} min-h-[40px]`}>Cancel</button>
               <button type="button" disabled={busy} onClick={confirmIgnore}

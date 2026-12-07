@@ -158,28 +158,28 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
     return (
       <div className="space-y-6">
         {/* CPU Information */}
-        <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+        <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
           <h3 className={`text-lg font-semibold mb-3 ${themeClasses.text.primary}`}>{t('agentDetails.assetInventory.hardware.cpu', undefined, 'Processor (CPU)')}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.cpu.model', undefined, 'Model:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.cpu_model || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.cpu_model || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.cpu.architecture', undefined, 'Architecture:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.cpu_architecture || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.cpu_architecture || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.cpu.cores', undefined, 'Cores:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.cpu_cores || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.cpu_cores || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.cpu.threads', undefined, 'Threads:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.cpu_threads || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.cpu_threads || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.cpu.speed', undefined, 'Speed:')}</span>
-              <p className={themeClasses.text.primary}>
+              <p className={`break-words ${themeClasses.text.primary}`}>
                 {hardware.cpu_speed_mhz ? `${hardware.cpu_speed_mhz} MHz` : t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
               </p>
             </div>
@@ -187,28 +187,28 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
         </div>
 
         {/* Memory Information */}
-        <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+        <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
           <h3 className={`text-lg font-semibold mb-3 ${themeClasses.text.primary}`}>{t('agentDetails.assetInventory.hardware.memory', undefined, 'Memory (RAM)')}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.memory.total', undefined, 'Total Memory:')}</span>
-              <p className={themeClasses.text.primary}>
+              <p className={`break-words ${themeClasses.text.primary}`}>
                 {hardware.total_memory_gb ? `${Number(hardware.total_memory_gb).toFixed(2)} GB` : t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
               </p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.memory.type', undefined, 'Memory Type:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.memory_type || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.memory_type || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.memory.speed', undefined, 'Memory Speed:')}</span>
-              <p className={themeClasses.text.primary}>
+              <p className={`break-words ${themeClasses.text.primary}`}>
                 {hardware.memory_speed_mhz ? `${hardware.memory_speed_mhz} MHz` : t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
               </p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.memory.slots', undefined, 'Slots Used:')}</span>
-              <p className={themeClasses.text.primary}>
+              <p className={`break-words ${themeClasses.text.primary}`}>
                 {hardware.memory_slots_used || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
                 {hardware.memory_slots_total ? ` ${t('agentDetails.assetInventory.hardware.memory.slotsOf', undefined, 'of')} ${hardware.memory_slots_total}` : ''}
               </p>
@@ -217,71 +217,71 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
         </div>
 
         {/* System Information */}
-        <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+        <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
           <h3 className={`text-lg font-semibold mb-3 ${themeClasses.text.primary}`}>{t('agentDetails.assetInventory.hardware.systemInfo', undefined, 'System Information')}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.system.manufacturer', undefined, 'Manufacturer:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.manufacturer || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.manufacturer || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.system.model', undefined, 'Model:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.model || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.model || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.system.serialNumber', undefined, 'Serial Number:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.serial_number || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.serial_number || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.system.chassisType', undefined, 'Chassis Type:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.chassis_type || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.chassis_type || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.system.motherboard', undefined, 'Motherboard:')}</span>
-              <p className={themeClasses.text.primary}>
+              <p className={`break-words ${themeClasses.text.primary}`}>
                 {hardware.motherboard_manufacturer || ''} {hardware.motherboard_model || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
               </p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.system.biosVersion', undefined, 'BIOS Version:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.bios_version || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.bios_version || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
           </div>
         </div>
 
         {/* Display & Network */}
-        <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+        <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
           <h3 className={`text-lg font-semibold mb-3 ${themeClasses.text.primary}`}>{t('agentDetails.assetInventory.hardware.displayNetwork', undefined, 'Display & Network')}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.display.count', undefined, 'Display Count:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.display_count || 0}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.display_count || 0}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.display.resolution', undefined, 'Primary Resolution:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.primary_display_resolution || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.primary_display_resolution || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
             </div>
             <div>
               <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.network.interfaces', undefined, 'Network Interfaces:')}</span>
-              <p className={themeClasses.text.primary}>{hardware.network_interface_count || 0}</p>
+              <p className={`break-words ${themeClasses.text.primary}`}>{hardware.network_interface_count || 0}</p>
             </div>
           </div>
         </div>
 
         {/* Battery (if applicable) */}
         {hardware.has_battery && (
-          <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+          <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
             <h3 className={`text-lg font-semibold mb-3 ${themeClasses.text.primary}`}>{t('agentDetails.assetInventory.hardware.battery', undefined, 'Battery')}</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.battery.health', undefined, 'Health:')}</span>
-                <p className={themeClasses.text.primary}>
+                <p className={`break-words ${themeClasses.text.primary}`}>
                   {hardware.battery_health_percent ? `${hardware.battery_health_percent}%` : t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
                 </p>
               </div>
               <div>
                 <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.hardware.battery.cycleCount', undefined, 'Cycle Count:')}</span>
-                <p className={themeClasses.text.primary}>{hardware.battery_cycle_count || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+                <p className={`break-words ${themeClasses.text.primary}`}>{hardware.battery_cycle_count || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
               </div>
             </div>
           </div>
@@ -310,25 +310,25 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
         {/* Statistics */}
         {softwareStats && (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+            <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
               <p className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.software.stats.totalPackages', undefined, 'Total Packages')}</p>
               <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>
                 {softwareStats.total_packages || 0}
               </p>
             </div>
-            <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+            <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
               <p className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.software.stats.packageManagers', undefined, 'Package Managers')}</p>
               <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>
                 {softwareStats.package_managers_count || 0}
               </p>
             </div>
-            <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+            <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
               <p className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.software.stats.categories', undefined, 'Categories')}</p>
               <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>
                 {softwareStats.categories_count || 0}
               </p>
             </div>
-            <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+            <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
               <p className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.software.stats.totalSize', undefined, 'Total Size')}</p>
               <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>
                 {softwareStats.total_size_mb
@@ -346,7 +346,7 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
             placeholder={t('agentDetails.assetInventory.software.searchPlaceholder', undefined, 'Search software...')}
             value={softwareSearch}
             onChange={(e) => setSoftwareSearch(e.target.value)}
-            className={`flex-1 px-4 py-2 rounded-lg ${themeClasses.input}`}
+            className={`flex-1 min-w-0 px-4 py-2 rounded-lg ${themeClasses.input}`}
           />
           <select
             value={softwareFilter.package_manager}
@@ -438,13 +438,13 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
         {/* Statistics */}
         {storageStats && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+            <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
               <p className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.stats.totalDevices', undefined, 'Total Devices')}</p>
               <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>
                 {storageStats.total_devices || 0}
               </p>
             </div>
-            <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+            <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
               <p className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.stats.totalCapacity', undefined, 'Total Capacity')}</p>
               <p className={`text-2xl font-bold ${themeClasses.text.primary}`}>
                 {storageStats.total_capacity_gb
@@ -452,7 +452,7 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
                   : t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
               </p>
             </div>
-            <div className={`${themeClasses.bg.card} p-4 rounded-lg`}>
+            <div className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
               <p className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.stats.devicesWithIssues', undefined, 'Devices with Issues')}</p>
               <p className={`text-2xl font-bold ${storageStats.devices_with_issues > 0 ? 'text-red-500 dark:text-red-400' : themeClasses.text.primary}`}>
                 {storageStats.devices_with_issues || 0}
@@ -469,13 +469,13 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
         ) : (
           <div className="space-y-4">
             {storage.map((device) => (
-              <div key={device.id} className={`${themeClasses.bg.card} p-4 rounded-lg`}>
-                <div className="flex justify-between items-start mb-4">
-                  <div>
-                    <h4 className={`text-lg font-semibold ${themeClasses.text.primary}`}>
+              <div key={device.id} className={`${themeClasses.bg.card} p-4 rounded-lg min-w-0`}>
+                <div className="flex flex-wrap justify-between items-start gap-2 mb-4 min-w-0">
+                  <div className="min-w-0">
+                    <h4 className={`text-lg font-semibold break-words ${themeClasses.text.primary}`}>
                       {device.device_name}
                     </h4>
-                    <p className={`text-sm ${themeClasses.text.secondary}`}>
+                    <p className={`text-sm break-words ${themeClasses.text.secondary}`}>
                       {device.model || t('agentDetails.assetInventory.storage.device.unknownModel', undefined, 'Unknown Model')}
                     </p>
                   </div>
@@ -493,17 +493,17 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.device.type', undefined, 'Type:')}</span>
-                    <p className={themeClasses.text.primary}>{device.device_type || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+                    <p className={`break-words ${themeClasses.text.primary}`}>{device.device_type || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
                   </div>
                   <div>
                     <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.device.capacity', undefined, 'Capacity:')}</span>
-                    <p className={themeClasses.text.primary}>
+                    <p className={`break-words ${themeClasses.text.primary}`}>
                       {device.capacity_gb ? `${Number(device.capacity_gb).toFixed(1)} GB` : t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
                     </p>
                   </div>
                   <div>
                     <span className={`text-sm ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.device.interface', undefined, 'Interface:')}</span>
-                    <p className={themeClasses.text.primary}>{device.interface_type || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
+                    <p className={`break-words ${themeClasses.text.primary}`}>{device.interface_type || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}</p>
                   </div>
                 </div>
 
@@ -516,23 +516,23 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                       <div>
                         <span className={`text-xs ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.smart.status', undefined, 'Status:')}</span>
-                        <p className={`text-sm ${themeClasses.text.primary}`}>{device.smart_status}</p>
+                        <p className={`text-sm break-words ${themeClasses.text.primary}`}>{device.smart_status}</p>
                       </div>
                       <div>
                         <span className={`text-xs ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.smart.temperature', undefined, 'Temperature:')}</span>
-                        <p className={`text-sm ${themeClasses.text.primary}`}>
+                        <p className={`text-sm break-words ${themeClasses.text.primary}`}>
                           {device.smart_temperature_c ? `${device.smart_temperature_c}°C` : t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
                         </p>
                       </div>
                       <div>
                         <span className={`text-xs ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.smart.powerOnHours', undefined, 'Power-On Hours:')}</span>
-                        <p className={`text-sm ${themeClasses.text.primary}`}>
+                        <p className={`text-sm break-words ${themeClasses.text.primary}`}>
                           {device.smart_power_on_hours?.toLocaleString() || t('agentDetails.assetInventory.common.na', undefined, 'N/A')}
                         </p>
                       </div>
                       <div>
                         <span className={`text-xs ${themeClasses.text.secondary}`}>{t('agentDetails.assetInventory.storage.smart.reallocatedSectors', undefined, 'Reallocated Sectors:')}</span>
-                        <p className={`text-sm ${themeClasses.text.primary}`}>
+                        <p className={`text-sm break-words ${themeClasses.text.primary}`}>
                           {device.smart_reallocated_sectors || 0}
                         </p>
                       </div>
@@ -548,12 +548,12 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Tab Navigation */}
-      <div className="flex space-x-4 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex space-x-2 sm:space-x-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-gray-200 dark:border-gray-700">
         <button
           onClick={() => setActiveTab('hardware')}
-          className={`px-4 py-2 font-medium transition-colors ${
+          className={`flex-shrink-0 whitespace-nowrap px-4 py-2 min-h-[40px] font-medium transition-colors ${
             activeTab === 'hardware'
               ? 'border-b-2 border-blue-500 text-blue-600 dark:text-blue-400'
               : themeClasses.text.secondary
@@ -563,7 +563,7 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
         </button>
         <button
           onClick={() => setActiveTab('software')}
-          className={`px-4 py-2 font-medium transition-colors ${
+          className={`flex-shrink-0 whitespace-nowrap px-4 py-2 min-h-[40px] font-medium transition-colors ${
             activeTab === 'software'
               ? 'border-b-2 border-blue-500 text-blue-600 dark:text-blue-400'
               : themeClasses.text.secondary
@@ -573,7 +573,7 @@ const AssetInventory: React.FC<AssetInventoryProps> = ({ agentId }) => {
         </button>
         <button
           onClick={() => setActiveTab('storage')}
-          className={`px-4 py-2 font-medium transition-colors ${
+          className={`flex-shrink-0 whitespace-nowrap px-4 py-2 min-h-[40px] font-medium transition-colors ${
             activeTab === 'storage'
               ? 'border-b-2 border-blue-500 text-blue-600 dark:text-blue-400'
               : themeClasses.text.secondary

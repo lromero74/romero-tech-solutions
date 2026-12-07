@@ -383,7 +383,7 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
         <div className="mt-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
           <div className="flex items-start">
             <AlertTriangle className="w-5 h-5 text-yellow-600 dark:text-yellow-400 mr-2 flex-shrink-0 mt-0.5" />
-            <p className="text-sm font-medium text-yellow-800 dark:text-yellow-200">
+            <p className="text-sm font-medium text-yellow-800 dark:text-yellow-200 min-w-0 break-words">
               {securityCount > 0 && latestMetrics.patches_require_reboot
                 ? 'Security updates available and system reboot required'
                 : securityCount > 0
@@ -401,11 +401,11 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
           entries on macOS are read-only; the user is directed to
           Software Update via the CLT banner elsewhere. */}
       {hasList && (
-        <div className="mt-4 border border-blue-200 dark:border-blue-700 rounded-lg overflow-hidden">
+        <div className="mt-4 border border-blue-200 dark:border-blue-700 rounded-lg overflow-hidden min-w-0">
           <button
             onClick={() => setTableOpen(o => !o)}
-            className={`w-full flex items-center justify-between p-3 ${themeClasses.bg.hover} text-left`}>
-            <div className="flex items-center">
+            className={`w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 min-h-[40px] ${themeClasses.bg.hover} text-left`}>
+            <div className="flex flex-wrap items-center min-w-0">
               {tableOpen
                 ? <ChevronDown className={`w-4 h-4 mr-2 ${themeClasses.text.secondary}`} />
                 : <ChevronRight className={`w-4 h-4 mr-2 ${themeClasses.text.secondary}`} />}
@@ -423,20 +423,20 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
             </span>
           </button>
           {tableOpen && (
-            <div className="p-3 bg-blue-50 dark:bg-blue-900/20 max-h-96 overflow-y-auto">
+            <div className="p-3 bg-blue-50 dark:bg-blue-900/20 max-h-96 overflow-auto">
               {agentId && updatableManagers.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-2">
                   {updatableManagers.map(mgr => (
                     <button
                       key={mgr}
                       onClick={() => requestUpdate(mgr as string, null)}
-                      className="px-2 py-1 text-xs rounded bg-blue-600 text-white hover:bg-blue-700">
+                      className="px-3 py-2 min-h-[40px] text-xs rounded bg-blue-600 text-white hover:bg-blue-700">
                       Update all {mgr}
                     </button>
                   ))}
                 </div>
               )}
-              <table className="w-full text-xs">
+              <table className="w-full min-w-[32rem] text-xs">
                 <thead>
                   <tr className="border-b border-blue-200 dark:border-blue-700">
                     <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">Package</th>
@@ -504,7 +504,7 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
                             ) : canUpdate ? (
                               <button
                                 onClick={() => requestUpdate(p.package_manager, p.name)}
-                                className="px-2 py-0.5 text-xs rounded bg-blue-600 text-white hover:bg-blue-700">
+                                className="px-3 py-2 min-h-[40px] text-xs rounded bg-blue-600 text-white hover:bg-blue-700">
                                 Update
                               </button>
                             ) : (

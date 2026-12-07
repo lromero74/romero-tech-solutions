@@ -122,11 +122,11 @@ const TrendsTab: React.FC<Props> = ({ agentId }) => {
   }));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {canViewForecast && (
         <section
           data-testid="trends-disk-forecast"
-          className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-6`}
+          className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-4 sm:p-6 min-w-0`}
         >
           <h3 className={`text-lg font-semibold ${themeClasses.text.primary} mb-3 flex items-center gap-2`}>
             {severityIcon(forecastSev)}
@@ -155,7 +155,7 @@ const TrendsTab: React.FC<Props> = ({ agentId }) => {
                 </div>
               )}
               {chartData.length > 0 && (
-                <div style={{ width: '100%', height: 220 }}>
+                <div className="min-w-0 max-w-full" style={{ width: '100%', height: 220 }}>
                   <ResponsiveContainer>
                     <ComposedChart data={chartData}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -182,7 +182,7 @@ const TrendsTab: React.FC<Props> = ({ agentId }) => {
 
       <section
         data-testid="trends-smart"
-        className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-6`}
+        className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-4 sm:p-6 min-w-0`}
       >
         <h3 className={`text-lg font-semibold ${themeClasses.text.primary} mb-3 flex items-center gap-2`}>
           {smart ? severityIcon(smart.severity === 'info' ? null : smart.severity) : <HardDrive className="w-5 h-5" />}
@@ -213,7 +213,7 @@ const TrendsTab: React.FC<Props> = ({ agentId }) => {
 
       <section
         data-testid="trends-baselines"
-        className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-6`}
+        className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-4 sm:p-6 min-w-0`}
       >
         <h3 className={`text-lg font-semibold ${themeClasses.text.primary} mb-3`}>
           {t('agentDetails.trends.baselinesTitle', undefined, 'Performance baselines (7-day rolling)')}
@@ -224,6 +224,7 @@ const TrendsTab: React.FC<Props> = ({ agentId }) => {
               'No baselines yet — requires 7 days of metric samples for each metric type.')}
           </div>
         ) : (
+          <div className="overflow-x-auto max-w-full">
           <table className={`text-sm w-full ${themeClasses.text.secondary}`}>
             <thead>
               <tr className={`${themeClasses.text.primary}`}>
@@ -252,12 +253,13 @@ const TrendsTab: React.FC<Props> = ({ agentId }) => {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </section>
 
       <section
         data-testid="trends-wan-ip"
-        className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-6`}
+        className={`${themeClasses.bg.card} ${themeClasses.shadow.md} rounded-lg p-4 sm:p-6 min-w-0`}
       >
         <h3 className={`text-lg font-semibold ${themeClasses.text.primary} mb-3 flex items-center gap-2`}>
           <Globe className="w-5 h-5" />
@@ -269,7 +271,7 @@ const TrendsTab: React.FC<Props> = ({ agentId }) => {
               'No WAN IP changes recorded yet. The first observation lands when the agent next checks in.')}
           </div>
         ) : (
-          <ul className={`text-sm ${themeClasses.text.secondary} space-y-1 font-mono`}>
+          <ul className={`text-sm ${themeClasses.text.secondary} space-y-1 font-mono break-words min-w-0`}>
             {wanIps.map(row => (
               <li key={row.id}>
                 <span className={`${themeClasses.text.muted}`}>
@@ -288,9 +290,9 @@ const TrendsTab: React.FC<Props> = ({ agentId }) => {
 };
 
 const Stat: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div>
-    <div className={`text-xs ${themeClasses.text.muted}`}>{label}</div>
-    <div className={`text-lg font-semibold ${themeClasses.text.primary}`}>{value}</div>
+  <div className="min-w-0">
+    <div className={`text-xs break-words ${themeClasses.text.muted}`}>{label}</div>
+    <div className={`text-lg font-semibold break-words ${themeClasses.text.primary}`}>{value}</div>
   </div>
 );
 

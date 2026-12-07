@@ -191,14 +191,14 @@ export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMet
                   : `${themeClasses.border.primary} ${themeClasses.bg.hover}`
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 min-w-0">
                 <div className="flex items-center flex-1">
                   <Circle className={`w-3 h-3 mr-2 ${
                     product.is_running && product.is_enabled ? 'text-green-600 dark:text-green-400 fill-current' :
                     product.is_enabled ? 'text-yellow-600 dark:text-yellow-400 fill-current' :
                     'text-red-600 dark:text-red-400 fill-current'
                   }`} />
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <p className={`text-sm font-medium ${themeClasses.text.primary}`}>
                       {product.name}
                       {product.vendor && product.vendor !== product.name && (
@@ -279,9 +279,9 @@ export const SecurityStatus: React.FC<AgentDetailsComponentProps> = ({ latestMet
       {/* Critical Security Warnings */}
       {latestMetrics.security_issues_count > 0 && (
         <div className="mt-4 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
-          <div className="flex items-start">
+          <div className="flex items-start min-w-0">
             <AlertTriangle className="w-5 h-5 text-red-600 mr-2 flex-shrink-0 mt-0.5" />
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-red-800 dark:text-red-200">
                 {t(
                   latestMetrics.security_issues_count !== 1

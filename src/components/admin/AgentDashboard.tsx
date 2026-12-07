@@ -1174,14 +1174,14 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 max-w-full">
       {/* Header */}
-      <div className="flex justify-between items-center">
-        <h1 className={`text-3xl font-bold ${themeClasses.text.primary}`}>Agent Monitoring</h1>
-        <div className="flex gap-3">
+      <div className="flex flex-wrap justify-between items-center gap-3 min-w-0">
+        <h1 className={`text-2xl sm:text-3xl font-bold min-w-0 break-words ${themeClasses.text.primary}`}>Agent Monitoring</h1>
+        <div className="flex flex-wrap gap-2 sm:gap-3">
           <button
             onClick={loadAgents}
-            className="inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-md text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="inline-flex items-center min-h-[40px] px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-md text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700"
             title="Refresh agent list"
           >
             <RefreshCw className="w-4 h-4 mr-2" />
@@ -1213,7 +1213,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
                   })),
                 })}
                 disabled={actionInProgress === '__bulk_update__'}
-                className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center min-h-[40px] px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed"
                 title={`Update ${targets.length} outdated online agent${targets.length === 1 ? '' : 's'} (current filter)`}
               >
                 <Download className="w-4 h-4 mr-2" />
@@ -1224,7 +1224,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
           {canCreateTokens ? (
             <button
               onClick={onCreateRegistrationToken}
-              className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700"
+              className="inline-flex items-center min-h-[40px] px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700"
             >
               <Plus className="w-4 h-4 mr-2" />
               Deploy Agent
@@ -1238,7 +1238,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
                 message: 'You do not have permission to deploy agents'
               })}
               disabled
-              className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-gray-400 cursor-not-allowed opacity-50"
+              className="inline-flex items-center min-h-[40px] px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-gray-400 cursor-not-allowed opacity-50"
               title="Permission required"
             >
               <Plus className="w-4 h-4 mr-2" />
@@ -1327,7 +1327,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Name, business, OS, version…"
+              placeholder="Name, customer, OS, version…"
               className={`mt-1 block w-full rounded-md border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary} shadow-sm focus:border-blue-500 focus:ring-blue-500`}
             />
           </div>
@@ -1431,13 +1431,13 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
             </select>
           </div>
           <div>
-            <label className={`block text-sm font-medium ${themeClasses.text.secondary}`}>Business</label>
+            <label className={`block text-sm font-medium ${themeClasses.text.secondary}`}>Customer</label>
             <select
               value={businessFilter}
               onChange={(e) => setBusinessFilter(e.target.value)}
               className={`mt-1 block w-full rounded-md border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary} shadow-sm focus:border-blue-500 focus:ring-blue-500`}
             >
-              <option value="all">All businesses</option>
+              <option value="all">All customers</option>
               {(() => {
                 // Derive options from the loaded agents so we never
                 // show a value that returns zero rows.
@@ -1510,7 +1510,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
                       onClick={() => handleSort('business_name')}
                       className={`flex items-center hover:${themeClasses.text.accent}`}
                     >
-                      Business
+                      Customer
                       <span className="ml-1">{getSortIndicator('business_name')}</span>
                     </button>
                   </th>
@@ -1572,7 +1572,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
                           <button
                             onClick={() => onViewBusiness?.(agent.business_id)}
                             className={`flex items-center text-sm ${themeClasses.text.primary} hover:text-blue-600 dark:hover:text-blue-400 hover:underline cursor-pointer text-left`}
-                            title="View business details"
+                            title="View customer details"
                           >
                             {agent.is_individual ? (
                               <User className={`w-4 h-4 ${themeClasses.text.muted} mr-1`} />
@@ -1873,12 +1873,12 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
 
                 <div className="grid grid-cols-2 gap-3 text-sm mb-3">
                   <div>
-                    <span className={`text-xs ${themeClasses.text.muted}`}>Business</span>
+                    <span className={`text-xs ${themeClasses.text.muted}`}>Customer</span>
                     {agent.business_id && agent.business_name ? (
                       <button
                         onClick={() => onViewBusiness?.(agent.business_id)}
                         className={`flex items-center ${themeClasses.text.primary} hover:text-blue-600 dark:hover:text-blue-400 hover:underline cursor-pointer text-left`}
-                        title="View business details"
+                        title="View customer details"
                       >
                         {agent.is_individual ? (
                           <User className={`w-3 h-3 ${themeClasses.text.muted} mr-1`} />

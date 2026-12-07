@@ -146,7 +146,7 @@ export const OSEndOfLifeStatus: React.FC<AgentDetailsComponentProps> = ({ latest
             'bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800' :
             'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800'
         }`}>
-          <div className="flex items-start">
+          <div className="flex items-start min-w-0">
             {(latestMetrics.eol_status === 'unsupported' || latestMetrics.eol_status === 'eol' || latestMetrics.eol_status === 'approaching_eol' || latestMetrics.eol_status === 'security_only') ? (
               <AlertTriangle className={`w-5 h-5 mr-2 flex-shrink-0 mt-0.5 ${
                 latestMetrics.eol_status === 'unsupported' || latestMetrics.eol_status === 'eol' ? 'text-red-600 dark:text-red-400' : 'text-yellow-600 dark:text-yellow-400'
@@ -154,7 +154,7 @@ export const OSEndOfLifeStatus: React.FC<AgentDetailsComponentProps> = ({ latest
             ) : (
               <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400 mr-2 flex-shrink-0 mt-0.5" />
             )}
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <p className={`text-sm font-medium ${
                 latestMetrics.eol_status === 'unsupported' || latestMetrics.eol_status === 'eol' ?
                   'text-red-800 dark:text-red-200' :

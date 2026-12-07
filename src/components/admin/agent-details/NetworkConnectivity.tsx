@@ -94,7 +94,7 @@ export const NetworkConnectivity: React.FC<AgentDetailsComponentProps> = ({ late
       {/* Additional Metrics */}
       {latestMetrics.packet_loss_percent !== null && latestMetrics.packet_loss_percent !== undefined && (
         <div className="mb-6">
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 min-w-0 mb-2">
             <span className={`text-sm font-medium ${themeClasses.text.secondary}`}>{t('agentDetails.networkConnectivity.packetLoss', undefined, 'Packet Loss')}</span>
             <span className={`${Number(latestMetrics.packet_loss_percent) >= 5 ? 'text-lg' : 'text-sm'} font-bold ${
               latestMetrics.packet_loss_percent === 0 ? 'text-green-600 dark:text-green-400' :
@@ -135,7 +135,7 @@ export const NetworkConnectivity: React.FC<AgentDetailsComponentProps> = ({ late
                     : `${themeClasses.border.primary} ${themeClasses.bg.hover}`
                 }`}
               >
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 min-w-0 mb-2">
                   <div className="flex items-center">
                     <Circle className={`w-3 h-3 mr-2 ${
                       test.reachable ? 'text-green-600 dark:text-green-400 fill-green-600 dark:fill-green-400' : 'text-red-600 dark:text-red-400 fill-red-600 dark:fill-red-400'
@@ -154,7 +154,7 @@ export const NetworkConnectivity: React.FC<AgentDetailsComponentProps> = ({ late
                     </span>
                   )}
                 </div>
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 min-w-0 text-xs">
                   <span className={themeClasses.text.muted}>
                     {test.test_type.toUpperCase()}
                     {test.dns_resolved && test.resolved_ip && ` • ${test.resolved_ip}`}
@@ -179,9 +179,9 @@ export const NetworkConnectivity: React.FC<AgentDetailsComponentProps> = ({ late
       {/* Connectivity Issues Alert */}
       {latestMetrics.connectivity_issues_count !== undefined && latestMetrics.connectivity_issues_count > 0 && (
         <div className="mt-6 p-4 bg-yellow-100 dark:bg-yellow-900/20 border border-yellow-300 dark:border-yellow-800 rounded-lg">
-          <div className="flex items-start">
+          <div className="flex items-start min-w-0">
             <AlertTriangle className="w-5 h-5 text-yellow-600 dark:text-yellow-400 mr-3 mt-0.5" />
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-yellow-800 dark:text-yellow-200">
                 {t('agentDetails.networkConnectivity.issuesDetected', { count: latestMetrics.connectivity_issues_count }, `${latestMetrics.connectivity_issues_count} connectivity issue(s) detected`)}
               </p>
