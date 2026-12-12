@@ -63,7 +63,9 @@
 #                                              #   installed under /usr/local that
 #                                              #   are neither dnf-owned nor shadow a
 #                                              #   dnf python3dist package. Names
-#                                              #   are validated first. Never
+#                                              #   are validated first. pip packages in
+#                                              #   system (dnf-managed) locations are
+#                                              #   reported and left to dnf. Never
 #                                              #   --break-system-packages (an
 #                                              #   externally-managed pip is skipped).
 #                                              #   Per-container npm/pip is NOT covered.
@@ -524,6 +526,19 @@ lp_norm_pip_name() {
     printf '%s' "$1" | tr 'A-Z' 'a-z' | sed -E 's/[-_.]+/-/g'
 }
 
+# Reads `pip show` output on stdin, prints its Location (shared by both stages).
+lp_pip_location() {
+    awk '/^Location: / && !found {sub(/^Location: /,""); print; found=1}'
+}
+
+# True if a pip Location is a system (rpm/dnf-managed or /usr/local) path.
+lp_system_location() {
+    case "$1" in
+        /usr/lib/*|/usr/lib64/*|/usr/local/*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 lp_externally_managed() {
     python3 -c 'import os, sys, sysconfig
 sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")) else 1)'
@@ -588,12 +603,20 @@ lp_root_stage() {
                 skipped=$((skipped + 1)); continue
             fi
             out=$(python3 -m pip show -f -- "$p" 2>/dev/null) || out=""
-            loc=$(printf '%s\n' "$out" | awk '/^Location: /{sub(/^Location: /,""); print; exit}')
+            loc=$(printf '%s\n' "$out" | lp_pip_location)
             case "$loc" in
                 /usr/local/lib/*|/usr/local/lib64/*) ;;
-                *) continue ;;   # ~/.local etc.: the user-level stage owns it
+                "") continue ;;
+                "$HOME"/*|*/.local/lib/*|*/.local/lib64/*) continue ;;   # ~/.local: the user-level stage owns it
+                *)
+                    if lp_system_location "$loc"; then
+                        echo "  [SKIP] pip $p: system-managed ($loc); update it through the host package manager (dnf) in the maintenance window"
+                    else
+                        echo "  [SKIP] pip $p: unmanaged location ($loc), not touched"
+                    fi
+                    skipped=$((skipped + 1)); continue ;;
             esac
-            first=$(printf '%s\n' "$out" | awk '/^Files:/{f=1; next} f && NF{sub(/^ +/,""); print; exit}')
+            first=$(printf '%s\n' "$out" | awk '/^Files:/{f=1; next} f && NF && !found{sub(/^ +/,""); print; found=1}')
             if [[ -n "$first" ]] && rpm -qf "$loc/$first" >/dev/null 2>&1; then
                 echo "  [SKIP] pip $p: dnf-owned ($loc)"
                 skipped=$((skipped + 1)); continue
@@ -615,13 +638,13 @@ lp_root_stage() {
         n_after=$(lp_count "$list")
         echo "pip root-owned stage: outdated AFTER:  $n_after"
     fi
-    echo "root-owned: upgraded $up, skipped $skipped (dnf-owned/shadow/invalid), failed $failed"
+    echo "root-owned: upgraded $up, skipped $skipped (dnf-owned/shadow/invalid/system), failed $failed"
     [[ $failed -gt 0 ]] && problems=$((problems + 1))
     return 0
 }
 
 language_packages() {
-    local list n_before n_after p cur latest out changed failed uroot
+    local list n_before n_after p cur latest out changed failed uroot uloc
     echo
     echo "=== Language packages (host, user-level stage; opt-in) ==="
 
@@ -671,14 +694,22 @@ language_packages() {
     else
         n_before=$(lp_count "$list")
         echo "pip outdated BEFORE: $n_before"
-        if python3 -c 'import os, sys, sysconfig
-sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")) else 1)'; then
+        if lp_externally_managed; then
             echo "pip: this Python is externally managed (PEP 668) - skipped (no --break-system-packages, no sudo)." >&2
             echo "  to reduce the count: use a venv or 'pipx' for tools, or upgrade the distro package with dnf." >&2
         else
             changed=0; failed=0
             while read -r p cur latest; do
                 [[ -z "$p" ]] && continue
+                uloc=$(python3 -m pip show -- "$p" 2>/dev/null | lp_pip_location || true)
+                if lp_system_location "$uloc"; then
+                    echo "  [SKIP] pip $p: system-managed ($uloc); handled by dnf / the root-owned stage"
+                    continue
+                fi
+                case "$uloc" in
+                    ""|"$HOME"/*|*/.local/lib/*|*/.local/lib64/*) ;;
+                    *) echo "  [SKIP] pip $p: unmanaged location ($uloc), not touched"; continue ;;
+                esac
                 if out=$(python3 -m pip install --user --upgrade "$p" 2>&1); then
                     echo "  [OK]   pip upgraded: $p $cur -> $latest"
                     changed=$((changed + 1))
@@ -699,7 +730,7 @@ sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNA
         fi
     fi
     lp_root_stage
-    echo "note: per-container npm/pip packages are NOT covered; only host packages: user-level ones, plus root-owned ones under /usr/local (npm prefix / pip) that are not dnf-owned."
+    echo "note: per-container npm/pip packages are NOT covered; only host packages: user-level ones, plus root-owned ones under /usr/local (npm prefix / pip) that are not dnf-owned. System-managed pip packages (e.g. /usr/lib64) are reported and left to dnf."
 }
 
 restore_host() {

@@ -88,6 +88,13 @@ run_stage() {
       lp_root_stage; echo "problems=$problems" ) 2>&1
 }
 calls() { cat "$T/calls"; }
+# language_packages (user-level stage) extracted too; root stage stubbed out.
+awk '/^language_packages\(\)/{f=1} f{print} f&&/^}/{exit}' "$SCRIPT" > "$T/lpuser.sh"
+run_user() {
+    ( PATH="$T/bin:$PATH"; set -euo pipefail; source "$EXTRACT"; source "$T/lpuser.sh"
+      problems=0; lp_root_stage() { :; }; lp_externally_managed() { return 1; }
+      language_packages; echo "problems=$problems" ) 2>&1
+}
 
 if [[ $(id -u) -eq 0 ]]; then echo "  skip root-owned stage tests (running as root defeats the -w check)"; else
 reset_fx; npm_pkg rootpkg ro; npm_pkg userpkg
@@ -105,7 +112,7 @@ reset_fx; L=/usr/local/lib/python3.14/site-packages
 pip_show plainpkg "$L" "plainpkg/__init__.py"; set_pip_outdated plainpkg
 out=$(run_stage)
 check "pip /usr/local not dnf-owned -> sudo pip install --upgrade" 'grep -Fxq "SUDO python3 -m pip install --upgrade -- plainpkg" <<<"$(calls)"'
-check "summary line printed" 'grep -Fq "root-owned: upgraded 1, skipped 0 (dnf-owned/shadow/invalid), failed 0" <<<"$out"'
+check "summary line printed" 'grep -Fq "root-owned: upgraded 1, skipped 0 (dnf-owned/shadow/invalid/system), failed 0" <<<"$out"'
 check "before/after counts printed" 'grep -q "pip root-owned stage: outdated BEFORE: 1" <<<"$out" && grep -q "outdated AFTER" <<<"$out"'
 
 reset_fx; pip_show ownedpkg "$L" "ownedpkg/__init__.py"; echo "$L/ownedpkg/__init__.py" > "$T/rpm_owned"; set_pip_outdated ownedpkg
@@ -124,11 +131,39 @@ reset_fx; pip_show 'bad;pkg' "$L" a; pip_show goodpkg "$L" "g/__init__.py"; set_
 out=$(run_stage)
 check "pip invalid name -> [SKIP], no sudo for it" 'grep -q "\[SKIP\] pip invalid package name: bad;pkg" <<<"$out" && ! grep -Fq "bad;pkg" <<<"$(calls)"'
 
+S=/usr/lib64/python3.14/site-packages
+reset_fx; pip_show PyAudio "$S" "PyAudio.py"; set_pip_outdated PyAudio
+out=$(run_stage)
+check "pip system-managed (/usr/lib64) -> [SKIP] system-managed, no sudo" 'grep -q "\[SKIP\] pip PyAudio: system-managed ($S)" <<<"$out" && ! grep -q SUDO <<<"$(calls)"'
+check "system-managed counted as skipped" 'grep -Fq "root-owned: upgraded 0, skipped 1 (dnf-owned/shadow/invalid/system), failed 0" <<<"$out"'
+
+reset_fx; pip_show PyAudio "$S" "PyAudio.py"; set_pip_outdated PyAudio
+out=$(run_user)
+check "user stage: system-managed pkg -> [SKIP], no pip install" 'grep -q "\[SKIP\] pip PyAudio: system-managed" <<<"$out" && ! grep -q PIP_USER <<<"$(calls)"'
+check "user stage: system-managed pkg is not a failure/problem" '! grep -q "\[FAIL\]" <<<"$out" && grep -q "problems=0" <<<"$out"'
+
+reset_fx; pip_show userpip "$HOME/.local/lib/python3.14/site-packages" "userpip/__init__.py"; set_pip_outdated userpip
+out=$(run_user)
+check "user stage: ~/.local pkg still goes through pip install --user" 'grep -Fxq "PIP_USER -m pip install --user --upgrade userpip" <<<"$(calls)"'
+out=$(run_stage)
+check "root stage: \$HOME pkg silently left to the user stage" '! grep -q "system-managed" <<<"$out" && ! grep -q SUDO <<<"$(calls)"'
+
+reset_fx; pip_show large "$L" "large/first.py"; for ((i=0;i<6000;i++)); do printf '  large/file%05d.py\n' "$i" >> "$T/show/large"; done
+echo "$L/large/first.py" > "$T/rpm_owned"; set_pip_outdated large
+out=$(run_stage); rc=$?
+check "large pip show parses location and first file without SIGPIPE" '[[ $rc -eq 0 ]] && grep -q "pip large: dnf-owned" <<<"$out" && grep -q "problems=0" <<<"$out" && ! grep -q SUDO <<<"$(calls)"'
+
+reset_fx; pip_show optpkg /opt/python/site-packages x; set_pip_outdated optpkg
+out=$(run_stage)
+check "root stage: /opt location is neutrally skipped" 'grep -Fq "unmanaged location (/opt/python/site-packages), not touched" <<<"$out" && ! grep -q SUDO <<<"$(calls)"'
+out=$(run_user)
+check "user stage: /opt location is neutrally skipped" 'grep -Fq "unmanaged location (/opt/python/site-packages), not touched" <<<"$out" && ! grep -q PIP_USER <<<"$(calls)"'
+
 reset_fx; npm_pkg a1 ro; npm_pkg a2 ro; echo a1 > "$T/fail"; set_npm_outdated a1 a2
 pip_show p1 "$L" "p1/x"; pip_show p2 "$L" "p2/x"; echo p1 >> "$T/fail"; set_pip_outdated p1 p2
 out=$(run_stage)
 check "one failure does not stop the others (npm + pip)" 'grep -Fxq "SUDO npm update -g -- a2" <<<"$(calls)" && grep -Fxq "SUDO python3 -m pip install --upgrade -- p2" <<<"$(calls)"'
-check "failures reported, counted, stage returns 0" 'grep -q "\[FAIL\] sudo npm update -g -- a1" <<<"$out" && grep -q "upgraded 2, skipped 0 (dnf-owned/shadow/invalid), failed 2" <<<"$out" && grep -q "problems=1" <<<"$out"'
+check "failures reported, counted, stage returns 0" 'grep -q "\[FAIL\] sudo npm update -g -- a1" <<<"$out" && grep -q "upgraded 2, skipped 0 (dnf-owned/shadow/invalid/system), failed 2" <<<"$out" && grep -q "problems=1" <<<"$out"'
 fi
 
 check "lp_root_stage is called only from language_packages (opt-in gated)" \
