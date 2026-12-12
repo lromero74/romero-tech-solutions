@@ -12,15 +12,17 @@ test('commands router exposes all command endpoints', () => {
       methods: Object.keys(layer.route.methods).filter(m => m !== '_all')
     }));
 
-  assert.equal(routes.length, 7);
+  assert.equal(routes.length, 9);
 
   const paths = routes.map(r => `${r.methods[0].toUpperCase()} ${r.path}`).sort();
   assert.deepEqual(paths, [
     'GET /:agent_id/commands',
     'GET /:agent_id/commands/list',
     'POST /:agent_id/commands',
+    'POST /:agent_id/commands/:command_id/approve',
     'POST /:agent_id/commands/:command_id/progress',
     'POST /:agent_id/commands/:command_id/reboot-cancelled',
+    'POST /:agent_id/commands/:command_id/reject',
     'POST /:agent_id/commands/:command_id/result',
     'POST /:agent_id/commands/:command_id/started'
   ]);

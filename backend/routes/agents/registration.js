@@ -10,6 +10,7 @@ import { confluenceDetectionService } from '../../services/confluenceDetectionSe
 import { alertEscalationService } from '../../services/alertEscalationService.js';
 import { dispatchAnomalyAlerts } from '../../services/statAlertingService.js';
 import { sanitizeRelativeRedirectPath } from '../../utils/redirectSafety.js';
+import { sanitizeMaintenanceFacts } from '../../utils/maintenanceWindow.js';
 import { sanitizeBool, sanitizeTailscaleIp, sanitizeTailscaleName, deriveRdp } from '../../utils/rdpReady.js';
 
 const router = express.Router();
@@ -371,6 +372,8 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
       tailscale_ip,
       tailscale_name,
     } = req.body;
+    // Host-declared maintenance window facts (v1.38+ agents); booleans only.
+    const maintenance = sanitizeMaintenanceFacts(req.body);
 
     // Whitelist values from the agent payload before they hit the
     // database — agents are first-party but we still don't want a
@@ -419,17 +422,22 @@ router.post('/:agent_id/heartbeat', authenticateAgent, requireAgentMatch, async 
            tailscale_ip = COALESCE($11, tailscale_ip),
            tailscale_name = COALESCE($12, tailscale_name),
            containers_detected = COALESCE($13, containers_detected),
+           maintenance_window_available = COALESCE($14, maintenance_window_available),
+           maintenance_window_dry_run = COALESCE($15, maintenance_window_dry_run),
+           maintenance_window_requires_approval = COALESCE($16, maintenance_window_requires_approval),
            updated_at = NOW()
        WHERE id = $1
        RETURNING device_name, status, agent_version, os_version, last_heartbeat,
                  remote_control_enabled, display_server, xauth_status, compositor,
                  rdp_listening, tailscale_up, tailscale_ip, tailscale_name,
-                 containers_detected`,
+                 containers_detected, maintenance_window_available,
+                 maintenance_window_dry_run, maintenance_window_requires_approval`,
       [agent_id, status || 'online', agent_version || null, os_version || null,
        (remote_control_enabled === true || remote_control_enabled === false) ? remote_control_enabled : null,
        safeDisplayServer, safeXauth, safeCompositor,
        safeRdpListening, safeTailscaleUp, safeTailscaleIp, safeTailscaleName,
-       safeContainersDetected]
+       safeContainersDetected,
+       maintenance.available, maintenance.dryRun, maintenance.requiresApproval]
     );
 
     // Push the heartbeat-derived state to the admin dashboards in

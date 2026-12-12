@@ -3,7 +3,7 @@ import { logger } from '../../utils/logger.js';
 import { v4 as uuidv4 } from 'uuid';
 import { query } from '../../config/database.js';
 import { authenticateAgent, requireAgentMatch } from '../../middleware/agentAuthMiddleware.js';
-import { authMiddleware } from '../../middleware/authMiddleware.js';
+import { authMiddleware, requireEmployee } from '../../middleware/authMiddleware.js';
 import { websocketService } from '../../services/websocketService.js';
 import { policySchedulerService } from '../../services/policySchedulerService.js';
 import {
@@ -14,8 +14,23 @@ import {
 } from '../../utils/agentCommandPayloads.cjs';
 import { validatePackageNames } from '../../utils/packageNames.js';
 import { assertUpdateAllowed, blockedResponseBody } from '../../utils/updateRules.js';
+import { MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES, hideFromClients } from '../../utils/maintenanceWindow.js';
+import { expireStaleCommands, requestMaintenanceRun, decideCommand } from '../../services/hostMaintenanceService.js';
+import { checkCommand, SEND_COMMANDS_PERMISSION } from '../../utils/commandPolicy.js';
+import { permissionService } from '../../services/permissionService.js';
 
 const router = express.Router();
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Expiry is housekeeping: a failure must never stop commands being listed or delivered. */
+async function expireQuietly(deviceId) {
+  try {
+    await expireStaleCommands(deviceId);
+  } catch (error) {
+    logger.warn('Command expiry failed:', error.message);
+  }
+}
 
 /**
  * List Commands for Agent (Admin View)
@@ -50,6 +65,8 @@ router.get('/:agent_id/commands/list', authMiddleware, async (req, res) => {
         code: 'AGENT_NOT_FOUND'
       });
     }
+
+    await expireQuietly(agent_id);
 
     // Build query for commands
     let queryText = `
@@ -89,11 +106,13 @@ router.get('/:agent_id/commands/list', authMiddleware, async (req, res) => {
 
     const commandsResult = await query(queryText, params);
 
+    const commands = isEmployee ? commandsResult.rows : hideFromClients(commandsResult.rows);
+
     res.json({
       success: true,
       data: {
-        commands: commandsResult.rows,
-        count: commandsResult.rows.length
+        commands,
+        count: commands.length
       }
     });
 
@@ -117,27 +136,30 @@ router.get('/:agent_id/commands', authenticateAgent, requireAgentMatch, async (r
   try {
     const { agent_id } = req.params;
 
-    // Fetch pending commands
-    const commandsResult = await query(
-      `SELECT id, command_type, command_params, requested_by, created_at
-       FROM agent_commands
-       WHERE agent_device_id = $1
-         AND status = 'pending'
-       ORDER BY created_at ASC
-       LIMIT 10`,
-      [agent_id]
-    );
+    await expireQuietly(agent_id);
 
-    // Mark commands as delivered
-    if (commandsResult.rows.length > 0) {
-      const commandIds = commandsResult.rows.map(c => c.id);
-      await query(
-        `UPDATE agent_commands
-         SET status = 'delivered', delivered_at = NOW()
-         WHERE id = ANY($1)`,
-        [commandIds]
-      );
-    }
+    // Claim in one statement, so a command rejected or expired at the same moment cannot be
+    // flipped back to delivered. One that needs a second person is held until approved, and an
+    // over-age maintenance run is never handed out even if the expiry above failed.
+    const commandsResult = await query(
+      `UPDATE agent_commands
+       SET status = 'delivered', delivered_at = NOW()
+       WHERE id IN (
+         SELECT id FROM agent_commands
+         WHERE agent_device_id = $1
+           AND status = 'pending'
+           AND (approval_required IS NOT TRUE OR approved_by IS NOT NULL)
+           AND (command_type <> $2
+                OR COALESCE(approved_at, created_at) >= NOW() - make_interval(mins => $3))
+         ORDER BY created_at ASC
+         LIMIT 10
+         FOR UPDATE SKIP LOCKED
+       )
+       RETURNING id, command_type, command_params, requested_by, created_at`,
+      [agent_id, MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES]
+    );
+    // RETURNING has no guaranteed order.
+    commandsResult.rows.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 
     res.json({
       success: true,
@@ -437,7 +459,9 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
   try {
     const { agent_id } = req.params;
     const { command_type, command_params, requires_approval } = req.body;
-    const isEmployee = req.user.role !== 'customer' && req.user.role !== 'client';
+    // Account type first: a client account is a client whatever its role is called.
+    const isEmployee = req.user.userType !== 'client'
+      && req.user.role !== 'customer' && req.user.role !== 'client';
 
     if (!command_type) {
       return res.status(400).json({
@@ -445,6 +469,17 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
         message: 'Missing required field: command_type',
         code: 'MISSING_COMMAND_TYPE'
       });
+    }
+
+    // Host maintenance window: staff only, its own permission, approval decided by the host.
+    if (command_type === MAINTENANCE_COMMAND) {
+      if (!isEmployee) {
+        return res.status(403).json({ success: false, message: 'Permission denied', code: 'PERMISSION_DENIED' });
+      }
+      const outcome = await requestMaintenanceRun({
+        deviceId: agent_id, params: command_params, employeeId: req.user.id
+      });
+      return res.status(outcome.status).json(outcome.body);
     }
 
     // update_packages: package names end up in argv of a root/SYSTEM agent
@@ -472,6 +507,18 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
         paramsToStore = { ...command_params, packages: [] };
       }
     }
+
+    // Which types this caller may queue at all; client parameters are rebuilt, not trusted.
+    const policy = checkCommand({ commandType: command_type, params: paramsToStore, isEmployee });
+    if (!policy.ok) {
+      return res.status(policy.status).json({ success: false, message: policy.message, code: policy.code });
+    }
+    paramsToStore = policy.params;
+    if (isEmployee && !(await permissionService.checkPermission(req.user.id, SEND_COMMANDS_PERMISSION))) {
+      return res.status(403).json({ success: false, message: 'Permission denied', code: 'PERMISSION_DENIED' });
+    }
+    // A second-person approval is a staff choice; a client's request is never left waiting.
+    const needsApproval = isEmployee && requires_approval === true;
 
     // Verify agent exists. For non-employees we additionally constrain
     // to agents in the requester's own business so a client can only
@@ -521,8 +568,8 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
         command_type,
         paramsToStore ? JSON.stringify(paramsToStore) : null,
         employeeId,
-        requires_approval || false,
-        requires_approval ? null : employeeId, // Auto-approve if not required
+        needsApproval,
+        needsApproval ? null : employeeId, // Auto-approve if not required
         'pending'
       ]
     );
@@ -545,5 +592,32 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
     });
   }
 });
+
+/**
+ * Second-person decision on a command waiting for approval.
+ * POST /api/agents/:agent_id/commands/:command_id/(approve|reject)
+ */
+const decisionHandler = (decision) => async (req, res) => {
+  try {
+    const { agent_id, command_id } = req.params;
+    if (!UUID_RE.test(agent_id) || !UUID_RE.test(command_id)) {
+      return res.status(400).json({ success: false, message: 'Invalid id', code: 'INVALID_ID' });
+    }
+    const outcome = await decideCommand({
+      deviceId: agent_id,
+      commandId: command_id,
+      employeeId: req.user.id,
+      decision,
+      reason: req.body?.reason
+    });
+    return res.status(outcome.status).json(outcome.body);
+  } catch (error) {
+    logger.error(`Command ${decision} error:`, error);
+    return res.status(500).json({ success: false, message: `Failed to ${decision} command` });
+  }
+};
+
+router.post('/:agent_id/commands/:command_id/approve', authMiddleware, requireEmployee, decisionHandler('approve'));
+router.post('/:agent_id/commands/:command_id/reject', authMiddleware, requireEmployee, decisionHandler('reject'));
 
 export default router;

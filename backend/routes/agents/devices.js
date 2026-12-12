@@ -8,6 +8,7 @@ import { authMiddleware, requireEmployee } from '../../middleware/authMiddleware
 import meshcentralService from '../../services/meshcentralService.js';
 import { createMetricsHistoryHandler } from './metricsHistory.js';
 import { withRdp } from '../../utils/rdpReady.js';
+import { withMaintenancePayload } from '../../services/hostMaintenanceService.js';
 import { validate as isUuid } from 'uuid';
 import { requirePermission } from '../../middleware/permissionMiddleware.js';
 import * as actionAudit from '../../services/actionAuditService.js';
@@ -119,6 +120,9 @@ router.get('/', authMiddleware, async (req, res) => {
         ad.blocked_update_managers,
         ad.update_block_hint,
         ad.containers_detected,
+        ad.maintenance_window_available,
+        ad.maintenance_window_dry_run,
+        ad.maintenance_window_requires_approval,
         ad.created_at,
         b.business_name,
         b.is_individual,
@@ -224,7 +228,8 @@ router.get('/', authMiddleware, async (req, res) => {
     res.json({
       success: true,
       data: {
-        agents: result.rows.map(r => withUpdateRules(withRdp(r, isEmployee), isEmployee)),
+        agents: (await withMaintenancePayload(result.rows, isEmployee))
+          .map(r => withUpdateRules(withRdp(r, isEmployee), isEmployee)),
         count: result.rows.length
       }
     });
@@ -373,7 +378,7 @@ router.get('/:agent_id', authMiddleware, async (req, res) => {
 
     res.json({
       success: true,
-      data: withUpdateRules(withRdp(result.rows[0], isEmployee), isEmployee)
+      data: withUpdateRules(withRdp((await withMaintenancePayload(result.rows, isEmployee))[0], isEmployee), isEmployee)
     });
 
   } catch (error) {

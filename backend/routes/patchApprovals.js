@@ -30,6 +30,10 @@ import {
 import * as actionAudit from '../services/actionAuditService.js';
 
 const operatorRouter = express.Router();
+
+/** Account type first: a client account is a client whatever its role is called. */
+const isStaffAccount = (user) =>
+  user.userType !== 'client' && user.role !== 'customer' && user.role !== 'client';
 const agentRouter = express.Router({ mergeParams: true });
 
 // ============================================================================
@@ -142,7 +146,7 @@ agentRouter.post('/', async (req, res) => {
 // they pass ?business_id=X to scope down.
 operatorRouter.get('/', authMiddleware, requirePermission('view.patch_approvals.enable'), async (req, res) => {
   try {
-    const isEmployee = req.user.role !== 'customer';
+    const isEmployee = isStaffAccount(req.user);
     const params = [];
     let where = `pa.status = 'pending'`;
     if (!isEmployee) {
@@ -218,7 +222,7 @@ operatorRouter.post(
       const row = currentResult.rows[0];
 
       // Tenant scope: customers can only decide their own business's rows.
-      const isEmployee = req.user.role !== 'customer';
+      const isEmployee = isStaffAccount(req.user);
       if (!isEmployee && row.business_id !== req.user.business_id) {
         return res.status(403).json({ success: false, code: 'FORBIDDEN', message: 'Cross-tenant access denied' });
       }

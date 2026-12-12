@@ -2,6 +2,7 @@ import { test, mock, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import commandsRouter from './commands.js';
+import { permissionService } from '../../services/permissionService.js';
 
 // Drive the real POST handler (skipping authMiddleware) and intercept the
 // database at pg.Pool.prototype.query, so no DB is needed.
@@ -15,6 +16,7 @@ let calls;
 before(() => {
   mock.method(console, 'log', () => {});
   mock.method(console, 'error', () => {});
+  mock.method(permissionService, 'checkPermission', async () => true);
   mock.method(pg.Pool.prototype, 'query', async (text, params) => {
     calls.push({ text, params });
     if (/FROM agent_devices/.test(text)) return { rows: [{ id: 'a1', business_id: 'b1' }] };
@@ -72,7 +74,7 @@ test("scope 'all' strips packages before storing", async () => {
 
 test('other command types are unaffected', async () => {
   const params = { anything: ['x; evil', 5], scope: 'selected' };
-  const res = await post({ command_type: 'run_diagnostics', command_params: params });
+  const res = await post({ command_type: 'get_system_info', command_params: params });
   assert.equal(res.statusCode, 200);
   assert.equal(inserts().length, 1);
   assert.deepEqual(JSON.parse(inserts()[0].params[3]), params);

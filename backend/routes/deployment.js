@@ -2,6 +2,7 @@ import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { query } from '../config/database.js';
 import { authMiddleware, requireEmployee } from '../middleware/authMiddleware.js';
+import { requirePermission } from '../middleware/permissionMiddleware.js';
 
 const router = express.Router();
 
@@ -9,7 +10,7 @@ const router = express.Router();
  * List Software Packages
  * GET /api/deployment/packages
  */
-router.get('/packages', authMiddleware, async (req, res) => {
+router.get('/packages', authMiddleware, requireEmployee, requirePermission('view.software_packages.enable'), async (req, res) => {
   try {
     const { package_type, is_approved, search, os } = req.query;
     const isEmployee = req.user.role !== 'customer';
@@ -86,7 +87,7 @@ router.get('/packages', authMiddleware, async (req, res) => {
  * Get Single Package
  * GET /api/deployment/packages/:package_id
  */
-router.get('/packages/:package_id', authMiddleware, async (req, res) => {
+router.get('/packages/:package_id', authMiddleware, requireEmployee, requirePermission('view.software_packages.enable'), async (req, res) => {
   try {
     const { package_id } = req.params;
 
@@ -126,7 +127,7 @@ router.get('/packages/:package_id', authMiddleware, async (req, res) => {
  * Create Software Package
  * POST /api/deployment/packages
  */
-router.post('/packages', authMiddleware, requireEmployee, async (req, res) => {
+router.post('/packages', authMiddleware, requireEmployee, requirePermission('manage.software_packages.enable'), async (req, res) => {
   try {
     const {
       package_name,
@@ -212,7 +213,7 @@ router.post('/packages', authMiddleware, requireEmployee, async (req, res) => {
  * Get Single Deployment Schedule (Maintenance Window)
  * GET /api/deployment/schedules/:schedule_id
  */
-router.get('/schedules/:schedule_id', authMiddleware, async (req, res) => {
+router.get('/schedules/:schedule_id', authMiddleware, requireEmployee, requirePermission('view.deployment_schedules.enable'), async (req, res) => {
   try {
     const { schedule_id } = req.params;
 
@@ -252,7 +253,7 @@ router.get('/schedules/:schedule_id', authMiddleware, async (req, res) => {
  * List Deployment Schedules (Maintenance Windows)
  * GET /api/deployment/schedules
  */
-router.get('/schedules', authMiddleware, async (req, res) => {
+router.get('/schedules', authMiddleware, requireEmployee, requirePermission('view.deployment_schedules.enable'), async (req, res) => {
   try {
     const { business_id, is_active } = req.query;
     const isEmployee = req.user.role !== 'customer';
@@ -312,7 +313,7 @@ router.get('/schedules', authMiddleware, async (req, res) => {
  * Create Deployment Schedule
  * POST /api/deployment/schedules
  */
-router.post('/schedules', authMiddleware, requireEmployee, async (req, res) => {
+router.post('/schedules', authMiddleware, requireEmployee, requirePermission('manage.deployment_schedules.enable'), async (req, res) => {
   try {
     const {
       schedule_name,
@@ -378,7 +379,7 @@ router.post('/schedules', authMiddleware, requireEmployee, async (req, res) => {
  * List Package Deployments
  * GET /api/deployment/deployments
  */
-router.get('/deployments', authMiddleware, async (req, res) => {
+router.get('/deployments', authMiddleware, requireEmployee, requirePermission('view.deployments.enable'), async (req, res) => {
   try {
     const { package_id, agent_id, deployment_status, limit = 100 } = req.query;
     const isEmployee = req.user.role !== 'customer';
@@ -458,7 +459,7 @@ router.get('/deployments', authMiddleware, async (req, res) => {
  * Create Package Deployment
  * POST /api/deployment/deployments
  */
-router.post('/deployments', authMiddleware, requireEmployee, async (req, res) => {
+router.post('/deployments', authMiddleware, requireEmployee, requirePermission('manage.deployments.enable'), async (req, res) => {
   try {
     const {
       deployment_name,
@@ -542,7 +543,7 @@ router.post('/deployments', authMiddleware, requireEmployee, async (req, res) =>
  * Get Deployment History
  * GET /api/deployment/history
  */
-router.get('/history', authMiddleware, async (req, res) => {
+router.get('/history', authMiddleware, requireEmployee, requirePermission('view.deployments.enable'), async (req, res) => {
   try {
     const { deployment_id, agent_id, status, limit = 100 } = req.query;
     const isEmployee = req.user.role !== 'customer';
