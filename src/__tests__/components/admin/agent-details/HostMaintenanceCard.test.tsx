@@ -3,10 +3,16 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 
 const mockRun = jest.fn<any>();
 const mockCheck = jest.fn<any>();
+const mockDecide = jest.fn<any>();
+jest.mock('../../../../contexts/EnhancedAuthContext', () => ({
+  useEnhancedAuth: () => ({ authUser: { id: 'me' } }),
+}));
 jest.mock('../../../../services/agentService', () => ({
   __esModule: true,
-  default: { runMaintenanceWindow: (...args: any[]) => mockRun(...args) },
-  agentService: { runMaintenanceWindow: (...args: any[]) => mockRun(...args) },
+  default: {
+    runMaintenanceWindow: (...args: any[]) => mockRun(...args),
+    decideCommandApproval: (...args: any[]) => mockDecide(...args),
+  },
 }));
 jest.mock('../../../../hooks/usePermission', () => ({
   usePermission: () => ({ checkPermission: (k: string) => mockCheck(k) }),
@@ -31,6 +37,8 @@ const renderCard = (props: Record<string, unknown> = {}) =>
   render(<HostMaintenanceCard agentId="a1" agent={device()} commands={[]} {...props} />);
 
 beforeEach(() => {
+  mockDecide.mockReset();
+  mockDecide.mockResolvedValue({ success: true });
   mockRun.mockReset();
   mockRun.mockResolvedValue({ success: true, data: { command_id: 'x', status: 'pending' } });
   mockCheck.mockReset();
@@ -132,5 +140,52 @@ describe('HostMaintenanceCard recent runs', () => {
   it('survives a result that is not JSON', () => {
     renderCard({ commands: [run(1, { stdout: 'not json {', status: 'failed', error_message: 'boom' })] });
     expect(screen.getByTestId('maintenance-run').textContent).toContain('boom');
+  });
+});
+
+const waiting = (requestedBy: string) =>
+  run(1, { status: 'pending', stdout: null, approval_required: true, approved_by: null, requested_by: requestedBy });
+
+describe('HostMaintenanceCard approval', () => {
+  it.each([['Approve', 'approve'], ['Reject', 'reject']])('lets a second person %s', async (label, decision) => {
+    const onCommandsChanged = jest.fn();
+    renderCard({ commands: [waiting('someone-else')], onCommandsChanged });
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    await waitFor(() => expect(mockDecide).toHaveBeenCalledWith('a1', 'c1', decision));
+    await waitFor(() => expect(onCommandsChanged).toHaveBeenCalled());
+  });
+
+  it('never offers the requester their own approval', () => {
+    renderCard({ commands: [waiting('me')] });
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    expect(screen.getByTestId('maintenance-run').textContent).toMatch(/another person/i);
+  });
+
+  it('offers no approval without the permission', () => {
+    mockCheck.mockReturnValue(false);
+    renderCard({ commands: [waiting('someone-else')] });
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  it('shows why an approval failed', async () => {
+    mockDecide.mockRejectedValue(new Error('Already decided'));
+    renderCard({ commands: [waiting('someone-else')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Already decided');
+  });
+
+  it.each([0, 1])('warns when only %i employees can approve', count => {
+    renderCard({ agent: device({ maintenanceWindowRequiresApproval: true, maintenanceWindowEligibleApprovers: count }) });
+    expect(screen.getByText(/fewer than two employees/i)).toBeTruthy();
+  });
+
+  it.each([
+    ['two can approve', { maintenanceWindowRequiresApproval: true, maintenanceWindowEligibleApprovers: 2 }],
+    ['the count is unknown', { maintenanceWindowRequiresApproval: true }],
+    ['no approval is required', { maintenanceWindowEligibleApprovers: 1 }],
+  ])('does not warn when %s', (_why, extra) => {
+    renderCard({ agent: device(extra) });
+    expect(screen.queryByText(/fewer than two employees/i)).toBeNull();
   });
 });

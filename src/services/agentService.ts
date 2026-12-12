@@ -52,6 +52,7 @@ export interface AgentDevice {
   maintenanceWindowAvailable?: boolean | null;
   maintenanceWindowDryRun?: boolean | null;
   maintenanceWindowRequiresApproval?: boolean | null;
+  maintenanceWindowEligibleApprovers?: number | null;
   // Pending action commands (install_update, reboot_host) currently in
   // pending/delivered/executing status. Surfaced in the GET /api/agents
   // list response so the dashboard's "Update in progress" / "Reboot
@@ -645,6 +646,15 @@ class AgentService {
       command_type: 'run_maintenance_window',
       command_params: { dry_run: options.dryRun },
     });
+  }
+
+  /** Approve or reject a command waiting for a second person. The server enforces who may. */
+  async decideCommandApproval(
+    agentId: string,
+    commandId: string,
+    decision: 'approve' | 'reject'
+  ): Promise<ApiResponse<unknown>> {
+    return apiService.post(`/agents/${agentId}/commands/${commandId}/${decision}`, {});
   }
 
   async updateDeviceUpdateRules(

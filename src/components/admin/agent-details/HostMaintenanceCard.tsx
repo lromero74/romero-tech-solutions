@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Wrench } from 'lucide-react';
 import { themeClasses } from '../../../contexts/ThemeContext';
+import { useEnhancedAuth } from '../../../contexts/EnhancedAuthContext';
 import { usePermission } from '../../../hooks/usePermission';
 import agentService, { AgentCommand, AgentDevice } from '../../../services/agentService';
 import { HOST_MAINTENANCE_CARD_ID } from './MaintenanceWindowPointer';
@@ -25,13 +26,11 @@ const REFUSALS: Record<string, string> = {
  * reports one. Output from the host is rendered as plain text.
  *
  * Not to be confused with <MaintenanceWindow>, which only mutes alerts.
- *
- * TODO(T-mw-ui): warn when the host requires approval and fewer than two employees hold
- * execute.maintenance_window.enable. No existing endpoint counts permission holders.
  */
 export const HostMaintenanceCard: React.FC<Props> = ({ agentId, agent, commands, onCommandsChanged }) => {
   const { checkPermission } = usePermission();
   const canExecute = checkPermission('execute.maintenance_window.enable');
+  const { authUser } = useEnhancedAuth();
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -69,6 +68,24 @@ export const HostMaintenanceCard: React.FC<Props> = ({ agentId, agent, commands,
     }
   };
 
+  const decide = async (commandId: string, decision: 'approve' | 'reject') => {
+    if (!canExecute || sending) return;
+    setSending(true);
+    setMessage(null);
+    try {
+      const resp = await agentService.decideCommandApproval(agentId, commandId, decision);
+      if (!resp.success) throw new Error(resp.message || 'The decision was refused.');
+      setMessage({ kind: 'ok', text: decision === 'approve' ? 'Run approved.' : 'Run rejected.' });
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof Error ? err.message : 'The decision failed.' });
+    } finally {
+      setSending(false);
+      onCommandsChanged?.();
+    }
+  };
+
+  const approvers = agent.maintenanceWindowEligibleApprovers;
+
   const button = 'px-4 py-2 min-h-[40px] text-sm rounded disabled:opacity-50 disabled:cursor-not-allowed';
   const secondary = `${button} border border-gray-300 dark:border-gray-600 ${themeClasses.text.primary}`;
   const primary = `${button} bg-blue-600 text-white hover:bg-blue-700`;
@@ -86,6 +103,8 @@ export const HostMaintenanceCard: React.FC<Props> = ({ agentId, agent, commands,
       {needsApproval && (
         <p className="text-xs mb-3 p-2 rounded bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200" role="note">
           This host needs approval from a second person before a request runs.
+          {typeof approvers === 'number' && approvers < 2 &&
+            ' Fewer than two employees can approve, so a request may wait until it expires.'}
         </p>
       )}
 
@@ -146,6 +165,15 @@ export const HostMaintenanceCard: React.FC<Props> = ({ agentId, agent, commands,
                   {run.exitCode !== null && ` · exit ${run.exitCode}`}
                   {run.timedOut && ' · timed out'}
                 </p>
+                {run.awaitingApproval && run.requestedBy === authUser?.id && (
+                  <p className={`text-xs ${themeClasses.text.muted}`}>Waiting for another person to approve your request.</p>
+                )}
+                {run.awaitingApproval && canExecute && run.requestedBy !== authUser?.id && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" className={primary} disabled={sending} onClick={() => decide(run.id, 'approve')}>Approve</button>
+                    <button type="button" className={secondary} disabled={sending} onClick={() => decide(run.id, 'reject')}>Reject</button>
+                  </div>
+                )}
                 {run.error && <p className="text-xs text-red-600 dark:text-red-400 break-words">{run.error}</p>}
                 {run.logTail && (
                   <details className="mt-1">

@@ -13,6 +13,7 @@ export interface MaintenanceRun {
   status: string;
   dryRun: boolean;
   awaitingApproval: boolean;
+  requestedBy: string | null;
   startedAt: string | null;
   durationSeconds: number | null;
   exitCode: number | null;
@@ -48,6 +49,7 @@ export function maintenanceRuns(commands: readonly unknown[]): MaintenanceRun[] 
         status: String(c.status),
         dryRun: asObject(c.command_params).dry_run === true,
         awaitingApproval: c.status === 'pending' && c.approval_required === true && !c.approved_by,
+        requestedBy: text(c.requested_by),
         startedAt: text(result.started_at) ?? text(c.created_at),
         durationSeconds: num(result.duration_s),
         exitCode: num(result.exit_code),
