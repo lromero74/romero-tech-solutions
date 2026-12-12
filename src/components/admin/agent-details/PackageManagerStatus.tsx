@@ -286,7 +286,7 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
               </p>
               {actionableOutdated.length > 0 && (
                 <div className="mt-2 max-h-72 overflow-auto">
-                  <MaintenanceWindowPointer agent={agent} managers={actionableOutdated.map((p: any) => p.package_manager)} />
+                  <MaintenanceWindowPointer agent={agent} managers={actionableOutdated.map((p: { package_manager: string }) => p.package_manager)} />
                   {/* Per-manager "Update all" buttons, aggregated from
                       the actionable (post-optimistic-filter,
                       non-system-managed) set so we hide the button
