@@ -3,6 +3,7 @@ import { Monitor, Server, Laptop, Smartphone, Circle, AlertTriangle, Activity, P
 import { themeClasses } from '../../contexts/ThemeContext';
 import { usePermission } from '../../hooks/usePermission';
 import { agentService, AgentDevice } from '../../services/agentService';
+import { usePolledValue } from '../../hooks/admin/usePolledValue';
 import { filterAndSortAgents, compareSemverDesc } from '../../hooks/admin/useAgentFiltering';
 import NativeRemoteControlClient, { type NativeRemoteControlClientHandle } from './NativeRemoteControlClient';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
@@ -20,6 +21,9 @@ interface AgentDashboardProps {
   onCreateRegistrationToken?: () => void;
   onViewBusiness?: (businessId: string) => void;
 }
+
+// Stable reference so usePolledValue's effect doesn't re-run each render.
+const fetchLatestAgentVersion = () => agentService.getLatestAgentVersion();
 
 // formatAgentOS produces the user-facing OS label for an agent row.
 // Prefers os_version when it already carries a marketing name
@@ -336,17 +340,13 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
     loadAgents();
   }, [loadAgents]);
 
-  // Fetch the latest published agent version once on mount. The
-  // value rarely changes and a stale read just means an agent that
-  // was outdated 30 minutes ago might briefly look up-to-date — both
-  // caller and server treat the badge as advisory, not authoritative.
+  // Latest published agent version: fetched on mount, every 5 min while the
+  // tab is visible, and when the tab/window regains focus (throttled 30 s).
+  // A failed fetch (null) never erases a previously known good value.
+  const polledLatestVersion = usePolledValue<string>(fetchLatestAgentVersion);
   useEffect(() => {
-    let cancelled = false;
-    agentService.getLatestAgentVersion().then((v) => {
-      if (!cancelled) setLatestAgentVersion(v);
-    });
-    return () => { cancelled = true; };
-  }, []);
+    if (polledLatestVersion) setLatestAgentVersion(polledLatestVersion);
+  }, [polledLatestVersion]);
 
   // isAgentOutdated returns true when we know both sides of the
   // comparison and the agent's reported version is lexicographically
