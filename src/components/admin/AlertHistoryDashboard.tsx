@@ -556,9 +556,9 @@ const AlertHistoryDashboard: React.FC<AlertHistoryDashboardProps> = ({ onNavigat
 
       {onNavigateToConfiguration && (
         <p data-testid="alert-config-hint" className={`mb-4 text-sm ${themeClasses.text.tertiary}`}>
-          Alert rules are configured in{' '}
+          Alert rules and incident settings are configured in{' '}
           <button type="button" onClick={onNavigateToConfiguration} className="underline text-blue-600 dark:text-blue-400 min-h-[40px]">
-            Alert Configuration
+            Alert Configurations
           </button>
           .
         </p>

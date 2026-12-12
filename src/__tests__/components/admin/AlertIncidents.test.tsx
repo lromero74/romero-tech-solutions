@@ -47,8 +47,8 @@ test('viewer sees incidents but no action buttons or settings controls', async (
   expect(screen.getByTestId('incident-status')).toHaveTextContent('Open');
   expect(screen.queryByText('Acknowledge')).toBeNull();
   expect(screen.queryByText('Resolve')).toBeNull();
-  expect(screen.queryByText('Turn on')).toBeNull();
-  expect(await screen.findByTestId('incident-enabled')).toHaveTextContent('Off');
+  expect(screen.queryByTestId('incident-settings')).toBeNull();
+  expect(api.get).not.toHaveBeenCalledWith('/admin/alert-incidents/settings');
 });
 
 test('empty state and error state', async () => {
@@ -101,12 +101,4 @@ test('notes render as text (no HTML injection) and can be added; blank is blocke
   fireEvent.change(screen.getByLabelText('Add note'), { target: { value: ' called client ' } });
   fireEvent.click(screen.getByText('Add note'));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith('/admin/alert-incidents/i1/notes', { note: 'called client' }));
-});
-
-test('manager can toggle automation on via the settings endpoint', async () => {
-  perms(true, true);
-  render(<AlertIncidents />);
-  fireEvent.click(await screen.findByText('Turn on'));
-  await waitFor(() => expect(api.put).toHaveBeenCalledWith('/admin/alert-incidents/settings', { ...settings, enabled: true }));
-  await waitFor(() => expect(screen.getByTestId('incident-enabled')).toHaveTextContent('On'));
 });

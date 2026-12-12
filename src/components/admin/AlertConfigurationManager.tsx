@@ -4,6 +4,7 @@ import { themeClasses } from '../../contexts/ThemeContext';
 import AlertConfigurationEditorModal from './AlertConfigurationEditorModal';
 import api from '../../services/apiService';
 import AlertRuleSwitches from './AlertRuleSwitches';
+import AlertIncidentSettings from './AlertIncidentSettings';
 
 interface AlertConfiguration {
   id: number;
@@ -319,6 +320,7 @@ const AlertConfigurationList: React.FC = () => {
 const AlertConfigurationManager: React.FC = () => (
   <div>
     <AlertRuleSwitches />
+    <AlertIncidentSettings />
     <AlertConfigurationList />
   </div>
 );
