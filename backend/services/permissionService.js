@@ -157,6 +157,29 @@ class PermissionService {
   }
 
   /**
+   * How many active employees hold a permission, resolved as checkPermission does:
+   * an explicit grant on an active role, or the executive role.
+   * @param {string} permissionKey
+   * @returns {Promise<number>}
+   */
+  async countEmployeesWithPermission(permissionKey) {
+    const result = await query(`
+      SELECT COUNT(DISTINCT e.id) as count
+      FROM employees e
+      JOIN employee_roles er ON er.employee_id = e.id
+      JOIN roles r ON r.id = er.role_id AND r.is_active = true
+      WHERE e.is_active = true
+        AND (r.name = 'executive' OR EXISTS (
+          SELECT 1 FROM role_permissions rp
+          JOIN permissions p ON p.id = rp.permission_id
+          WHERE rp.role_id = r.id AND rp.is_granted = true
+            AND p.permission_key = $1 AND p.is_active = true
+        ))
+    `, [permissionKey]);
+    return parseInt(result.rows[0].count, 10);
+  }
+
+  /**
    * Get all permissions for an employee (explicit permissions only)
    * @param {string} employeeId - Employee UUID
    * @returns {Promise<string[]>} - Array of permission keys

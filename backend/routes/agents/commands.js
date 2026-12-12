@@ -3,7 +3,7 @@ import { logger } from '../../utils/logger.js';
 import { v4 as uuidv4 } from 'uuid';
 import { query } from '../../config/database.js';
 import { authenticateAgent, requireAgentMatch } from '../../middleware/agentAuthMiddleware.js';
-import { authMiddleware } from '../../middleware/authMiddleware.js';
+import { authMiddleware, requireEmployee } from '../../middleware/authMiddleware.js';
 import { websocketService } from '../../services/websocketService.js';
 import { policySchedulerService } from '../../services/policySchedulerService.js';
 import {
@@ -14,8 +14,21 @@ import {
 } from '../../utils/agentCommandPayloads.cjs';
 import { validatePackageNames } from '../../utils/packageNames.js';
 import { assertUpdateAllowed, blockedResponseBody } from '../../utils/updateRules.js';
+import { MAINTENANCE_COMMAND, hideFromClients } from '../../utils/maintenanceWindow.js';
+import { expireStaleCommands, requestMaintenanceRun, decideCommand } from '../../services/hostMaintenanceService.js';
 
 const router = express.Router();
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Expiry is housekeeping: a failure must never stop commands being listed or delivered. */
+async function expireQuietly(deviceId) {
+  try {
+    await expireStaleCommands(deviceId);
+  } catch (error) {
+    logger.warn('Command expiry failed:', error.message);
+  }
+}
 
 /**
  * List Commands for Agent (Admin View)
@@ -50,6 +63,8 @@ router.get('/:agent_id/commands/list', authMiddleware, async (req, res) => {
         code: 'AGENT_NOT_FOUND'
       });
     }
+
+    await expireQuietly(agent_id);
 
     // Build query for commands
     let queryText = `
@@ -89,11 +104,13 @@ router.get('/:agent_id/commands/list', authMiddleware, async (req, res) => {
 
     const commandsResult = await query(queryText, params);
 
+    const commands = isEmployee ? commandsResult.rows : hideFromClients(commandsResult.rows);
+
     res.json({
       success: true,
       data: {
-        commands: commandsResult.rows,
-        count: commandsResult.rows.length
+        commands,
+        count: commands.length
       }
     });
 
@@ -117,12 +134,15 @@ router.get('/:agent_id/commands', authenticateAgent, requireAgentMatch, async (r
   try {
     const { agent_id } = req.params;
 
-    // Fetch pending commands
+    await expireQuietly(agent_id);
+
+    // Fetch pending commands. One that needs a second person is held until approved.
     const commandsResult = await query(
       `SELECT id, command_type, command_params, requested_by, created_at
        FROM agent_commands
        WHERE agent_device_id = $1
          AND status = 'pending'
+         AND (approval_required IS NOT TRUE OR approved_by IS NOT NULL)
        ORDER BY created_at ASC
        LIMIT 10`,
       [agent_id]
@@ -447,6 +467,17 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
       });
     }
 
+    // Host maintenance window: staff only, its own permission, approval decided by the host.
+    if (command_type === MAINTENANCE_COMMAND) {
+      if (!isEmployee) {
+        return res.status(403).json({ success: false, message: 'Permission denied', code: 'PERMISSION_DENIED' });
+      }
+      const outcome = await requestMaintenanceRun({
+        deviceId: agent_id, params: command_params, employeeId: req.user.id
+      });
+      return res.status(outcome.status).json(outcome.body);
+    }
+
     // update_packages: package names end up in argv of a root/SYSTEM agent
     // process. Validate at enqueue time (the agent re-validates too) and never
     // store names that were not validated.
@@ -545,5 +576,32 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
     });
   }
 });
+
+/**
+ * Second-person decision on a command waiting for approval.
+ * POST /api/agents/:agent_id/commands/:command_id/(approve|reject)
+ */
+const decisionHandler = (decision) => async (req, res) => {
+  try {
+    const { agent_id, command_id } = req.params;
+    if (!UUID_RE.test(agent_id) || !UUID_RE.test(command_id)) {
+      return res.status(400).json({ success: false, message: 'Invalid id', code: 'INVALID_ID' });
+    }
+    const outcome = await decideCommand({
+      deviceId: agent_id,
+      commandId: command_id,
+      employeeId: req.user.id,
+      decision,
+      reason: req.body?.reason
+    });
+    return res.status(outcome.status).json(outcome.body);
+  } catch (error) {
+    logger.error(`Command ${decision} error:`, error);
+    return res.status(500).json({ success: false, message: `Failed to ${decision} command` });
+  }
+};
+
+router.post('/:agent_id/commands/:command_id/approve', authMiddleware, requireEmployee, decisionHandler('approve'));
+router.post('/:agent_id/commands/:command_id/reject', authMiddleware, requireEmployee, decisionHandler('reject'));
 
 export default router;
