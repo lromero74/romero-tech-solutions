@@ -80,7 +80,7 @@ router.post(
       await query(
         `INSERT INTO agent_commands (
            id, agent_device_id, command_type, command_params,
-           status, requested_by, approved_by, requires_approval
+           status, requested_by, approved_by, approval_required
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
           commandId,

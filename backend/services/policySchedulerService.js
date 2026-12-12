@@ -341,7 +341,7 @@ class PolicySchedulerService {
           status,
           requested_by,
           approved_by,
-          requires_approval
+          approval_required
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
           commandId,
@@ -363,11 +363,11 @@ class PolicySchedulerService {
           policy_id,
           agent_device_id,
           script_id,
-          trigger_type,
+          execution_type,
           status,
           started_at,
           triggered_by_employee_id,
-          agent_command_id
+          raw_output
         ) VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, $8)`,
         [
           executionId,
@@ -377,7 +377,8 @@ class PolicySchedulerService {
           triggerType,
           'running',
           triggeredByEmployeeId,
-          commandId
+          // The table has no command column; this is how the result finds its row.
+          JSON.stringify({ agent_command_id: commandId })
         ]
       );
 
@@ -430,9 +431,9 @@ class PolicySchedulerService {
         `UPDATE policy_execution_history
          SET status = $2,
              completed_at = NOW(),
-             result = $3,
+             raw_output = raw_output || jsonb_build_object('result', $3::jsonb),
              error_message = $4
-         WHERE agent_command_id = $1`,
+         WHERE raw_output->>'agent_command_id' = $1`,
         [
           commandId,
           status,
