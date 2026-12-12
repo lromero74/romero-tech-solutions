@@ -19,11 +19,9 @@ export interface Incident {
   assignee_last_name?: string | null;
 }
 interface IncidentNote { id: string; note: string; is_system: boolean; created_at: string; author_first_name?: string | null; author_last_name?: string | null }
-interface Settings { enabled: boolean; minSeverity: string; dedupeHours: number }
 interface Envelope<T> { success: boolean; data?: T; message?: string; errors?: string[] }
 
 export const NOTE_MAX = 2000;
-const SEVERITIES = ['critical', 'high', 'medium', 'warning', 'low'];
 const FILTERS: Array<{ value: string; label: string }> = [
   { value: '', label: 'All' }, { value: 'open', label: 'Open' },
   { value: 'acknowledged', label: 'Acknowledged' }, { value: 'resolved', label: 'Resolved' },
@@ -41,7 +39,6 @@ const AlertIncidents: React.FC = () => {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [settings, setSettings] = useState<Settings | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [notes, setNotes] = useState<IncidentNote[]>([]);
   const [noteText, setNoteText] = useState('');
@@ -58,11 +55,6 @@ const AlertIncidents: React.FC = () => {
   }, [status]);
 
   useEffect(() => { if (canView) void load(); }, [canView, load]);
-  useEffect(() => {
-    if (!canView) return;
-    apiService.get<Envelope<Settings>>('/admin/alert-incidents/settings')
-      .then((r) => setSettings(r.data || null)).catch(() => setSettings(null));
-  }, [canView]);
 
   const loadNotes = useCallback(async (id: string) => {
     try {
@@ -80,15 +72,6 @@ const AlertIncidents: React.FC = () => {
     finally { setBusy(false); }
   };
   const base = (id: string) => `/admin/alert-incidents/${encodeURIComponent(id)}`;
-
-  const toggleSetting = () => settings && act(async () => {
-    const res = await apiService.put<Envelope<Settings>>('/admin/alert-incidents/settings', { ...settings, enabled: !settings.enabled });
-    if (res.data) setSettings(res.data);
-  });
-  const changeSetting = (patch: Partial<Settings>) => settings && act(async () => {
-    const res = await apiService.put<Envelope<Settings>>('/admin/alert-incidents/settings', { ...settings, ...patch });
-    if (res.data) setSettings(res.data);
-  });
 
   const toggleOpen = (id: string) => {
     if (openId === id) { setOpenId(null); return; }
@@ -120,26 +103,6 @@ const AlertIncidents: React.FC = () => {
       <p className={`text-xs mb-3 ${themeClasses.text.tertiary}`}>
         Internal only: incidents group serious monitoring alerts for staff follow-up. They are not service requests and are never shown to or billed to clients.
       </p>
-
-      {settings && (
-        <div data-testid="incident-settings" className={`flex flex-wrap items-center gap-3 mb-3 text-sm ${themeClasses.text.secondary}`}>
-          <span>Automatic incidents: <strong data-testid="incident-enabled">{settings.enabled ? 'On' : 'Off'}</strong></span>
-          {canManage && (
-            <>
-              <button type="button" className={btn} disabled={busy} onClick={toggleSetting}>
-                {settings.enabled ? 'Turn off' : 'Turn on'}
-              </button>
-              <label>Min severity{' '}
-                <select aria-label="Minimum severity" value={settings.minSeverity} disabled={busy}
-                  onChange={(e) => void changeSetting({ minSeverity: e.target.value })}
-                  className={`px-2 py-2 rounded border ${themeClasses.border.primary} ${themeClasses.bg.primary} ${themeClasses.text.primary}`}>
-                  {SEVERITIES.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </label>
-            </>
-          )}
-        </div>
-      )}
 
       {error && <p role="alert" className={`text-sm mb-2 ${themeClasses.text.error}`}>{error}</p>}
       {loading && <p className={`text-sm ${themeClasses.text.tertiary}`}>Loading incidents...</p>}
