@@ -337,3 +337,46 @@ test('device list and detail: staff see the window facts, clients do not', { ski
     assert.ok(!Object.keys(client).some((k) => /maintenance/i.test(k)), path);
   }
 });
+
+test('pickup cannot resurrect a run that is being rejected at the same moment', { skip }, async () => {
+  await insert({ approved_by: MANAGER });
+  const other = new pg.Client({ host: '127.0.0.1', port: Number(PORT), user: USER, database: DB });
+  await other.connect();
+  try {
+    await other.query('BEGIN');
+    await other.query("UPDATE agent_commands SET status = 'cancelled' WHERE id = $1", [E('c1')]);
+    const polling = pickup();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await other.query('COMMIT');
+    assert.deepEqual(await polling, []);
+    assert.equal((await rows())[0].status, 'cancelled');
+  } finally {
+    await other.end();
+  }
+});
+
+test('pickup never delivers an over-age run, even when expiry itself fails', { skip }, async () => {
+  await insert({ approved_by: EXEC, created_at: ago(31) });
+  await db.query(`
+    CREATE FUNCTION no_cancel() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'expiry broken'; END $$;
+    CREATE TRIGGER no_cancel BEFORE UPDATE ON agent_commands FOR EACH ROW
+      WHEN (NEW.status = 'cancelled') EXECUTE FUNCTION no_cancel();`);
+  const warn = mock.method(console, 'warn', () => {});
+  const error = mock.method(console, 'error', () => {});
+  try {
+    assert.deepEqual(await pickup(), []);
+    assert.equal((await rows())[0].status, 'pending');
+  } finally {
+    warn.mock.restore();
+    error.mock.restore();
+    await db.query('DROP TRIGGER no_cancel ON agent_commands; DROP FUNCTION no_cancel();');
+  }
+});
+
+test('pickup delivers oldest first and marks exactly what it returns', { skip }, async () => {
+  await insert({ command_type: 'reboot_host', created_at: ago(5) });
+  await insert({ id: E('c2'), command_type: 'run_diagnostics', created_at: ago(10) });
+  assert.deepEqual((await pickup()).map((c) => c.command_type), ['run_diagnostics', 'reboot_host']);
+  assert.ok((await rows()).every((r) => r.status === 'delivered' && r.delivered_at));
+  assert.deepEqual(await pickup(), []);
+});

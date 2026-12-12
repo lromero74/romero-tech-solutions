@@ -14,7 +14,7 @@ import {
 } from '../../utils/agentCommandPayloads.cjs';
 import { validatePackageNames } from '../../utils/packageNames.js';
 import { assertUpdateAllowed, blockedResponseBody } from '../../utils/updateRules.js';
-import { MAINTENANCE_COMMAND, hideFromClients } from '../../utils/maintenanceWindow.js';
+import { MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES, hideFromClients } from '../../utils/maintenanceWindow.js';
 import { expireStaleCommands, requestMaintenanceRun, decideCommand } from '../../services/hostMaintenanceService.js';
 
 const router = express.Router();
@@ -136,28 +136,28 @@ router.get('/:agent_id/commands', authenticateAgent, requireAgentMatch, async (r
 
     await expireQuietly(agent_id);
 
-    // Fetch pending commands. One that needs a second person is held until approved.
+    // Claim in one statement, so a command rejected or expired at the same moment cannot be
+    // flipped back to delivered. One that needs a second person is held until approved, and an
+    // over-age maintenance run is never handed out even if the expiry above failed.
     const commandsResult = await query(
-      `SELECT id, command_type, command_params, requested_by, created_at
-       FROM agent_commands
-       WHERE agent_device_id = $1
-         AND status = 'pending'
-         AND (approval_required IS NOT TRUE OR approved_by IS NOT NULL)
-       ORDER BY created_at ASC
-       LIMIT 10`,
-      [agent_id]
+      `UPDATE agent_commands
+       SET status = 'delivered', delivered_at = NOW()
+       WHERE id IN (
+         SELECT id FROM agent_commands
+         WHERE agent_device_id = $1
+           AND status = 'pending'
+           AND (approval_required IS NOT TRUE OR approved_by IS NOT NULL)
+           AND (command_type <> $2
+                OR COALESCE(approved_at, created_at) >= NOW() - make_interval(mins => $3))
+         ORDER BY created_at ASC
+         LIMIT 10
+         FOR UPDATE SKIP LOCKED
+       )
+       RETURNING id, command_type, command_params, requested_by, created_at`,
+      [agent_id, MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES]
     );
-
-    // Mark commands as delivered
-    if (commandsResult.rows.length > 0) {
-      const commandIds = commandsResult.rows.map(c => c.id);
-      await query(
-        `UPDATE agent_commands
-         SET status = 'delivered', delivered_at = NOW()
-         WHERE id = ANY($1)`,
-        [commandIds]
-      );
-    }
+    // RETURNING has no guaranteed order.
+    commandsResult.rows.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 
     res.json({
       success: true,
