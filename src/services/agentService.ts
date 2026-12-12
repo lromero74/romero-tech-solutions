@@ -48,6 +48,10 @@ export interface AgentDevice {
   blockedUpdateManagers?: string[];
   updateBlockHint?: string | null;
   containersDetected?: boolean | null;
+  // Host-declared maintenance window facts (staff-only; never sent to clients).
+  maintenanceWindowAvailable?: boolean | null;
+  maintenanceWindowDryRun?: boolean | null;
+  maintenanceWindowRequiresApproval?: boolean | null;
   // Pending action commands (install_update, reboot_host) currently in
   // pending/delivered/executing status. Surfaced in the GET /api/agents
   // list response so the dashboard's "Update in progress" / "Reboot
@@ -629,6 +633,20 @@ class AgentService {
    * Save per-device package update rules (blocked package managers + hint).
    * Requires modify.device_update_rules.enable; server validates and audits.
    */
+  /**
+   * Run (or preview) the maintenance procedure the host owner declared on the device.
+   * The server only ever receives the dry_run flag: never a command line.
+   */
+  async runMaintenanceWindow(
+    agentId: string,
+    options: { dryRun: boolean }
+  ): Promise<ApiResponse<{ command_id: string; status: string }>> {
+    return apiService.post(`/agents/${agentId}/commands`, {
+      command_type: 'run_maintenance_window',
+      command_params: { dry_run: options.dryRun },
+    });
+  }
+
   async updateDeviceUpdateRules(
     agentId: string,
     rules: { blocked_update_managers: string[]; update_block_hint: string | null }
