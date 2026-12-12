@@ -6,6 +6,7 @@ import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageConte
 import { UpdatePackageDialog } from './UpdatePackageDialog';
 import { ChangelogDialog } from './ChangelogDialog';
 import { isManagerBlocked, BLOCKED_TOOLTIP } from './updateRulesUtils';
+import { MaintenanceWindowPointer } from './MaintenanceWindowPointer';
 
 // Human-readable labels for the system-updater identifiers the agent
 // reports on system-managed (vendor-owned) packages. Lets us render a
@@ -285,6 +286,7 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
               </p>
               {actionableOutdated.length > 0 && (
                 <div className="mt-2 max-h-72 overflow-auto">
+                  <MaintenanceWindowPointer agent={agent} managers={actionableOutdated.map((p: { package_manager: string }) => p.package_manager)} />
                   {/* Per-manager "Update all" buttons, aggregated from
                       the actionable (post-optimistic-filter,
                       non-system-managed) set so we hide the button

@@ -6,6 +6,7 @@ import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageConte
 import { UpdatePackageDialog } from './UpdatePackageDialog';
 import { isManagerBlocked, BLOCKED_TOOLTIP } from './updateRulesUtils';
 import { ChangelogDialog } from './ChangelogDialog';
+import { MaintenanceWindowPointer } from './MaintenanceWindowPointer';
 import { agentService } from '../../../services/agentService';
 import {
   formatElapsed,
@@ -425,6 +426,7 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
           </button>
           {tableOpen && (
             <div className="p-3 bg-blue-50 dark:bg-blue-900/20 max-h-96 overflow-auto">
+              <MaintenanceWindowPointer agent={agent} managers={updatableManagers.map((m) => managerAlias[m])} />
               {agentId && updatableManagers.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-2">
                   {updatableManagers.map(mgr => (
