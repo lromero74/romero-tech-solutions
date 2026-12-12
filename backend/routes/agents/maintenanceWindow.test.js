@@ -380,3 +380,31 @@ test('pickup delivers oldest first and marks exactly what it returns', { skip },
   assert.ok((await rows()).every((r) => r.status === 'delivered' && r.delivered_at));
   assert.deepEqual(await pickup(), []);
 });
+
+test('combined route: the allow-list leaves maintenance runs and their approval intact', { skip }, async () => {
+  await setApproval();
+  const client = await request({ user: { id: E('f1'), role: 'client', userType: 'client', business_id: E('b1') } });
+  assert.equal(client.status, 403);
+  assert.equal(client.body.code, 'PERMISSION_DENIED');
+  const staff = await request({ user: { id: EXEC, role: 'executive', userType: 'employee' } });
+  assert.equal(staff.status, 200);
+  assert.equal((await decide('approve', staff.body.data.command_id)).status, 200);
+  assert.equal((await pickup()).length, 1);
+});
+
+test('migration 111: executive, manager and technician can send commands; others cannot', { skip }, async () => {
+  const sql = readFileSync(new URL('../../migrations/111_send_agent_commands_grants.sql', import.meta.url), 'utf8');
+  await db.query("INSERT INTO roles (name, display_name) VALUES ('sales', 'Sales')");
+  await db.query(sql);
+  await db.query(sql); // idempotent
+  const { permissionService } = await import('../../services/permissionService.js');
+  const can = async (id, role) => {
+    await db.query('INSERT INTO employees (id) VALUES ($1)', [id]);
+    await db.query('INSERT INTO employee_roles SELECT $1, id FROM roles WHERE name = $2', [id, role]);
+    return permissionService.checkPermission(id, 'send.agent_commands.enable', { skipAuditLog: true });
+  };
+  assert.equal(await can(E('a1'), 'executive'), true);
+  assert.equal(await can(E('a2'), 'manager'), true);
+  assert.equal(await can(E('a3'), 'technician'), true);
+  assert.equal(await can(E('a4'), 'sales'), false);
+});

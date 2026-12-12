@@ -10,13 +10,13 @@ import { sanitizeHint, UpdateRuleError } from '../utils/updateRules.js';
 import {
   MAINTENANCE_COMMAND,
   MAINTENANCE_PERMISSION,
-  COMMAND_PERMISSION,
   APPROVAL_EXPIRY_HOURS,
   PICKUP_EXPIRY_MINUTES,
   RESULT_EXPIRY_MINUTES,
   isValidRunParams,
   withMaintenanceWindow,
 } from '../utils/maintenanceWindow.js';
+import { SEND_COMMANDS_PERMISSION } from '../utils/commandPolicy.js';
 
 const refuse = (status, code, message) => ({ status, body: { success: false, code, message } });
 const busy = () =>
@@ -137,7 +137,8 @@ export async function decideCommand({ deviceId, commandId, employeeId, decision,
   if (!command) return refuse(404, 'COMMAND_NOT_FOUND', 'Command not found');
 
   const isMaintenance = command.command_type === MAINTENANCE_COMMAND;
-  const permission = isMaintenance ? MAINTENANCE_PERMISSION : COMMAND_PERMISSION;
+  // Approving any other command type needs what sending it needs.
+  const permission = isMaintenance ? MAINTENANCE_PERMISSION : SEND_COMMANDS_PERMISSION;
   if (!(await permissionService.checkPermission(employeeId, permission))) {
     return refuse(403, 'PERMISSION_DENIED', 'Permission denied');
   }

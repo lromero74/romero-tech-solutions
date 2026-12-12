@@ -8,8 +8,6 @@ import { sanitizeBool } from './rdpReady.js';
 
 export const MAINTENANCE_COMMAND = 'run_maintenance_window';
 export const MAINTENANCE_PERMISSION = 'execute.maintenance_window.enable';
-/** Approving any other command type that waits for approval needs this. */
-export const COMMAND_PERMISSION = 'send.agent_commands.enable';
 
 export const APPROVAL_EXPIRY_HOURS = 24;
 /** An approved run the host never picked up must not fire later at a time nobody chose. */
