@@ -3,6 +3,7 @@ import { AlertTriangle, Plus, Edit2, Power, Settings as SettingsIcon, TrendingUp
 import { themeClasses } from '../../contexts/ThemeContext';
 import AlertConfigurationEditorModal from './AlertConfigurationEditorModal';
 import api from '../../services/apiService';
+import AlertRuleSwitches from './AlertRuleSwitches';
 
 interface AlertConfiguration {
   id: number;
@@ -29,7 +30,7 @@ let cachedConfigurations: AlertConfiguration[] | null = null;
 let cacheTimestamp: number | null = null;
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 
-const AlertConfigurationManager: React.FC = () => {
+const AlertConfigurationList: React.FC = () => {
   const [configurations, setConfigurations] = useState<AlertConfiguration[]>(cachedConfigurations || []);
   const [loading, setLoading] = useState(!cachedConfigurations);
   const [error, setError] = useState<string | null>(null);
@@ -313,5 +314,13 @@ const AlertConfigurationManager: React.FC = () => {
     </div>
   );
 };
+
+// Automatic alert rule switches (backup/certificate, statistical thresholds, escalation) live here, not on Alert History.
+const AlertConfigurationManager: React.FC = () => (
+  <div>
+    <AlertRuleSwitches />
+    <AlertConfigurationList />
+  </div>
+);
 
 export default AlertConfigurationManager;

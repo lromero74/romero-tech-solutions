@@ -1287,7 +1287,7 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
         return <AlertConfigurationManager />;
 
       case 'alert-history':
-        return <AlertHistoryDashboard onNavigateToAgent={onNavigateToAgentFromAlert} />;
+        return <AlertHistoryDashboard onNavigateToAgent={onNavigateToAgentFromAlert} onNavigateToConfiguration={() => onViewChange?.('alert-configurations')} />;
 
       case 'alert-subscriptions':
         // Show full admin view if user can view all subscriptions, otherwise self-service view

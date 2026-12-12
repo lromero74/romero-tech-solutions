@@ -6,9 +6,9 @@ import AlertListItem from '../shared/AlertListItem';
 import AlertLayoutSwitcher from '../shared/AlertLayoutSwitcher';
 import { useAlertLayout } from '../../hooks/useAlertLayout';
 import AlertIncidents from './AlertIncidents';
-import AlertRuleSwitches from './AlertRuleSwitches';
 
 interface AlertHistoryDashboardProps {
+  onNavigateToConfiguration?: () => void;
   onNavigateToAgent?: (context: {
     agentId: string;
     resource: 'cpu' | 'memory' | 'disk';
@@ -58,7 +58,7 @@ let cachedStats: AlertStats | null = null;
 let cacheTimestamp: number | null = null;
 const CACHE_DURATION = 30 * 1000; // 30 seconds (shorter for real-time alert data)
 
-const AlertHistoryDashboard: React.FC<AlertHistoryDashboardProps> = ({ onNavigateToAgent }) => {
+const AlertHistoryDashboard: React.FC<AlertHistoryDashboardProps> = ({ onNavigateToAgent, onNavigateToConfiguration }) => {
   const [alerts, setAlerts] = useState<AlertHistoryItem[]>(cachedAlerts || []);
   const [stats, setStats] = useState<AlertStats | null>(cachedStats);
   const [loading, setLoading] = useState(!cachedAlerts);
@@ -554,7 +554,15 @@ const AlertHistoryDashboard: React.FC<AlertHistoryDashboardProps> = ({ onNavigat
         </div>
       )}
 
-      <AlertRuleSwitches />
+      {onNavigateToConfiguration && (
+        <p data-testid="alert-config-hint" className={`mb-4 text-sm ${themeClasses.text.tertiary}`}>
+          Alert rules are configured in{' '}
+          <button type="button" onClick={onNavigateToConfiguration} className="underline text-blue-600 dark:text-blue-400 min-h-[40px]">
+            Alert Configuration
+          </button>
+          .
+        </p>
+      )}
       <AlertIncidents />
     </div>
   );
