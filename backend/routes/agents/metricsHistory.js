@@ -5,6 +5,15 @@ import {
   MAX_RANGE_POINTS,
 } from '../../utils/metricsRange.js';
 
+// Temperature columns for the aggregated (date_bin) queries; raw mode gets them through SELECT *.
+// MAX keeps each bucket's peak so spikes survive.
+// NULLIF: ingest stores 0 when a host reports no temperature; report that as missing.
+const AGGREGATED_TEMPERATURE_COLUMNS = `
+          MAX(NULLIF(highest_temperature_c, 0)) AS highest_temperature_c,
+          MAX(NULLIF(cpu_temperature_c, 0)) AS cpu_temperature_c,
+          MAX(NULLIF(gpu_temperature_c, 0)) AS gpu_temperature_c,
+          MAX(NULLIF(motherboard_temperature_c, 0)) AS motherboard_temperature_c`;
+
 /**
  * Handler factory for GET /api/agents/:agent_id/metrics/history.
  * Dependencies are injected so the handler is unit-testable without a database.
@@ -68,8 +77,8 @@ export function createMetricsHistoryHandler({ query, logger }) {
       }
 
       // Fetch metrics history with intelligent aggregation
-      // Only select columns needed for charts (cpu_percent, memory_percent, disk_percent)
-      // This reduces payload from 70+ columns to just 4 columns
+      // Only select columns needed for charts (usage percentages and temperatures)
+      // This reduces payload from 70+ columns to a handful
       let metricsQuery;
 
       if (aggregationInterval) {
@@ -79,7 +88,7 @@ export function createMetricsHistoryHandler({ query, logger }) {
             date_bin('${aggregationInterval}'::interval, collected_at, TIMESTAMP '2000-01-01') as collected_at,
             ROUND(AVG(cpu_percent)::numeric, 2) as cpu_percent,
             ROUND(AVG(memory_percent)::numeric, 2) as memory_percent,
-            ROUND(AVG(disk_percent)::numeric, 2) as disk_percent
+            ROUND(AVG(disk_percent)::numeric, 2) as disk_percent,${AGGREGATED_TEMPERATURE_COLUMNS}
           FROM agent_metrics
           WHERE agent_device_id = $1
             AND collected_at >= NOW() - INTERVAL '${hoursInt} hours'
@@ -210,7 +219,7 @@ export function createMetricsHistoryHandler({ query, logger }) {
           date_bin('${interval}'::interval, collected_at, TIMESTAMP '2000-01-01') AS collected_at,
           ROUND(AVG(cpu_percent)::numeric, 2) AS cpu_percent,
           ROUND(AVG(memory_percent)::numeric, 2) AS memory_percent,
-          ROUND(AVG(disk_percent)::numeric, 2) AS disk_percent
+          ROUND(AVG(disk_percent)::numeric, 2) AS disk_percent,${AGGREGATED_TEMPERATURE_COLUMNS}
         FROM agent_metrics
         WHERE agent_device_id = $1 AND collected_at >= $2::timestamptz AND collected_at < $3::timestamptz
         GROUP BY 1

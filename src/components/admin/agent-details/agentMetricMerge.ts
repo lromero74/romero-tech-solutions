@@ -1,5 +1,12 @@
 import type { AgentMetric } from '../../../services/agentService';
 
+const TEMPERATURE_FIELDS = [
+  'highest_temperature_c',
+  'cpu_temperature_c',
+  'gpu_temperature_c',
+  'motherboard_temperature_c',
+] as const;
+
 /**
  * Coerce numeric fields on a raw metrics row from PostgreSQL into
  * proper JS numbers. Postgres returns DECIMAL columns as strings; the
@@ -12,8 +19,15 @@ import type { AgentMetric } from '../../../services/agentService';
  * goes through mergeAgentMetrics instead).
  */
 export function coerceMetricNumerics<T extends Partial<AgentMetric>>(m: T): T {
+  // Only convert strings: an absent or null temperature must stay that way.
+  const temperatures: Record<string, number> = {};
+  for (const key of TEMPERATURE_FIELDS) {
+    const value: unknown = m[key];
+    if (typeof value === 'string') temperatures[key] = Number(value);
+  }
   return {
     ...m,
+    ...temperatures,
     cpu_percent: Number(m.cpu_percent) || 0,
     memory_percent: Number(m.memory_percent) || 0,
     disk_percent: Number(m.disk_percent) || 0,
