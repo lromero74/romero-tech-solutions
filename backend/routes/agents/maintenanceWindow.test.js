@@ -408,3 +408,19 @@ test('migration 111: executive, manager and technician can send commands; others
   assert.equal(await can(E('a3'), 'technician'), true);
   assert.equal(await can(E('a4'), 'sales'), false);
 });
+
+test('migration 112: technician gets the three automation view keys and nothing more', { skip }, async () => {
+  const keys = ['view.automation_scripts', 'view.automation_policies', 'view.policy_executions',
+    'manage.automation_scripts', 'manage.automation_policies', 'execute.automation_policies'].map((k) => `${k}.enable`);
+  for (const key of keys) {
+    await db.query('INSERT INTO permissions (permission_key, is_active) VALUES ($1, true) ON CONFLICT DO NOTHING', [key]);
+  }
+  const sql = readFileSync(new URL('../../migrations/112_automation_view_grants.sql', import.meta.url), 'utf8');
+  await db.query(sql);
+  await db.query(sql); // idempotent
+  const granted = (await db.query(
+    `SELECT r.name, p.permission_key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+       JOIN permissions p ON p.id = rp.permission_id
+      WHERE rp.is_granted AND p.permission_key ~ 'automation|policy_execution' ORDER BY 2`)).rows;
+  assert.deepEqual(granted, keys.slice(0, 3).sort().map((permission_key) => ({ name: 'technician', permission_key })));
+});

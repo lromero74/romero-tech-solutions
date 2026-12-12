@@ -652,10 +652,11 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
 
   // Load available policies when policies tab is viewed
   useEffect(() => {
-    if (activeTab === 'policies' && agent && availablePolicies.length === 0) {
+    // The automation library and history are staff-only on the server.
+    if (!isClient && activeTab === 'policies' && agent && availablePolicies.length === 0) {
       loadAvailablePolicies();
     }
-  }, [activeTab, agent, availablePolicies.length, loadAvailablePolicies]);
+  }, [isClient, activeTab, agent, availablePolicies.length, loadAvailablePolicies]);
 
   // Load execution history for this agent
   const loadExecutionHistory = useCallback(async () => {
@@ -679,10 +680,10 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
 
   // Load execution history when policies tab is viewed
   useEffect(() => {
-    if (activeTab === 'policies' && executions.length === 0) {
+    if (!isClient && activeTab === 'policies' && executions.length === 0) {
       loadExecutionHistory();
     }
-  }, [activeTab, executions.length, loadExecutionHistory]);
+  }, [isClient, activeTab, executions.length, loadExecutionHistory]);
 
   // Handle policy assignment
   const handleAssignPolicy = async (policyId: string) => {

@@ -2,6 +2,7 @@ import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { query } from '../config/database.js';
 import { authMiddleware, requireEmployee } from '../middleware/authMiddleware.js';
+import { requirePermission } from '../middleware/permissionMiddleware.js';
 import { policySchedulerService } from '../services/policySchedulerService.js';
 
 const router = express.Router();
@@ -10,7 +11,7 @@ const router = express.Router();
  * Get Script Categories
  * GET /api/automation/categories
  */
-router.get('/categories', authMiddleware, async (req, res) => {
+router.get('/categories', authMiddleware, requireEmployee, requirePermission('view.automation_scripts.enable'), async (req, res) => {
   try {
     const result = await query(
       `SELECT * FROM script_categories ORDER BY sort_order ASC`,
@@ -38,7 +39,7 @@ router.get('/categories', authMiddleware, async (req, res) => {
  * List Automation Scripts
  * GET /api/automation/scripts
  */
-router.get('/scripts', authMiddleware, async (req, res) => {
+router.get('/scripts', authMiddleware, requireEmployee, requirePermission('view.automation_scripts.enable'), async (req, res) => {
   try {
     const { category_id, script_type, is_builtin, search } = req.query;
     const isEmployee = req.user.role !== 'customer';
@@ -117,7 +118,7 @@ router.get('/scripts', authMiddleware, async (req, res) => {
  * Get Single Script
  * GET /api/automation/scripts/:script_id
  */
-router.get('/scripts/:script_id', authMiddleware, async (req, res) => {
+router.get('/scripts/:script_id', authMiddleware, requireEmployee, requirePermission('view.automation_scripts.enable'), async (req, res) => {
   try {
     const { script_id } = req.params;
 
@@ -159,7 +160,7 @@ router.get('/scripts/:script_id', authMiddleware, async (req, res) => {
  * Create Automation Script
  * POST /api/automation/scripts
  */
-router.post('/scripts', authMiddleware, requireEmployee, async (req, res) => {
+router.post('/scripts', authMiddleware, requireEmployee, requirePermission('manage.automation_scripts.enable'), async (req, res) => {
   try {
     const {
       script_name,
@@ -237,7 +238,7 @@ router.post('/scripts', authMiddleware, requireEmployee, async (req, res) => {
  * Get Single Automation Policy
  * GET /api/automation/policies/:policy_id
  */
-router.get('/policies/:policy_id', authMiddleware, async (req, res) => {
+router.get('/policies/:policy_id', authMiddleware, requireEmployee, requirePermission('view.automation_policies.enable'), async (req, res) => {
   try {
     const { policy_id } = req.params;
 
@@ -281,7 +282,7 @@ router.get('/policies/:policy_id', authMiddleware, async (req, res) => {
  * List Automation Policies
  * GET /api/automation/policies
  */
-router.get('/policies', authMiddleware, async (req, res) => {
+router.get('/policies', authMiddleware, requireEmployee, requirePermission('view.automation_policies.enable'), async (req, res) => {
   try {
     const { business_id, enabled, policy_type } = req.query;
     const isEmployee = req.user.role !== 'customer';
@@ -352,7 +353,7 @@ router.get('/policies', authMiddleware, async (req, res) => {
  * Create Automation Policy
  * POST /api/automation/policies
  */
-router.post('/policies', authMiddleware, requireEmployee, async (req, res) => {
+router.post('/policies', authMiddleware, requireEmployee, requirePermission('manage.automation_policies.enable'), async (req, res) => {
   try {
     const {
       policy_name,
@@ -423,7 +424,7 @@ router.post('/policies', authMiddleware, requireEmployee, async (req, res) => {
  *
  * Shows all policies assigned to a specific business
  */
-router.get('/businesses/:business_id/policies', authMiddleware, async (req, res) => {
+router.get('/businesses/:business_id/policies', authMiddleware, requireEmployee, requirePermission('view.automation_policies.enable'), async (req, res) => {
   try {
     const { business_id } = req.params;
     const isEmployee = req.user.role !== 'customer';
@@ -502,7 +503,7 @@ router.get('/businesses/:business_id/policies', authMiddleware, async (req, res)
  * Get Policy Assignments
  * GET /api/automation/policies/:policy_id/assignments
  */
-router.get('/policies/:policy_id/assignments', authMiddleware, async (req, res) => {
+router.get('/policies/:policy_id/assignments', authMiddleware, requireEmployee, requirePermission('view.automation_policies.enable'), async (req, res) => {
   try {
     const { policy_id } = req.params;
 
@@ -543,7 +544,7 @@ router.get('/policies/:policy_id/assignments', authMiddleware, async (req, res) 
  * Assign Policy to Agent/Business
  * POST /api/automation/policies/:policy_id/assignments
  */
-router.post('/policies/:policy_id/assignments', authMiddleware, requireEmployee, async (req, res) => {
+router.post('/policies/:policy_id/assignments', authMiddleware, requireEmployee, requirePermission('manage.automation_policies.enable'), requirePermission('execute.automation_policies.enable'), async (req, res) => {
   try {
     const { policy_id } = req.params;
     const { agent_device_id, business_id } = req.body;
@@ -707,7 +708,7 @@ router.post('/policies/:policy_id/assignments', authMiddleware, requireEmployee,
  * Remove Policy Assignment
  * DELETE /api/automation/policies/:policy_id/assignments/:assignment_id
  */
-router.delete('/policies/:policy_id/assignments/:assignment_id', authMiddleware, requireEmployee, async (req, res) => {
+router.delete('/policies/:policy_id/assignments/:assignment_id', authMiddleware, requireEmployee, requirePermission('manage.automation_policies.enable'), async (req, res) => {
   try {
     const { policy_id, assignment_id } = req.params;
 
@@ -755,7 +756,7 @@ router.delete('/policies/:policy_id/assignments/:assignment_id', authMiddleware,
  * Execute Policy Manually
  * POST /api/automation/policies/:policy_id/execute
  */
-router.post('/policies/:policy_id/execute', authMiddleware, requireEmployee, async (req, res) => {
+router.post('/policies/:policy_id/execute', authMiddleware, requireEmployee, requirePermission('execute.automation_policies.enable'), async (req, res) => {
   try {
     const { policy_id } = req.params;
     const employeeId = req.user.id;
@@ -778,7 +779,7 @@ router.post('/policies/:policy_id/execute', authMiddleware, requireEmployee, asy
  * Update Automation Policy
  * PUT /api/automation/policies/:policy_id
  */
-router.put('/policies/:policy_id', authMiddleware, requireEmployee, async (req, res) => {
+router.put('/policies/:policy_id', authMiddleware, requireEmployee, requirePermission('manage.automation_policies.enable'), async (req, res) => {
   try {
     const { policy_id } = req.params;
     const {
@@ -846,7 +847,7 @@ router.put('/policies/:policy_id', authMiddleware, requireEmployee, async (req, 
  * Delete Automation Policy
  * DELETE /api/automation/policies/:policy_id
  */
-router.delete('/policies/:policy_id', authMiddleware, requireEmployee, async (req, res) => {
+router.delete('/policies/:policy_id', authMiddleware, requireEmployee, requirePermission('manage.automation_policies.enable'), async (req, res) => {
   try {
     const { policy_id } = req.params;
 
@@ -879,7 +880,7 @@ router.delete('/policies/:policy_id', authMiddleware, requireEmployee, async (re
  * Get Policy Execution History
  * GET /api/automation/executions
  */
-router.get('/executions', authMiddleware, async (req, res) => {
+router.get('/executions', authMiddleware, requireEmployee, requirePermission('view.policy_executions.enable'), async (req, res) => {
   try {
     const { policy_id, agent_id, status, limit = 100 } = req.query;
     const isEmployee = req.user.role !== 'customer';
