@@ -1,6 +1,7 @@
 import express from 'express';
 import { getPool } from '../config/database.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
+import { requirePermission } from '../middleware/permissionMiddleware.js';
 
 const router = express.Router();
 
@@ -97,7 +98,9 @@ router.get('/served', authMiddleware, async (req, res) => {
 });
 
 // Update service areas
-router.post('/served', authMiddleware, async (req, res) => {
+// Permission check only: it already refuses client accounts, and sales holds this key
+// although requireEmployee does not list that role.
+router.post('/served', authMiddleware, requirePermission('modify.service_locations.enable'), async (req, res) => {
   try {
     const { selections } = req.body;
     const pool = await getPool();
