@@ -188,3 +188,24 @@ test('invalid range is rejected only after the access check (no probing of other
   const out = await run(q, { query: { before: 'garbage' } });
   assert.equal(out.status, 404);
 });
+
+// ---- temperature history (the temperature charts read these from history rows) ----
+const TEMPERATURE_COLUMNS = [
+  'highest_temperature_c', 'cpu_temperature_c', 'gpu_temperature_c', 'motherboard_temperature_c',
+];
+
+for (const [mode, query] of [
+  ['legacy 168h', { hours: '168' }],
+  ['legacy 720h', { hours: '720' }],
+  ['range', { before: '2026-12-01T00:00:00Z', hours: '720' }],
+]) {
+  test(`aggregated history (${mode}) keeps every temperature column`, async () => {
+    const q = makeQuery();
+    await run(q, { query });
+    const data = q.calls.find(c => /date_bin/.test(c.sql));
+    assert.ok(data, 'expected an aggregated query');
+    for (const column of TEMPERATURE_COLUMNS) {
+      assert.match(data.sql, new RegExp(`AS ${column}\\b`), `${column} missing`);
+    }
+  });
+}

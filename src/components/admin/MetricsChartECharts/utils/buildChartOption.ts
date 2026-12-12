@@ -150,12 +150,17 @@ export const buildChartOption = ({
     cumulativeTop += osc.height;
   });
 
+  // Padding so the outer candles are not clipped. Not for a lone candle: with a single time value
+  // ECharts turns the percentage padding into an axis spanning years.
+  const isCandleChart = chartDisplayType === 'candlestick' || chartDisplayType === 'heiken-ashi';
+  const xBoundaryGap = isCandleChart && candlestickData.length > 1 ? ['2%', '2%'] : ['0%', '0%'];
+
   // Build xAxis array dynamically
   const xAxes: any[] = [
     {
       type: 'time',
       gridIndex: 0,
-      boundaryGap: (chartDisplayType === 'candlestick' || chartDisplayType === 'heiken-ashi') ? ['2%', '2%'] : ['0%', '0%'],
+      boundaryGap: xBoundaryGap,
       axisLine: {
         lineStyle: {
           color: isDark ? '#4b5563' : '#d1d5db',
@@ -186,7 +191,7 @@ export const buildChartOption = ({
     xAxes.push({
       type: 'time',
       gridIndex: index + 1,
-      boundaryGap: (chartDisplayType === 'candlestick' || chartDisplayType === 'heiken-ashi') ? ['2%', '2%'] : ['0%', '0%'],
+      boundaryGap: xBoundaryGap,
       axisLine: {
         lineStyle: {
           color: isDark ? '#4b5563' : '#d1d5db',
