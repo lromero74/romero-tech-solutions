@@ -331,6 +331,13 @@ class PolicySchedulerService {
         timeout: policy.timeout_seconds || 300
       };
 
+      // requested_by is required. A scheduled run has no one at the keyboard, so it is
+      // attributed to whoever created the policy.
+      const requestedBy = triggeredByEmployeeId || policy.created_by;
+      if (!requestedBy) {
+        throw new Error(`Policy ${policy.id} has no creator to attribute a scheduled run to`);
+      }
+
       // Insert agent command
       await query(
         `INSERT INTO agent_commands (
@@ -349,8 +356,8 @@ class PolicySchedulerService {
           'run_script',
           JSON.stringify(commandPayload),
           'pending',
-          triggeredByEmployeeId,
-          triggeredByEmployeeId, // Auto-approved for policy execution
+          requestedBy,
+          requestedBy, // Auto-approved for policy execution
           false
         ]
       );

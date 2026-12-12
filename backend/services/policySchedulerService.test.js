@@ -18,7 +18,7 @@ Object.assign(process.env, {
 });
 
 const E = (n) => `00000000-0000-0000-0000-0000000000${n}`;
-const EMPLOYEE = E('e1'), DEVICE = E('d1'), POLICY = E('a1'), SCRIPT = E('a2');
+const EMPLOYEE = E('e1'), CREATOR = E('e2'), DEVICE = E('d1'), POLICY = E('a1'), SCRIPT = E('a2');
 
 let db, scheduler, securityRouter;
 
@@ -32,7 +32,7 @@ const admin = async (sql) => {
 const SCHEMA = `
   CREATE TABLE agent_devices (id uuid PRIMARY KEY, device_name text, business_id uuid, os_type text, soft_delete boolean DEFAULT false);
   CREATE TABLE agent_commands (id uuid PRIMARY KEY, agent_device_id uuid, command_type text, command_params jsonb, status text,
-    requested_by uuid, approval_required boolean DEFAULT false, approved_by uuid, created_at timestamptz DEFAULT now());
+    requested_by uuid NOT NULL, approval_required boolean DEFAULT false, approved_by uuid, created_at timestamptz DEFAULT now());
   CREATE TABLE policy_execution_history (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), policy_id uuid NOT NULL, assignment_id uuid,
     agent_device_id uuid NOT NULL, execution_type varchar(50) DEFAULT 'scheduled', triggered_by_employee_id uuid,
     triggered_by_event varchar(100), script_id uuid, script_parameters jsonb, status varchar(50) NOT NULL,
@@ -67,7 +67,7 @@ beforeEach(async () => {
   await db.query('TRUNCATE agent_commands, policy_execution_history, agent_action_audit');
 });
 
-const policy = { id: POLICY, policy_name: 'p', script_id: SCRIPT, script_content: 'true', timeout_seconds: 60 };
+const policy = { id: POLICY, policy_name: 'p', script_id: SCRIPT, script_content: 'true', timeout_seconds: 60, created_by: CREATOR };
 const one = async (table) => (await db.query(`SELECT * FROM ${table}`)).rows[0];
 /** The condition the agent poll uses to decide a pending command may be delivered. */
 const deliverable = async () => (await db.query(
@@ -88,9 +88,24 @@ test('a manually triggered policy queues a deliverable command and records its h
   assert.equal(history.triggered_by_employee_id, EMPLOYEE);
 });
 
-test('a scheduled run (no employee) is deliverable too', { skip }, async () => {
+test('a scheduled run is attributed to the policy creator and is deliverable', { skip }, async () => {
   await scheduler.createAgentCommand(DEVICE, policy, 'scheduled', null);
+  const command = await one('agent_commands');
+  assert.equal(command.requested_by, CREATOR);
+  assert.equal(command.approved_by, CREATOR);
   assert.equal(await deliverable(), 1);
+  // Nobody pressed a button, so the history does not claim anyone did.
+  assert.equal((await one('policy_execution_history')).triggered_by_employee_id, null);
+});
+
+test('a scheduled run with no one to attribute it to queues nothing and says why', { skip }, async () => {
+  const error = mock.method(console, 'error', () => {});
+  try {
+    await assert.rejects(scheduler.createAgentCommand(DEVICE, { ...policy, created_by: null }, 'scheduled', null), /no creator/);
+  } finally {
+    error.mock.restore();
+  }
+  assert.equal(await one('agent_commands'), undefined);
 });
 
 test('the agent result closes the matching history row only', { skip }, async () => {
