@@ -16,6 +16,8 @@ import { validatePackageNames } from '../../utils/packageNames.js';
 import { assertUpdateAllowed, blockedResponseBody } from '../../utils/updateRules.js';
 import { MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES, hideFromClients } from '../../utils/maintenanceWindow.js';
 import { expireStaleCommands, requestMaintenanceRun, decideCommand } from '../../services/hostMaintenanceService.js';
+import { checkCommand, SEND_COMMANDS_PERMISSION } from '../../utils/commandPolicy.js';
+import { permissionService } from '../../services/permissionService.js';
 
 const router = express.Router();
 
@@ -457,7 +459,9 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
   try {
     const { agent_id } = req.params;
     const { command_type, command_params, requires_approval } = req.body;
-    const isEmployee = req.user.role !== 'customer' && req.user.role !== 'client';
+    // Account type first: a client account is a client whatever its role is called.
+    const isEmployee = req.user.userType !== 'client'
+      && req.user.role !== 'customer' && req.user.role !== 'client';
 
     if (!command_type) {
       return res.status(400).json({
@@ -503,6 +507,18 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
         paramsToStore = { ...command_params, packages: [] };
       }
     }
+
+    // Which types this caller may queue at all; client parameters are rebuilt, not trusted.
+    const policy = checkCommand({ commandType: command_type, params: paramsToStore, isEmployee });
+    if (!policy.ok) {
+      return res.status(policy.status).json({ success: false, message: policy.message, code: policy.code });
+    }
+    paramsToStore = policy.params;
+    if (isEmployee && !(await permissionService.checkPermission(req.user.id, SEND_COMMANDS_PERMISSION))) {
+      return res.status(403).json({ success: false, message: 'Permission denied', code: 'PERMISSION_DENIED' });
+    }
+    // A second-person approval is a staff choice; a client's request is never left waiting.
+    const needsApproval = isEmployee && requires_approval === true;
 
     // Verify agent exists. For non-employees we additionally constrain
     // to agents in the requester's own business so a client can only
@@ -552,8 +568,8 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
         command_type,
         paramsToStore ? JSON.stringify(paramsToStore) : null,
         employeeId,
-        requires_approval || false,
-        requires_approval ? null : employeeId, // Auto-approve if not required
+        needsApproval,
+        needsApproval ? null : employeeId, // Auto-approve if not required
         'pending'
       ]
     );
