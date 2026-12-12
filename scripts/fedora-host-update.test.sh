@@ -148,6 +148,17 @@ check "user stage: ~/.local pkg still goes through pip install --user" 'grep -Fx
 out=$(run_stage)
 check "root stage: \$HOME pkg silently left to the user stage" '! grep -q "system-managed" <<<"$out" && ! grep -q SUDO <<<"$(calls)"'
 
+reset_fx; pip_show large "$L" "large/first.py"; for ((i=0;i<6000;i++)); do printf '  large/file%05d.py\n' "$i" >> "$T/show/large"; done
+echo "$L/large/first.py" > "$T/rpm_owned"; set_pip_outdated large
+out=$(run_stage); rc=$?
+check "large pip show parses location and first file without SIGPIPE" '[[ $rc -eq 0 ]] && grep -q "pip large: dnf-owned" <<<"$out" && grep -q "problems=0" <<<"$out" && ! grep -q SUDO <<<"$(calls)"'
+
+reset_fx; pip_show optpkg /opt/python/site-packages x; set_pip_outdated optpkg
+out=$(run_stage)
+check "root stage: /opt location is neutrally skipped" 'grep -Fq "unmanaged location (/opt/python/site-packages), not touched" <<<"$out" && ! grep -q SUDO <<<"$(calls)"'
+out=$(run_user)
+check "user stage: /opt location is neutrally skipped" 'grep -Fq "unmanaged location (/opt/python/site-packages), not touched" <<<"$out" && ! grep -q PIP_USER <<<"$(calls)"'
+
 reset_fx; npm_pkg a1 ro; npm_pkg a2 ro; echo a1 > "$T/fail"; set_npm_outdated a1 a2
 pip_show p1 "$L" "p1/x"; pip_show p2 "$L" "p2/x"; echo p1 >> "$T/fail"; set_pip_outdated p1 p2
 out=$(run_stage)
