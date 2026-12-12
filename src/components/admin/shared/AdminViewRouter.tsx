@@ -830,7 +830,6 @@ export const AdminViewRouter: React.FC<AdminViewRouterProps> = ({
             toggleShowInactiveBusinesses={() => setShowInactiveBusinesses(!showInactiveBusinesses)}
             showSoftDeletedBusinesses={showSoftDeletedBusinesses}
             toggleShowSoftDeletedBusinesses={() => setShowSoftDeletedBusinesses(!showSoftDeletedBusinesses)}
-            loadingBusinessOperations={businessHandlers.loadingBusinessOperations}
           />
         );
       }

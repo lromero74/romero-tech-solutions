@@ -30,6 +30,26 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.124.0',
+    date: '2026-12-12',
+    added: [
+      '🛠️ Host maintenance window: a machine can declare its own safe update procedure, and staff can preview or run it from the device page, with an optional second-person approval and the result shown when the machine comes back. Machines that do not declare one are unchanged.',
+      '⚙️ The alert rule switches and the incident settings now live on the Alert Configurations page, and Alert History points you there.',
+    ],
+    improved: [
+      '🌡️ The "Highest temperature" chart now shows its candles over week-long ranges, and a single reading no longer stretches the time axis across years.',
+      '🔄 The Agents page notices a newly published agent version on its own, without a reload.',
+      '🔧 The host update script now explains which Python packages it skips because the system owns them, and no longer stops on machines with very long package lists.',
+    ],
+    fixed: [
+      '🔒 Commands sent to devices now require permission, and customers can only use the few actions their own dashboard shows.',
+      '🔒 A command marked as needing approval no longer runs until someone else approves it.',
+      '🔒 Automation scripts, policies and software deployments are now permission-controlled and hidden from customer accounts. Managers can view and run policies but not create or edit them; technicians can view only.',
+      '🔒 Only people with permission can change the list of areas we serve.',
+      '🧹 Removed a build warning in the admin screens.',
+    ],
+  },
+  {
     version: '1.123.0',
     date: '2026-12-07',
     added: [
