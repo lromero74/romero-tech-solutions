@@ -116,8 +116,10 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
   // Permission checks
   const { checkPermission } = usePermission();
   const canViewAgents = checkPermission('view.agents.enable');
-  const canManageAgents = checkPermission('manage.agents.enable');
   const canSendCommands = checkPermission('send.agent_commands.enable');
+  // Match the server: assigning can run the policy at once, so it needs both.
+  const canRemovePolicies = checkPermission('manage.automation_policies.enable');
+  const canAssignPolicies = canRemovePolicies && checkPermission('execute.automation_policies.enable');
 
   // Check if user is a client (customer role)
   // Use localStorage and sessionStorage fallbacks for async auth state (similar to agentId handling)
@@ -1470,7 +1472,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                     ? t('agentDetails.labels.policy', undefined, 'policy')
                     : t('agentDetails.labels.policies', undefined, 'policies')} {t('agentDetails.messages.assignedToAgent', undefined, 'assigned to this agent')}
                 </p>
-                {canManageAgents && (
+                {canAssignPolicies && (
                   <button
                     onClick={() => setShowAssignModal(true)}
                     className="inline-flex items-center min-h-[40px] px-3 py-1.5 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-colors"
@@ -1487,7 +1489,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                   <div className="text-center py-8">
                     <Shield className={`w-12 h-12 mx-auto mb-3 ${themeClasses.text.muted}`} />
                     <p className={`${themeClasses.text.secondary}`}>{t('agentDetails.messages.noPolicies', undefined, 'No policies assigned to this agent')}</p>
-                    {canManageAgents && (
+                    {canAssignPolicies && (
                       <button
                         onClick={() => setShowAssignModal(true)}
                         className="mt-4 inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-colors"
@@ -1525,7 +1527,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
                               : t('agentDetails.labels.businessWide', undefined, 'Business-Wide')}
                           </span>
                           {/* Only show remove button for direct assignments */}
-                          {canManageAgents && policy.assignment_type === 'direct' && (
+                          {canRemovePolicies && policy.assignment_type === 'direct' && (
                             <button
                               onClick={() => handleRemovePolicy(policy.id, policy.assignment_id, policy.policy_name)}
                               disabled={removingAssignment === policy.assignment_id}

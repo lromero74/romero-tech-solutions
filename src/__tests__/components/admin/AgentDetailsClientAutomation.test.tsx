@@ -7,7 +7,9 @@ jest.mock('../../../services/agentService', () => ({
     getAgentMetricsHistory: jest.fn(async () => ({ success: true, data: { metrics: [] } })),
     getAgentAlerts: jest.fn(async () => ({ success: true, data: { alerts: [] } })),
     getAgentCommands: jest.fn(async () => ({ success: true, data: { commands: [] } })),
-    getAgentPolicies: jest.fn(async () => ({ success: true, data: { policies: [] } })),
+    getAgentPolicies: jest.fn(async () => ({ success: true, data: { policies: [
+      { id: 'p1', assignment_id: 'as1', policy_name: 'Nightly', assignment_type: 'direct', enabled: true, policy_type: 'script_execution', execution_mode: 'manual', assigned_at: '2026-01-01T00:00:00Z' },
+    ] } })),
   },
 }));
 jest.mock('../../../services/automationService', () => ({
@@ -20,7 +22,8 @@ jest.mock('../../../services/automationService', () => ({
 jest.mock('../../../services/websocketService', () => ({ websocketService: { onAgentMetricsChange: jest.fn(() => jest.fn()) } }));
 let mockRole = 'executive';
 jest.mock('../../../contexts/EnhancedAuthContext', () => ({ useEnhancedAuth: () => ({ authUser: { role: mockRole, businessId: 'b' } }) }));
-jest.mock('../../../hooks/usePermission', () => ({ usePermission: () => ({ checkPermission: () => true }) }));
+let mockDenied: string[] = [];
+jest.mock('../../../hooks/usePermission', () => ({ usePermission: () => ({ checkPermission: (key: string) => !mockDenied.includes(key) }) }));
 jest.mock('../../../hooks/useOlderMetricsHistory', () => ({ useOlderMetricsHistory: () => ({ older: [], loadOlder: jest.fn(), isLoading: false, exhausted: true, failed: false, coverageStartMs: null, earliestAvailableMs: null }) }));
 jest.mock('../../../components/admin/MetricsChartECharts', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../../components/admin/MetricsChartECharts/hooks/useSharedChartSettings', () => ({
@@ -49,7 +52,7 @@ const openPoliciesTab = async () => {
 };
 
 describe('AgentDetails policies tab: staff-only automation data', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); mockDenied = []; });
 
   it('staff load the library and the execution history', async () => {
     mockRole = 'executive';
@@ -66,5 +69,31 @@ describe('AgentDetails policies tab: staff-only automation data', () => {
     expect(automationService.listPolicies).not.toHaveBeenCalled();
     expect(automationService.listScripts).not.toHaveBeenCalled();
     expect(automationService.getExecutionHistory).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentDetails policies tab: buttons match what the server allows', () => {
+  const assign = () => screen.queryByRole('button', { name: /assign policy/i });
+  const remove = () => screen.queryByTitle(/remove policy assignment/i);
+  beforeEach(() => { mockRole = 'manager'; mockDenied = []; });
+
+  it('offers both with manage and execute', async () => {
+    await openPoliciesTab();
+    expect(assign()).toBeInTheDocument();
+    expect(remove()).toBeInTheDocument();
+  });
+
+  it('hides both without the manage permission, even for someone who manages agents', async () => {
+    mockDenied = ['manage.automation_policies.enable'];
+    await openPoliciesTab();
+    expect(assign()).toBeNull();
+    expect(remove()).toBeNull();
+  });
+
+  it('hides only Assign without the execute permission', async () => {
+    mockDenied = ['execute.automation_policies.enable'];
+    await openPoliciesTab();
+    expect(assign()).toBeNull();
+    expect(remove()).toBeInTheDocument();
   });
 });
