@@ -12,6 +12,7 @@ import { withMaintenancePayload } from '../../services/hostMaintenanceService.js
 import { validate as isUuid } from 'uuid';
 import { requirePermission } from '../../middleware/permissionMiddleware.js';
 import * as actionAudit from '../../services/actionAuditService.js';
+import { withServiceRestart, setServiceRestartEnabled, SERVICE_RESTART_PERMISSION } from '../../utils/serviceRestart.js';
 import { sanitizeBlockedManagers, sanitizeHint, withUpdateRules, UpdateRuleError } from '../../utils/updateRules.js';
 
 const router = express.Router();
@@ -123,6 +124,7 @@ router.get('/', authMiddleware, async (req, res) => {
         ad.maintenance_window_available,
         ad.maintenance_window_dry_run,
         ad.maintenance_window_requires_approval,
+        ad.service_restart_enabled,
         ad.created_at,
         b.business_name,
         b.is_individual,
@@ -229,7 +231,7 @@ router.get('/', authMiddleware, async (req, res) => {
       success: true,
       data: {
         agents: (await withMaintenancePayload(result.rows, isEmployee))
-          .map(r => withUpdateRules(withRdp(r, isEmployee), isEmployee)),
+          .map(r => withServiceRestart(withUpdateRules(withRdp(r, isEmployee), isEmployee), isEmployee)),
         count: result.rows.length
       }
     });
@@ -378,7 +380,7 @@ router.get('/:agent_id', authMiddleware, async (req, res) => {
 
     res.json({
       success: true,
-      data: withUpdateRules(withRdp((await withMaintenancePayload(result.rows, isEmployee))[0], isEmployee), isEmployee)
+      data: withServiceRestart(withUpdateRules(withRdp((await withMaintenancePayload(result.rows, isEmployee))[0], isEmployee), isEmployee), isEmployee)
     });
 
   } catch (error) {
@@ -472,6 +474,32 @@ router.put(
   requireEmployee,
   requirePermission('modify.device_update_rules.enable'),
   updateRulesHandler
+);
+
+/**
+ * Switch service restart on or off for one device (staff + execute.service_restart.enable).
+ * PUT /api/agents/:agent_id/service-restart   body: { enabled: boolean }
+ */
+router.put(
+  '/:agent_id/service-restart',
+  authMiddleware,
+  requireEmployee,
+  requirePermission(SERVICE_RESTART_PERMISSION),
+  async (req, res) => {
+    try {
+      if (!isUuid(String(req.params.agent_id))) {
+        return res.status(400).json({ success: false, message: 'Invalid agent id', code: 'INVALID_AGENT_ID' });
+      }
+      const outcome = await setServiceRestartEnabled({
+        deviceId: req.params.agent_id, enabled: req.body?.enabled, employeeId: req.user.id,
+        sourceIp: req.ip, userAgent: req.headers?.['user-agent'] || null
+      });
+      return res.status(outcome.status).json(outcome.body);
+    } catch (error) {
+      logger.error('Service restart switch error:', error);
+      return res.status(500).json({ success: false, message: 'Failed to save setting' });
+    }
+  }
 );
 
 /**

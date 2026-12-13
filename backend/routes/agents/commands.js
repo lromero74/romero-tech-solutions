@@ -16,6 +16,7 @@ import { validatePackageNames } from '../../utils/packageNames.js';
 import { assertUpdateAllowed, blockedResponseBody } from '../../utils/updateRules.js';
 import { MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES, hideFromClients } from '../../utils/maintenanceWindow.js';
 import { expireStaleCommands, requestMaintenanceRun, decideCommand, notifyCommandsFinished } from '../../services/hostMaintenanceService.js';
+import { SERVICE_RESTART_COMMAND, requestServiceRestart } from '../../utils/serviceRestart.js';
 import { checkCommand, SEND_COMMANDS_PERMISSION } from '../../utils/commandPolicy.js';
 import { permissionService } from '../../services/permissionService.js';
 
@@ -574,6 +575,15 @@ router.post('/:agent_id/commands', authMiddleware, async (req, res) => {
       const outcome = await requestMaintenanceRun({
         deviceId: agent_id, params: command_params, employeeId: req.user.id
       });
+      return res.status(outcome.status).json(outcome.body);
+    }
+
+    // Service restart: staff only, its own permission and per-device switch; the name is rebuilt.
+    if (command_type === SERVICE_RESTART_COMMAND) {
+      if (!isEmployee) {
+        return res.status(403).json({ success: false, message: 'Permission denied', code: 'PERMISSION_DENIED' });
+      }
+      const outcome = await requestServiceRestart({ deviceId: agent_id, params: command_params, employeeId: req.user.id });
       return res.status(outcome.status).json(outcome.body);
     }
 

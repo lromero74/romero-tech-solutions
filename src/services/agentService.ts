@@ -53,6 +53,8 @@ export interface AgentDevice {
   maintenanceWindowDryRun?: boolean | null;
   maintenanceWindowRequiresApproval?: boolean | null;
   maintenanceWindowEligibleApprovers?: number | null;
+  // Staff-only per-device switch for restarting monitored services from the dashboard (default off).
+  serviceRestartEnabled?: boolean;
   // Pending action commands (install_update, reboot_host) currently in
   // pending/delivered/executing status. Surfaced in the GET /api/agents
   // list response so the dashboard's "Update in progress" / "Reboot
@@ -688,6 +690,28 @@ class AgentService {
     decision: 'approve' | 'reject'
   ): Promise<ApiResponse<unknown>> {
     return apiService.post(`/agents/${agentId}/commands/${commandId}/${decision}`, {});
+  }
+
+  /**
+   * Restart one monitored service. `service` must be a name the agent itself reported;
+   * the agent re-checks it against its own list. Completion arrives via the command's result.
+   */
+  async restartService(
+    agentId: string,
+    service: string
+  ): Promise<ApiResponse<{ command_id: string; status: string }>> {
+    return apiService.post(`/agents/${encodeURIComponent(agentId)}/commands`, {
+      command_type: 'restart_service',
+      command_params: { service },
+    });
+  }
+
+  /** Turn the per-device "restart services from the dashboard" ability on or off. */
+  async setServiceRestartEnabled(
+    agentId: string,
+    enabled: boolean
+  ): Promise<ApiResponse<{ serviceRestartEnabled: boolean }>> {
+    return apiService.put(`/agents/${encodeURIComponent(agentId)}/service-restart`, { enabled });
   }
 
   async updateDeviceUpdateRules(

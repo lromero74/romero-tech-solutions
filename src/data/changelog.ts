@@ -30,6 +30,16 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.128.0',
+    date: '2026-12-13',
+    added: [
+      '🔧 You can now restart a stopped or failed service on a computer straight from the device page, with one confirmation. It is switched off for every computer until you turn it on for that one, and it only works for services the agent already watches. It reports success only once the service is really running again.',
+      '🎚️ A new "Allow restarting services from the dashboard" switch on each device page turns this on or off. Every use is recorded.',
+    ],
+    improved: [],
+    fixed: [],
+  },
+  {
     version: '1.127.0',
     date: '2026-12-13',
     added: [

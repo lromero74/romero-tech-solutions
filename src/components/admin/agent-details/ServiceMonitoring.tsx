@@ -3,9 +3,11 @@ import { Activity, Circle, AlertTriangle, Info } from 'lucide-react';
 import { themeClasses } from '../../../contexts/ThemeContext';
 import { AgentDetailsComponentProps } from './types';
 import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageContext';
+import { ServiceRestartButton, ServiceRestartSwitch, useServiceRestartEnabled } from './ServiceRestart';
 
-export const ServiceMonitoring: React.FC<AgentDetailsComponentProps> = ({ latestMetrics }) => {
+export const ServiceMonitoring: React.FC<AgentDetailsComponentProps> = ({ latestMetrics, agent, commands, isClient, onCommandsChanged }) => {
   const { t } = useOptionalClientLanguage();
+  const restart = useServiceRestartEnabled(agent, isClient);
   if (!latestMetrics || latestMetrics.services_monitored === null || latestMetrics.services_monitored === undefined || latestMetrics.services_monitored === 0) {
     return null;
   }
@@ -70,6 +72,8 @@ export const ServiceMonitoring: React.FC<AgentDetailsComponentProps> = ({ latest
           )}
         </div>
       </div>
+
+      <ServiceRestartSwitch agentId={agent?.id} state={restart} />
 
       {/* Service List */}
       {latestMetrics.services_data && Array.isArray(latestMetrics.services_data) && latestMetrics.services_data.length > 0 && (
@@ -136,6 +140,14 @@ export const ServiceMonitoring: React.FC<AgentDetailsComponentProps> = ({ latest
                       {t('agentDetails.serviceMonitoring.autoStart', undefined, 'Auto-start')}
                     </span>
                   )}
+                  <ServiceRestartButton
+                    agentId={agent?.id}
+                    deviceName={agent?.device_name}
+                    service={service}
+                    switchEnabled={restart.enabled}
+                    commands={commands}
+                    onCommandsChanged={onCommandsChanged}
+                  />
                   <span className={`px-2 py-1 rounded text-xs font-medium ${
                     service.status === 'running' ? 'bg-green-100 text-green-800 dark:bg-green-900/20' :
                     service.status === 'stopped' ? 'bg-gray-100 text-gray-800 dark:bg-gray-700' :

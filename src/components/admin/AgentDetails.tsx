@@ -1191,7 +1191,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
       {/* OS End-of-Life Status - Placeholder */}
 
       {/* Service Monitoring */}
-      <ServiceMonitoring latestMetrics={latestMetrics} />
+      <ServiceMonitoring latestMetrics={latestMetrics} agent={agent} commands={commands} isClient={!!isClient} onCommandsChanged={refreshCommands} />
 
       {/* Backup Status */}
       <BackupStatus latestMetrics={latestMetrics} />
