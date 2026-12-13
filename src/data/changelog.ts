@@ -30,6 +30,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.124.1',
+    date: '2026-12-12',
+    added: [],
+    improved: [
+      '📝 The project notes now describe the host\'s new disaster-recovery backup.',
+    ],
+    fixed: [],
+  },
+  {
     version: '1.124.0',
     date: '2026-12-12',
     added: [

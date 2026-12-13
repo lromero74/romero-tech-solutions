@@ -180,7 +180,7 @@ ssh fedora.local 'journalctl --user -u rts --since "10 min ago" --no-pager | tai
 ssh fedora.local 'distrobox enter rts-box -- ps -eo pid,lstart,cmd | grep -E "node server.js|serve"'
 ```
 
-The prod dir `~/romero-tech-solutions` on fedora.local is a real git checkout (remote `origin`, branch `main`; verified 2026-12-05 at v1.113.0). Deploy with `git pull --ff-only origin main`, then `npm run build` inside `rts-box`. It has untracked extras (e.g. `scripts/backup-fedora.sh`); if the same paths are committed upstream, `git pull` refuses until those untracked copies are removed.
+The prod dir `~/romero-tech-solutions` on fedora.local is a real git checkout (remote `origin`, branch `main`; verified 2026-12-05 at v1.113.0). Deploy with `git pull --ff-only origin main`, then `npm run build` inside `rts-box`. It has untracked extras (host-only scripts); if the same paths are committed upstream, `git pull` refuses until those untracked copies are removed.
 
 **Host port map** (avoid collisions): 3001=RTS backend, 3005=RTS frontend, 3002=funder-finder, 3003=worship-setlist, 3004=tampa-re-investor (Coastly), 3006=SaltaVidas, 5434=RTS Postgres, 8100=ZenithGrid.
 Canonical host/unit registry: `~/.claude/ref/prod-locations.md`.
@@ -363,7 +363,7 @@ Canonical scripts for host operations, maintenance, and fleet supervision (symli
 - `scripts/fedora-host-update.sh`: Full system update orchestrator with live visual progress bar, box-by-box telemetry, SemVer tracking, and interrupt-safe database/service recovery.
 - `scripts/rts-watchdog.sh`: Watchdog monitoring RTS API services, fail2ban jail state, and agent connectivity.
 - `scripts/rts-agent-test-vms.sh`: Test harness for spinning up and testing RTS monitoring agent binaries in containerized test environments across Linux architectures.
-- `scripts/backup-fedora.sh`: Host backup script capturing Btrfs snapshots, database dumps, and critical configurations (`~/bin/backup` symlink).
+- `scripts/host-dr-backup.sh`: Disaster-recovery backup of the host onto `/mnt/storage` (distroboxes, DB dumps, VMs, file trees, secrets); verified by `scripts/host-dr-restore.sh --dry-run`.
 - `scripts/stop-boxes-gracefully.sh`: Graceful shutdown coordinator for all Distrobox containers and user services to prevent database corruption.
 - `scripts/ssd-safety-scan.sh`: NVMe/SSD health inspection and wear monitoring.
 - `scripts/btrfs-step1-summary.sh`: Btrfs filesystem status, subvolume usage, and balance reporting.

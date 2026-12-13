@@ -56,7 +56,7 @@ Follow every step exactly:
    ```
 
 8. **Deploy to fedora.local** (git checkout on prod; pull the tag you just pushed):
-   a. **Verify prod's base first** (read-only): `ssh fedora.local 'cd ~/romero-tech-solutions && git fetch -q origin && git log -1 --format="%h %s" && git status --short | grep -v "^??"'`. HEAD must be the previous release and tracked files must be clean (untracked extras like `scripts/backup-fedora.sh` are normal). If HEAD is unexpected or tracked files are modified, STOP and investigate — prod may carry hotfixes (tags never equal prod state for certain; compare content if in doubt).
+   a. **Verify prod's base first** (read-only): `ssh fedora.local 'cd ~/romero-tech-solutions && git fetch -q origin && git log -1 --format="%h %s" && git status --short | grep -v "^??"'`. HEAD must be the previous release and tracked files must be clean (host-only untracked extras are normal). If HEAD is unexpected or tracked files are modified, STOP and investigate — prod may carry hotfixes (tags never equal prod state for certain; compare content if in doubt).
    b. Pull: `ssh fedora.local 'cd ~/romero-tech-solutions && git pull --ff-only origin main'`. If it refuses because untracked files would be overwritten (this release commits a path that exists untracked on prod), remove/rename that untracked copy deliberately after checking it is identical, then retry. Never `git reset --hard` or `git clean` on prod without the user's say-so.
    c. Frontend (any `src/` or `public/` change, which includes every version bump): build inside the box:
       ```bash
