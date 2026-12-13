@@ -3,7 +3,7 @@ import { Activity, Circle, AlertTriangle, Info } from 'lucide-react';
 import { themeClasses } from '../../../contexts/ThemeContext';
 import { AgentDetailsComponentProps } from './types';
 import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageContext';
-import { ServiceRestartButton, ServiceRestartSwitch, useServiceRestartEnabled } from './ServiceRestart';
+import { ServiceAutoRestartSwitch, ServiceRestartButton, ServiceRestartSwitch, useServiceRestartEnabled } from './ServiceRestart';
 
 export const ServiceMonitoring: React.FC<AgentDetailsComponentProps> = ({ latestMetrics, agent, commands, isClient, onCommandsChanged }) => {
   const { t } = useOptionalClientLanguage();
@@ -74,6 +74,7 @@ export const ServiceMonitoring: React.FC<AgentDetailsComponentProps> = ({ latest
       </div>
 
       <ServiceRestartSwitch agentId={agent?.id} state={restart} />
+      <ServiceAutoRestartSwitch agentId={agent?.id} state={restart} />
 
       {/* Service List */}
       {latestMetrics.services_data && Array.isArray(latestMetrics.services_data) && latestMetrics.services_data.length > 0 && (

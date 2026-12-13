@@ -55,6 +55,8 @@ export interface AgentDevice {
   maintenanceWindowEligibleApprovers?: number | null;
   // Staff-only per-device switch for restarting monitored services from the dashboard (default off).
   serviceRestartEnabled?: boolean;
+  // Staff-only per-device switch for automatically restarting critical services (default off; needs serviceRestartEnabled).
+  serviceAutoRestartEnabled?: boolean;
   // Pending action commands (install_update, reboot_host) currently in
   // pending/delivered/executing status. Surfaced in the GET /api/agents
   // list response so the dashboard's "Update in progress" / "Reboot
@@ -712,6 +714,14 @@ class AgentService {
     enabled: boolean
   ): Promise<ApiResponse<{ serviceRestartEnabled: boolean }>> {
     return apiService.put(`/agents/${encodeURIComponent(agentId)}/service-restart`, { enabled });
+  }
+
+  /** Turn the per-device automatic restart of critical services on or off (needs the manual switch on). */
+  async setServiceAutoRestartEnabled(
+    agentId: string,
+    enabled: boolean
+  ): Promise<ApiResponse<{ serviceAutoRestartEnabled: boolean }>> {
+    return apiService.put(`/agents/${encodeURIComponent(agentId)}/service-auto-restart`, { enabled });
   }
 
   async updateDeviceUpdateRules(

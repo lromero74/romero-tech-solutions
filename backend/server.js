@@ -105,6 +105,7 @@ import { alertConfigService } from './services/alertConfigService.js';
 // Import policy scheduler service
 import { policySchedulerService } from './services/policySchedulerService.js';
 import { startScheduledMaintenanceTick, stopScheduledMaintenanceTick } from './services/scheduledMaintenanceService.js';
+import { startServiceAutoRestartTick, stopServiceAutoRestartTick } from './services/serviceAutoRestart.js';
 
 // Import escalation monitor
 import escalationMonitor from './jobs/escalationMonitor.js';
@@ -824,6 +825,13 @@ const startServer = async () => {
       console.warn('⚠️  Failed to start scheduled maintenance tick:', error.message);
     }
 
+    // Start automatic restart of critical services (60 s sweep; opt-in per device)
+    try {
+      startServiceAutoRestartTick();
+    } catch (error) {
+      console.warn('⚠️  Failed to start service auto-restart tick:', error.message);
+    }
+
     // Start escalation monitor
     console.log('🔔 Starting alert escalation monitor...');
     try {
@@ -869,6 +877,7 @@ process.on('SIGTERM', () => {
   alertCleanupService.stop();
   policySchedulerService.stop();
   stopScheduledMaintenanceTick();
+  stopServiceAutoRestartTick();
   escalationMonitor.stop();
   process.exit(0);
 });
@@ -885,6 +894,7 @@ process.on('SIGINT', () => {
   alertCleanupService.stop();
   policySchedulerService.stop();
   stopScheduledMaintenanceTick();
+  stopServiceAutoRestartTick();
   escalationMonitor.stop();
   process.exit(0);
 });

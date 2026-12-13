@@ -10,6 +10,7 @@ import { append as appendAudit } from '../services/actionAuditService.js';
 
 export const SERVICE_RESTART_COMMAND = 'restart_service';
 export const SERVICE_RESTART_PERMISSION = 'execute.service_restart.enable';
+export const SERVICE_AUTO_RESTART_PERMISSION = 'modify.service_auto_restart.enable';
 
 const MAX_NAME = 128;
 // Letters, digits and @ . _ : - ; single spaces allowed in the middle only; no leading '-'.
@@ -29,8 +30,29 @@ export function isValidRestartParams(params) {
 
 /** Staff-only payload field; clients never see the switch. */
 export function withServiceRestart(row, isEmployee = true) {
-  const { service_restart_enabled, ...rest } = row || {};
-  return isEmployee ? { ...rest, serviceRestartEnabled: service_restart_enabled === true } : rest;
+  const { service_restart_enabled, auto_restart_enabled, auto_restart_enabled_by, ...rest } = row || {};
+  return isEmployee
+    ? { ...rest, serviceRestartEnabled: service_restart_enabled === true, serviceAutoRestartEnabled: auto_restart_enabled === true }
+    : rest;
+}
+
+/**
+ * The one authoritative INSERT of a restart_service command (manual and automatic paths).
+ * The partial unique index allows one open restart per device + service, so a duplicate
+ * inserts nothing. Returns true when the row was inserted, false when one is already open.
+ * The command_params are rebuilt here as exactly { service }.
+ */
+export async function insertRestartCommand({ commandId, deviceId, service, requestedBy, run = query }) {
+  const inserted = await run(
+    `INSERT INTO agent_commands (
+       id, agent_device_id, command_type, command_params,
+       requested_by, approval_required, approved_by, status
+     ) VALUES ($1, $2, $3, $4, $5, false, $5, 'pending')
+     ON CONFLICT DO NOTHING
+     RETURNING id`,
+    [commandId, deviceId, SERVICE_RESTART_COMMAND, JSON.stringify({ service }), requestedBy]
+  );
+  return inserted.rows.length > 0;
 }
 
 /** Queue a restart. The caller has already established that the user is an employee. */
@@ -60,17 +82,8 @@ export async function requestServiceRestart({ deviceId, params, employeeId }) {
     payload: { command_id: commandId, service: rebuilt.service },
   });
 
-  // The partial unique index allows one open restart per device + service.
-  const inserted = await query(
-    `INSERT INTO agent_commands (
-       id, agent_device_id, command_type, command_params,
-       requested_by, approval_required, approved_by, status
-     ) VALUES ($1, $2, $3, $4, $5, false, $5, 'pending')
-     ON CONFLICT DO NOTHING
-     RETURNING id`,
-    [commandId, deviceId, SERVICE_RESTART_COMMAND, JSON.stringify(rebuilt), employeeId]
-  );
-  if (inserted.rows.length === 0) {
+  const inserted = await insertRestartCommand({ commandId, deviceId, service: rebuilt.service, requestedBy: employeeId });
+  if (!inserted) {
     return refuse(409, 'BUSY', 'A restart of this service is already waiting or running on this device.');
   }
   return { status: 200, body: { success: true, message: 'Command created', data: { command_id: commandId, status: 'pending' } } };
@@ -82,12 +95,30 @@ export async function setServiceRestartEnabled({ deviceId, enabled, employeeId, 
     return refuse(400, 'INVALID_BODY', 'enabled must be a boolean');
   }
   const found = await query(
-    'SELECT business_id, device_name, service_restart_enabled FROM agent_devices WHERE id = $1 AND soft_delete = false',
+    'SELECT business_id, device_name, service_restart_enabled, auto_restart_enabled FROM agent_devices WHERE id = $1 AND soft_delete = false',
     [deviceId]
   );
   const prev = found.rows[0];
   if (!prev) return refuse(404, 'AGENT_NOT_FOUND', 'Agent not found');
-  await query('UPDATE agent_devices SET service_restart_enabled = $2, updated_at = NOW() WHERE id = $1', [deviceId, enabled]);
+  // Turning the manual switch off also turns automatic restart off, in the same statement.
+  await query(
+    `UPDATE agent_devices SET service_restart_enabled = $2,
+            auto_restart_enabled = (auto_restart_enabled AND $2),
+            auto_restart_enabled_by = CASE WHEN $2 THEN auto_restart_enabled_by ELSE NULL END,
+            updated_at = NOW() WHERE id = $1`,
+    [deviceId, enabled]
+  );
+  if (!enabled && prev.auto_restart_enabled === true) {
+    await appendAudit({
+      actionType: 'device.service_auto_restart.modify',
+      actorEmployeeId: employeeId,
+      actorBusinessId: prev.business_id,
+      agentDeviceId: deviceId,
+      payload: { device_name: prev.device_name, before: true, after: false, reason: 'service restart switched off' },
+      sourceIp,
+      userAgent,
+    });
+  }
   await appendAudit({
     actionType: 'device.service_restart.modify',
     actorEmployeeId: employeeId,
@@ -98,4 +129,37 @@ export async function setServiceRestartEnabled({ deviceId, enabled, employeeId, 
     userAgent,
   });
   return { status: 200, body: { success: true, data: { serviceRestartEnabled: enabled } } };
+}
+
+/** Switch automatic restart on or off; needs the manual switch on first. Audited before/after. */
+export async function setServiceAutoRestartEnabled({ deviceId, enabled, employeeId, sourceIp, userAgent }) {
+  if (typeof enabled !== 'boolean') {
+    return refuse(400, 'INVALID_BODY', 'enabled must be a boolean');
+  }
+  const found = await query(
+    'SELECT business_id, device_name, service_restart_enabled, auto_restart_enabled FROM agent_devices WHERE id = $1 AND soft_delete = false',
+    [deviceId]
+  );
+  const prev = found.rows[0];
+  if (!prev) return refuse(404, 'AGENT_NOT_FOUND', 'Agent not found');
+  if (enabled && prev.service_restart_enabled !== true) {
+    return refuse(409, 'SERVICE_RESTART_DISABLED', 'Turn on service restart for this device before enabling automatic restart.');
+  }
+  // The enabling employee is the authorizing actor of every automatic command.
+  await query(
+    `UPDATE agent_devices SET auto_restart_enabled = $2,
+            auto_restart_enabled_by = CASE WHEN $2 THEN $3::uuid ELSE NULL END,
+            updated_at = NOW() WHERE id = $1`,
+    [deviceId, enabled, employeeId]
+  );
+  await appendAudit({
+    actionType: 'device.service_auto_restart.modify',
+    actorEmployeeId: employeeId,
+    actorBusinessId: prev.business_id,
+    agentDeviceId: deviceId,
+    payload: { device_name: prev.device_name, before: prev.auto_restart_enabled === true, after: enabled },
+    sourceIp,
+    userAgent,
+  });
+  return { status: 200, body: { success: true, data: { serviceAutoRestartEnabled: enabled } } };
 }

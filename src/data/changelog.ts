@@ -30,6 +30,16 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.129.0',
+    date: '2026-12-13',
+    added: [
+      '🛟 Critical services can now restart themselves. When a service marked critical stays stopped for 5 minutes on a computer where you have turned this on, RTS restarts it once and tells you. It never tries more than once an hour per service, stops after two failed tries and raises an alert, and stays out of the way during maintenance windows.',
+      '🎚️ A new "Automatically restart critical services" switch on each device page turns this on or off. It is off for every computer until you turn it on, it needs the dashboard restart switch to be on first, and every automatic restart is recorded.',
+    ],
+    improved: [],
+    fixed: [],
+  },
+  {
     version: '1.128.0',
     date: '2026-12-13',
     added: [

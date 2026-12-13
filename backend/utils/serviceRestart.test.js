@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import commandsRouter from '../routes/agents/commands.js';
 import { permissionService } from '../services/permissionService.js';
-import { isValidRestartParams, withServiceRestart, setServiceRestartEnabled } from './serviceRestart.js';
+import { isValidRestartParams, withServiceRestart, setServiceRestartEnabled, setServiceAutoRestartEnabled, insertRestartCommand } from './serviceRestart.js';
 
 const layer = commandsRouter.stack.find(
   (l) => l.route && l.route.path === '/:agent_id/commands' && l.route.methods.post
@@ -149,4 +149,44 @@ test('switch: non-boolean refused, unknown device 404, change audited with befor
   assert.ok(calls.some((c) => /UPDATE agent_devices SET service_restart_enabled/.test(c.text) && c.params[1] === true));
   const audit = calls.find((c) => /INSERT INTO agent_action_audit/.test(c.text));
   assert.deepEqual(JSON.parse(audit.params[6]), { device_name: 'pc', before: false, after: true });
+});
+
+test('auto switch: needs boolean, device, and the manual switch on; records who enabled it', async () => {
+  const base = { deviceId: 'a1', employeeId: 'e1', sourceIp: '1.1.1.1', userAgent: 'ua' };
+  assert.equal((await setServiceAutoRestartEnabled({ ...base, enabled: 1 })).status, 400);
+  device = null;
+  assert.equal((await setServiceAutoRestartEnabled({ ...base, enabled: true })).status, 404);
+  device = { service_restart_enabled: false, auto_restart_enabled: false, business_id: 'b1', device_name: 'pc' };
+  calls = [];
+  const refused = await setServiceAutoRestartEnabled({ ...base, enabled: true });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, 'SERVICE_RESTART_DISABLED');
+  assert.equal(calls.filter((c) => /UPDATE agent_devices/.test(c.text)).length, 0);
+  device.service_restart_enabled = true;
+  const ok = await setServiceAutoRestartEnabled({ ...base, enabled: true });
+  assert.equal(ok.status, 200);
+  const upd = calls.find((c) => /UPDATE agent_devices SET auto_restart_enabled/.test(c.text));
+  assert.deepEqual(upd.params, ['a1', true, 'e1']);
+  const audit = calls.find((c) => /INSERT INTO agent_action_audit/.test(c.text));
+  assert.equal(audit.params[2], 'device.service_auto_restart.modify');
+  assert.deepEqual(JSON.parse(audit.params[6]), { device_name: 'pc', before: false, after: true });
+});
+
+test('manual switch off also turns auto off in the same UPDATE and audits it', async () => {
+  device = { service_restart_enabled: true, auto_restart_enabled: true, business_id: 'b1', device_name: 'pc' };
+  const res = await setServiceRestartEnabled({ deviceId: 'a1', employeeId: 'e1', enabled: false });
+  assert.equal(res.status, 200);
+  const upd = calls.filter((c) => /UPDATE agent_devices/.test(c.text));
+  assert.equal(upd.length, 1);
+  assert.match(upd[0].text, /auto_restart_enabled = \(auto_restart_enabled AND \$2\)/);
+  const types = calls.filter((c) => /INSERT INTO agent_action_audit/.test(c.text)).map((c) => c.params[2]);
+  assert.deepEqual([...types].sort(), ['device.service_auto_restart.modify', 'device.service_restart.modify']);
+});
+
+test('insertRestartCommand rebuilds params and reports a duplicate as false', async () => {
+  assert.equal(await insertRestartCommand({ commandId: 'c1', deviceId: 'a1', service: 'Spooler', requestedBy: 'e1' }), true);
+  assert.deepEqual(JSON.parse(inserts().at(-1).params[3]), { service: 'Spooler' });
+  assert.match(inserts().at(-1).text, /ON CONFLICT DO NOTHING/);
+  duplicate = true;
+  assert.equal(await insertRestartCommand({ commandId: 'c2', deviceId: 'a1', service: 'Spooler', requestedBy: 'e1' }), false);
 });

@@ -12,7 +12,7 @@ import { withMaintenancePayload } from '../../services/hostMaintenanceService.js
 import { validate as isUuid } from 'uuid';
 import { requirePermission } from '../../middleware/permissionMiddleware.js';
 import * as actionAudit from '../../services/actionAuditService.js';
-import { withServiceRestart, setServiceRestartEnabled, SERVICE_RESTART_PERMISSION } from '../../utils/serviceRestart.js';
+import { withServiceRestart, setServiceRestartEnabled, setServiceAutoRestartEnabled, SERVICE_RESTART_PERMISSION, SERVICE_AUTO_RESTART_PERMISSION } from '../../utils/serviceRestart.js';
 import { sanitizeBlockedManagers, sanitizeHint, withUpdateRules, UpdateRuleError } from '../../utils/updateRules.js';
 
 const router = express.Router();
@@ -125,6 +125,7 @@ router.get('/', authMiddleware, async (req, res) => {
         ad.maintenance_window_dry_run,
         ad.maintenance_window_requires_approval,
         ad.service_restart_enabled,
+        ad.auto_restart_enabled,
         ad.created_at,
         b.business_name,
         b.is_individual,
@@ -497,6 +498,32 @@ router.put(
       return res.status(outcome.status).json(outcome.body);
     } catch (error) {
       logger.error('Service restart switch error:', error);
+      return res.status(500).json({ success: false, message: 'Failed to save setting' });
+    }
+  }
+);
+
+/**
+ * Switch automatic service restart on or off for one device (staff + modify.service_auto_restart.enable).
+ * PUT /api/agents/:agent_id/service-auto-restart   body: { enabled: boolean }
+ */
+router.put(
+  '/:agent_id/service-auto-restart',
+  authMiddleware,
+  requireEmployee,
+  requirePermission(SERVICE_AUTO_RESTART_PERMISSION),
+  async (req, res) => {
+    try {
+      if (!isUuid(String(req.params.agent_id))) {
+        return res.status(400).json({ success: false, message: 'Invalid agent id', code: 'INVALID_AGENT_ID' });
+      }
+      const outcome = await setServiceAutoRestartEnabled({
+        deviceId: req.params.agent_id, enabled: req.body?.enabled, employeeId: req.user.id,
+        sourceIp: req.ip, userAgent: req.headers?.['user-agent'] || null
+      });
+      return res.status(outcome.status).json(outcome.body);
+    } catch (error) {
+      logger.error('Service auto-restart switch error:', error);
       return res.status(500).json({ success: false, message: 'Failed to save setting' });
     }
   }

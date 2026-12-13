@@ -5,6 +5,7 @@ import agentService, { AgentCommand, AgentDevice, ServiceInfo } from '../../../s
 
 /** Staff-only controls for restarting a monitored service from the dashboard (never shown to clients). */
 export const SERVICE_RESTART_PERMISSION = 'execute.service_restart.enable';
+export const SERVICE_AUTO_RESTART_PERMISSION = 'modify.service_auto_restart.enable';
 const RESTART_COMMAND = 'restart_service';
 const ACTIVE = ['pending', 'delivered', 'acknowledged', 'executing'];
 const POLL_MS = 3000;
@@ -13,6 +14,11 @@ const REFUSALS: Record<string, string> = {
   SERVICE_RESTART_DISABLED: 'Restarting services is switched off for this device.',
   BUSY: 'A restart is already waiting or running on this device.',
   PERMISSION_DENIED: 'You do not have permission to restart services.',
+};
+
+const AUTO_REFUSALS: Record<string, string> = {
+  SERVICE_RESTART_DISABLED: 'Turn on restarting from the dashboard first.',
+  PERMISSION_DENIED: 'You do not have permission to change automatic restarts.',
 };
 
 const obj = (v: unknown): Record<string, unknown> => {
@@ -24,11 +30,24 @@ const obj = (v: unknown): Record<string, unknown> => {
 
 type Cmd = Partial<AgentCommand> & { command_params?: unknown; stdout?: unknown };
 
-/** Owns the per-device switch value so the card and its rows agree. */
+/** Owns both per-device switch values so the card and its rows agree (one source of truth). */
 export function useServiceRestartEnabled(agent?: AgentDevice | null, isClient?: boolean) {
-  const [enabled, setEnabled] = useState(agent?.serviceRestartEnabled === true);
-  useEffect(() => { setEnabled(agent?.serviceRestartEnabled === true); }, [agent?.serviceRestartEnabled]);
-  return { enabled: !isClient && enabled, setEnabled, isClient: !!isClient };
+  const [enabled, setEnabledRaw] = useState(agent?.serviceRestartEnabled === true);
+  const [autoEnabled, setAutoEnabled] = useState(agent?.serviceAutoRestartEnabled === true);
+  useEffect(() => { setEnabledRaw(agent?.serviceRestartEnabled === true); }, [agent?.serviceRestartEnabled]);
+  useEffect(() => { setAutoEnabled(agent?.serviceAutoRestartEnabled === true); }, [agent?.serviceAutoRestartEnabled]);
+  // Turning the manual switch off also turns automatic restarts off (the server does the same).
+  const setEnabled = (value: boolean) => {
+    setEnabledRaw(value);
+    if (!value) setAutoEnabled(false);
+  };
+  return {
+    enabled: !isClient && enabled,
+    setEnabled,
+    autoEnabled: !isClient && enabled && autoEnabled,
+    setAutoEnabled,
+    isClient: !!isClient,
+  };
 }
 
 interface SwitchProps {
@@ -74,6 +93,55 @@ export const ServiceRestartSwitch: React.FC<SwitchProps> = ({ agentId, state }) 
           <span className={`block text-xs ${themeClasses.text.muted}`}>
             Off by default. When on, staff with permission can restart a stopped or failed service on this device.
           </span>
+        </span>
+      </label>
+      {error && <p role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400 break-words">{error}</p>}
+    </div>
+  );
+};
+
+export const ServiceAutoRestartSwitch: React.FC<SwitchProps> = ({ agentId, state }) => {
+  const { checkPermission } = usePermission();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (state.isClient || !agentId || !checkPermission(SERVICE_AUTO_RESTART_PERMISSION)) return null;
+
+  const toggle = async () => {
+    if (busy || !state.enabled) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = !state.autoEnabled;
+      const resp = await agentService.setServiceAutoRestartEnabled(agentId, next);
+      if (!resp.success) throw Object.assign(new Error(resp.message || 'The change was refused.'), { code: (resp as { code?: string }).code });
+      state.setAutoEnabled(resp.data?.serviceAutoRestartEnabled ?? next);
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      setError(AUTO_REFUSALS[code] ?? (err instanceof Error ? err.message : 'The change failed.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mb-4 min-w-0">
+      <label className={`flex items-start gap-3 min-h-[40px] text-sm ${themeClasses.text.primary}`}>
+        <input
+          type="checkbox"
+          role="switch"
+          className="mt-1 w-5 h-5 flex-shrink-0"
+          checked={state.autoEnabled}
+          disabled={busy || !state.enabled}
+          onChange={toggle}
+        />
+        <span className="min-w-0">
+          Automatically restart critical services
+          <span className={`block text-xs ${themeClasses.text.muted}`}>
+            When a critical service stays stopped for 5 minutes, RTS restarts it once. At most once an hour per service; it stops after two failed tries and raises an alert each time. Skipped during maintenance windows.
+          </span>
+          {!state.enabled && (
+            <span className={`block text-xs ${themeClasses.text.muted}`}>Turn on restarting from the dashboard first.</span>
+          )}
         </span>
       </label>
       {error && <p role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400 break-words">{error}</p>}
