@@ -30,6 +30,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.125.0',
+    date: '2026-12-13',
+    added: [],
+    improved: [
+      '⚡ Actions you start from the dashboard, such as a reboot or a patch run, now reach the computer within about a second instead of up to half a minute (computers on the newest agent version).',
+    ],
+    fixed: [],
+  },
+  {
     version: '1.124.2',
     date: '2026-12-13',
     added: [],

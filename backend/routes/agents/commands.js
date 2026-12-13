@@ -32,6 +32,86 @@ async function expireQuietly(deviceId) {
   }
 }
 
+/** Long-poll tuning (exported so tests can shorten the interval). */
+export const longPollTuning = { intervalMs: 1000, maxWaitSec: 25 };
+
+/** `wait` query param -> whole seconds (0 = no long-poll), capped at longPollTuning.maxWaitSec. */
+export function parseWaitSeconds(raw) {
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw.trim())) return 0;
+  const n = parseInt(raw.trim(), 10);
+  return Math.min(n, longPollTuning.maxWaitSec);
+}
+
+/** agent_id -> waiter of the one long-poll currently waiting for that agent. */
+const longPollWaiters = new Map();
+
+/** Cancellable sleeper: `cancel()` ends the wait with an empty list, `close()` marks a dead connection. */
+function createWaiter() {
+  let timer = null;
+  let wake = null;
+  const w = {
+    closed: false,
+    cancelled: false,
+    stopped: () => w.closed || w.cancelled,
+    sleep: (ms) => new Promise((resolve) => {
+      if (w.stopped()) return resolve();
+      wake = resolve;
+      timer = setTimeout(resolve, ms);
+    }),
+    _wakeNow() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (wake) wake();
+      wake = null;
+    },
+    cancel() { w.cancelled = true; w._wakeNow(); },
+    close() { w.closed = true; w._wakeNow(); },
+  };
+  return w;
+}
+
+/**
+ * Claim in one statement, so a command rejected or expired at the same moment cannot be
+ * flipped back to delivered. One that needs a second person is held until approved, and an
+ * over-age maintenance run is never handed out even if the expiry above failed.
+ */
+async function claimPendingCommands(agentId) {
+  const commandsResult = await query(
+    `UPDATE agent_commands
+     SET status = 'delivered', delivered_at = NOW()
+     WHERE id IN (
+       SELECT id FROM agent_commands
+       WHERE agent_device_id = $1
+         AND status = 'pending'
+         AND (approval_required IS NOT TRUE OR approved_by IS NOT NULL)
+         AND (command_type <> $2
+              OR COALESCE(approved_at, created_at) >= NOW() - make_interval(mins => $3))
+       ORDER BY created_at ASC
+       LIMIT 10
+       FOR UPDATE SKIP LOCKED
+     )
+     RETURNING id, command_type, command_params, requested_by, created_at`,
+    [agentId, MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES]
+  );
+  // RETURNING has no guaranteed order.
+  commandsResult.rows.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  return commandsResult.rows;
+}
+
+/** Return just-claimed commands to 'pending' (only ones still 'delivered' and not yet started). */
+async function releaseUndelivered(rows) {
+  if (!rows.length) return;
+  try {
+    await query(
+      `UPDATE agent_commands SET status = 'pending', delivered_at = NULL
+       WHERE id = ANY($1::uuid[]) AND status = 'delivered' AND started_at IS NULL`,
+      [rows.map((r) => r.id)]
+    );
+  } catch (error) {
+    logger.error('Release undelivered agent commands error:', error);
+  }
+}
+
 /**
  * List Commands for Agent (Admin View)
  * GET /api/agents/:agent_id/commands/list
@@ -130,41 +210,48 @@ router.get('/:agent_id/commands/list', authMiddleware, async (req, res) => {
  * Get Pending Commands for Agent
  * GET /api/agents/:agent_id/commands
  *
- * Agent polls for commands to execute
+ * Agent polls for commands to execute. Optional `?wait=N` (seconds, capped at 25)
+ * long-polls: re-checks about once a second and answers as soon as a command is claimed.
  */
 router.get('/:agent_id/commands', authenticateAgent, requireAgentMatch, async (req, res) => {
+  let waiter = null;
   try {
     const { agent_id } = req.params;
+    const waitSeconds = parseWaitSeconds(req.query?.wait);
 
     await expireQuietly(agent_id);
 
-    // Claim in one statement, so a command rejected or expired at the same moment cannot be
-    // flipped back to delivered. One that needs a second person is held until approved, and an
-    // over-age maintenance run is never handed out even if the expiry above failed.
-    const commandsResult = await query(
-      `UPDATE agent_commands
-       SET status = 'delivered', delivered_at = NOW()
-       WHERE id IN (
-         SELECT id FROM agent_commands
-         WHERE agent_device_id = $1
-           AND status = 'pending'
-           AND (approval_required IS NOT TRUE OR approved_by IS NOT NULL)
-           AND (command_type <> $2
-                OR COALESCE(approved_at, created_at) >= NOW() - make_interval(mins => $3))
-         ORDER BY created_at ASC
-         LIMIT 10
-         FOR UPDATE SKIP LOCKED
-       )
-       RETURNING id, command_type, command_params, requested_by, created_at`,
-      [agent_id, MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES]
-    );
-    // RETURNING has no guaranteed order.
-    commandsResult.rows.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    if (waitSeconds > 0) {
+      // One waiting request per agent: a newer poll ends the older one with an empty list.
+      const previous = longPollWaiters.get(agent_id);
+      if (previous) previous.cancel();
+      waiter = createWaiter();
+      longPollWaiters.set(agent_id, waiter);
+      res.on('close', () => waiter.close());
+    }
 
+    let rows = await claimPendingCommands(agent_id);
+    if (waiter) {
+      const deadline = Date.now() + waitSeconds * 1000;
+      while (rows.length === 0 && !waiter.stopped() && Date.now() < deadline) {
+        await waiter.sleep(Math.min(longPollTuning.intervalMs, Math.max(0, deadline - Date.now())));
+        // Checked right before each claim: never mark commands delivered for a dead connection.
+        if (waiter.stopped()) break;
+        rows = await claimPendingCommands(agent_id);
+      }
+      if (waiter.closed) {
+        // The agent hung up while a claim was in flight: nobody received these, so hand them
+        // back instead of leaving them 'delivered' and never run.
+        await releaseUndelivered(rows);
+        return;
+      }
+    }
+
+    if (res.writableEnded || res.destroyed) return;
     res.json({
       success: true,
       data: {
-        commands: commandsResult.rows.map(cmd => ({
+        commands: rows.map(cmd => ({
           id: cmd.id,
           command_type: cmd.command_type,
           payload: cmd.command_params,
@@ -175,11 +262,16 @@ router.get('/:agent_id/commands', authenticateAgent, requireAgentMatch, async (r
 
   } catch (error) {
     logger.error('Get agent commands error:', error);
+    if (res.writableEnded || res.destroyed) return;
     res.status(500).json({
       success: false,
       message: 'Failed to fetch commands',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
+  } finally {
+    if (waiter && longPollWaiters.get(req.params.agent_id) === waiter) {
+      longPollWaiters.delete(req.params.agent_id);
+    }
   }
 });
 
