@@ -891,8 +891,10 @@ async function processHealthCheckResult(input) {
   );
   const alertHistoryId = insert.rows[0].id;
 
-  // Maintenance window: recorded for history, but never routed.
-  if (await markAlertIfSuppressed(query, alertHistoryId, agent_device_id)) {
+  // Maintenance window: recorded for history, but never routed. Alerts about a maintenance run
+  // itself (input.bypassMaintenanceSuppression === true) must not be muted by that run's own window.
+  if (input.bypassMaintenanceSuppression !== true
+      && await markAlertIfSuppressed(query, alertHistoryId, agent_device_id)) {
     return { fired: false, alertHistoryId, reason: 'suppressed by maintenance window' };
   }
 

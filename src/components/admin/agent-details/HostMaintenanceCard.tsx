@@ -5,6 +5,7 @@ import { useEnhancedAuth } from '../../../contexts/EnhancedAuthContext';
 import { usePermission } from '../../../hooks/usePermission';
 import agentService, { AgentCommand, AgentDevice } from '../../../services/agentService';
 import { HOST_MAINTENANCE_CARD_ID } from './MaintenanceWindowPointer';
+import MaintenanceScheduleSection from './MaintenanceScheduleSection';
 import { maintenanceRuns, isRunActive, formatDuration, RECENT_RUNS } from './maintenanceRunUtils';
 
 interface Props {
@@ -150,6 +151,8 @@ export const HostMaintenanceCard: React.FC<Props> = ({ agentId, agent, commands,
           </div>
         </div>
       )}
+
+      {canExecute && <MaintenanceScheduleSection agentId={agentId} dryRunSupported={agent.maintenanceWindowDryRun === true} />}
 
       {runs.length > 0 && (
         <div className="mt-4 min-w-0">

@@ -29,29 +29,49 @@ const unavailable = () =>
  * device's commands are read or written. A late agent result still overwrites the row.
  */
 export async function expireStaleCommands(deviceId) {
-  await query(
+  const closed = [];
+  const collect = (res) => { for (const r of res?.rows || []) closed.push(r.id); };
+  collect(await query(
     `UPDATE agent_commands
         SET status = 'cancelled', error_message = 'approval expired', completed_at = NOW()
       WHERE agent_device_id = $1 AND status = 'pending'
         AND approval_required IS TRUE AND approved_by IS NULL
-        AND created_at < NOW() - make_interval(hours => $2)`,
+        AND created_at < NOW() - make_interval(hours => $2)
+      RETURNING id`,
     [deviceId, APPROVAL_EXPIRY_HOURS]
-  );
-  await query(
+  ));
+  collect(await query(
     `UPDATE agent_commands
         SET status = 'cancelled', error_message = 'not picked up by the host in time', completed_at = NOW()
       WHERE agent_device_id = $1 AND command_type = $2 AND status = 'pending'
         AND (approval_required IS NOT TRUE OR approved_by IS NOT NULL)
-        AND COALESCE(approved_at, created_at) < NOW() - make_interval(mins => $3)`,
+        AND COALESCE(approved_at, created_at) < NOW() - make_interval(mins => $3)
+      RETURNING id`,
     [deviceId, MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES]
-  );
-  await query(
+  ));
+  collect(await query(
     `UPDATE agent_commands
         SET status = 'failed', error_message = 'no result reported', completed_at = NOW()
       WHERE agent_device_id = $1 AND command_type = $2 AND status IN ('delivered', 'executing')
-        AND COALESCE(started_at, delivered_at, created_at) < NOW() - make_interval(mins => $3)`,
+        AND COALESCE(started_at, delivered_at, created_at) < NOW() - make_interval(mins => $3)
+      RETURNING id`,
     [deviceId, MAINTENANCE_COMMAND, RESULT_EXPIRY_MINUTES]
-  );
+  ));
+  await notifyCommandsFinished(closed);
+}
+
+/**
+ * Scheduled-run bookkeeping and failure alerts for commands that just ended. Imported lazily
+ * (the scheduled service imports this module) and never allowed to break the caller.
+ */
+export async function notifyCommandsFinished(commandIds) {
+  if (!commandIds || commandIds.length === 0) return;
+  try {
+    const { onCommandFinished } = await import('./scheduledMaintenanceService.js');
+    for (const id of commandIds) await onCommandFinished(id);
+  } catch (err) {
+    console.error('Maintenance completion hook failed:', err);
+  }
 }
 
 /** Queue a preview or run. The caller has already established that the user is an employee. */
@@ -172,6 +192,7 @@ export async function decideCommand({ deviceId, commandId, employeeId, decision,
       [commandId, deviceId, note ? `rejected: ${note}` : 'rejected by approver']
     );
   if (result.rows.length === 0) return decided();
+  if (!approve) await notifyCommandsFinished([commandId]);
 
   return { status: 200, body: { success: true, message: approve ? 'Command approved' : 'Command rejected' } };
 }

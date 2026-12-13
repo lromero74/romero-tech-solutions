@@ -24,6 +24,7 @@ test('aggregate mounts all sub-routers in registration order', () => {
     'registrationRoutes',
     'inventoryRoutes',
     'commandsRoutes',
+    'maintenanceScheduleRoutes',
     'devicesRoutes',
     'monitoringRoutes'
   ]);

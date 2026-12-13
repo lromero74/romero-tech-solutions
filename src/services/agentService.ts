@@ -508,6 +508,19 @@ export interface AgentPolicy {
   assigned_by_name: string | null;
 }
 
+export type ScheduledMaintenanceStatus = 'queued' | 'dispatched' | 'done' | 'failed' | 'missed' | 'cancelled';
+
+export interface ScheduledMaintenanceRun {
+  id: string;
+  agent_device_id: string;
+  run_at: string;
+  dry_run: boolean;
+  status: ScheduledMaintenanceStatus;
+  reason: string | null;
+  outcome_note: string | null;
+  created_at: string;
+}
+
 export interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
@@ -646,6 +659,26 @@ class AgentService {
       command_type: 'run_maintenance_window',
       command_params: { dry_run: options.dryRun },
     });
+  }
+
+  /** Schedule a host maintenance run. The server enforces lead time, overlap and reason bounds. */
+  async scheduleMaintenanceRun(
+    agentId: string,
+    payload: { run_at: string; dry_run: boolean; reason: string }
+  ): Promise<ApiResponse<ScheduledMaintenanceRun>> {
+    return apiService.post(`/agents/${encodeURIComponent(agentId)}/maintenance-window/schedule`, payload);
+  }
+
+  /** Upcoming queued runs plus the last 30 days of scheduled runs for one device. */
+  async listScheduledMaintenanceRuns(agentId: string): Promise<ApiResponse<ScheduledMaintenanceRun[]>> {
+    return apiService.get(`/agents/${encodeURIComponent(agentId)}/maintenance-window/schedule`);
+  }
+
+  /** Cancel a scheduled run; the server only allows it while it is still queued. */
+  async cancelScheduledMaintenanceRun(agentId: string, runId: string): Promise<ApiResponse<unknown>> {
+    return apiService.delete(
+      `/agents/${encodeURIComponent(agentId)}/maintenance-window/schedule/${encodeURIComponent(runId)}`
+    );
   }
 
   /** Approve or reject a command waiting for a second person. The server enforces who may. */

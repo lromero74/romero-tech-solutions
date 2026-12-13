@@ -4,6 +4,7 @@ import registrationRoutes from './agents/registration.js';
 import devicesRoutes from './agents/devices.js';
 import monitoringRoutes from './agents/monitoring.js';
 import commandsRoutes from './agents/commands.js';
+import maintenanceScheduleRoutes from './agents/maintenanceSchedule.js';
 import inventoryRoutes from './agents/inventory.js';
 
 const router = express.Router();
@@ -31,6 +32,9 @@ router.use(inventoryRoutes);
 // Agent remote-command endpoints live in ./agents/commands.js; mounted here
 // to preserve the original route registration order.
 router.use(commandsRoutes);
+
+// Scheduled host maintenance windows (staff only) live in ./agents/maintenanceSchedule.js.
+router.use(maintenanceScheduleRoutes);
 
 // Device management endpoints live in ./agents/devices.js; mounted here
 // to preserve the original route registration order.

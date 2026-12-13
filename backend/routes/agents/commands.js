@@ -15,7 +15,7 @@ import {
 import { validatePackageNames } from '../../utils/packageNames.js';
 import { assertUpdateAllowed, blockedResponseBody } from '../../utils/updateRules.js';
 import { MAINTENANCE_COMMAND, PICKUP_EXPIRY_MINUTES, hideFromClients } from '../../utils/maintenanceWindow.js';
-import { expireStaleCommands, requestMaintenanceRun, decideCommand } from '../../services/hostMaintenanceService.js';
+import { expireStaleCommands, requestMaintenanceRun, decideCommand, notifyCommandsFinished } from '../../services/hostMaintenanceService.js';
 import { checkCommand, SEND_COMMANDS_PERMISSION } from '../../utils/commandPolicy.js';
 import { permissionService } from '../../services/permissionService.js';
 
@@ -480,6 +480,9 @@ router.post('/:agent_id/commands/:command_id/result', authenticateAgent, require
       result,
       error
     );
+
+    // Scheduled-run bookkeeping and failure alert for maintenance runs (no-op for other commands).
+    await notifyCommandsFinished([command_id]);
 
     // Push to whoever's currently watching the dashboard so the modal
     // flips from "running" to "done" the moment the agent finishes.

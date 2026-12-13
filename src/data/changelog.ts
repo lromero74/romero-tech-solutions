@@ -30,6 +30,16 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.127.0',
+    date: '2026-12-13',
+    added: [
+      '🗓️ You can now schedule a host maintenance run (or a preview) for a later time from the device page. Alerts are muted for the planned window, a run that cannot start within 30 minutes of its time is marked missed and is never retried, and you can cancel it any time before it starts.',
+      '🚨 A maintenance run that fails, times out, never reports back, or is missed now raises an alert, and that alert is not muted by the run\'s own quiet window.',
+    ],
+    improved: [],
+    fixed: [],
+  },
+  {
     version: '1.126.0',
     date: '2026-12-13',
     added: [

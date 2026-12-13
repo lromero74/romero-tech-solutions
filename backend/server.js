@@ -104,6 +104,7 @@ import { alertConfigService } from './services/alertConfigService.js';
 
 // Import policy scheduler service
 import { policySchedulerService } from './services/policySchedulerService.js';
+import { startScheduledMaintenanceTick, stopScheduledMaintenanceTick } from './services/scheduledMaintenanceService.js';
 
 // Import escalation monitor
 import escalationMonitor from './jobs/escalationMonitor.js';
@@ -816,6 +817,13 @@ const startServer = async () => {
       console.warn('⚠️  Failed to start policy scheduler:', error.message);
     }
 
+    // Start scheduled host maintenance dispatcher (60 s tick)
+    try {
+      startScheduledMaintenanceTick();
+    } catch (error) {
+      console.warn('⚠️  Failed to start scheduled maintenance tick:', error.message);
+    }
+
     // Start escalation monitor
     console.log('🔔 Starting alert escalation monitor...');
     try {
@@ -860,6 +868,7 @@ process.on('SIGTERM', () => {
   auditLogCleanupService.stop();
   alertCleanupService.stop();
   policySchedulerService.stop();
+  stopScheduledMaintenanceTick();
   escalationMonitor.stop();
   process.exit(0);
 });
@@ -875,6 +884,7 @@ process.on('SIGINT', () => {
   auditLogCleanupService.stop();
   alertCleanupService.stop();
   policySchedulerService.stop();
+  stopScheduledMaintenanceTick();
   escalationMonitor.stop();
   process.exit(0);
 });

@@ -12,6 +12,7 @@ jest.mock('../../../../services/agentService', () => ({
   default: {
     runMaintenanceWindow: (...args: any[]) => mockRun(...args),
     decideCommandApproval: (...args: any[]) => mockDecide(...args),
+    listScheduledMaintenanceRuns: () => new Promise(() => {}), // never settles: no state update after a sync test ends
   },
 }));
 jest.mock('../../../../hooks/usePermission', () => ({
@@ -55,6 +56,20 @@ describe('HostMaintenanceCard visibility', () => {
     renderCard({ agent: device({ maintenanceWindowDryRun: false }) });
     expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Run' })).toBeTruthy();
+  });
+});
+
+describe('HostMaintenanceCard schedule section', () => {
+  it('shows the schedule section with the permission', () => {
+    renderCard();
+    expect(screen.getByText('No scheduled runs.')).toBeTruthy();
+    expect(screen.getByTestId('maintenance-schedule')).toBeTruthy();
+  });
+
+  it('hides the schedule section without the permission', () => {
+    mockCheck.mockReturnValue(false);
+    renderCard();
+    expect(screen.queryByTestId('maintenance-schedule')).toBeNull();
   });
 });
 
