@@ -9,6 +9,7 @@ import { twilioService } from './twilioService.js';
 import { websocketService } from './websocketService.js';
 import { alertNotificationService } from './alertNotificationService.js';
 import { processBackupMetric, processCertificatePayload, CERT_CHECK_TYPE } from './backupCertAlerts.js';
+import { processDeviceOfflineSweep as runDeviceOfflineSweep } from './deviceOfflineAlerts.js';
 import { markAlertIfSuppressed } from './maintenanceWindowService.js';
 import { fireIncidentForAlert } from './alertIncidentService.js';
 import { normalizeEscalationSteps } from './escalationSteps.js';
@@ -920,6 +921,20 @@ const _backupCertDeps = {
  */
 async function processBackupMetricReport(input) {
   return processBackupMetric(input, _backupCertDeps);
+}
+
+const _deviceOfflineDeps = {
+  query: (...a) => query(...a),
+  fire: (i) => processHealthCheckResult({ ...i, skipDedupe: true }),
+  resolve: (i) => resolveClearedHealthCheckAlerts(i),
+};
+
+/**
+ * Sweep monitored devices: alert on long silence (30 min warning / 4 h critical), auto-resolve
+ * when they report again. Called every minute from agentMonitoringService.checkAgentHeartbeats.
+ */
+export async function processDeviceOfflineSweep() {
+  return runDeviceOfflineSweep(_deviceOfflineDeps);
 }
 
 // Attach to the singleton AFTER the class is instantiated below, so the method

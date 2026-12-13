@@ -30,6 +30,16 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.126.0',
+    date: '2026-12-13',
+    added: [
+      '🔔 A computer that goes silent now raises an alert: after 30 minutes for servers and desktops, after 24 hours for laptops (they sleep), turning serious after 4 hours or 3 days. It clears by itself when the computer reports in again, and stays quiet during a host maintenance window.',
+      '🎚️ A new "Device went offline" switch on the Alert Configurations page turns these alerts on or off.',
+    ],
+    improved: [],
+    fixed: [],
+  },
+  {
     version: '1.125.0',
     date: '2026-12-13',
     added: [],

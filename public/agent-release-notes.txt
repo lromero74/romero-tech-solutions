@@ -1,17 +1,15 @@
-RTS Monitoring Agent - Version 1.38.0 Release Notes
+RTS Monitoring Agent - Version 1.39.0 Release Notes
 ═══════════════════════════════════════════════════════════
 
-Release Date: 2026-12-13 03:28:02 UTC
-Previous Version: v1.37.0
-Git Commit: b7b40e4
+Release Date: 2026-12-13 05:29:53 UTC
+Previous Version: v1.38.0
+Git Commit: 27de07c
 
-Changes Since v1.37.0:
+Changes Since v1.38.0:
 ───────────────────────────────────────────────────────────
 
-• v1.38.0: host-declared maintenance window (Linux, off by default)
-• Agent maintenance window: fix systemd-run launch judging + fail-closed re-read
-• Agent maintenance window: fix all 7 NO-GO items (c3556bb follow-up)
-• Agent-side host maintenance window (run_maintenance_window)
+• v1.39.0: long-poll command delivery (commands reach the agent in ~1s)
+• chore: never commit PURPOSE.md
 
 ───────────────────────────────────────────────────────────
 For full details, visit: https://romerotechsolutions.com/download

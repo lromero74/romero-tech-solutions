@@ -16,7 +16,7 @@ const perms = (view: boolean, manage: boolean) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  api.get.mockResolvedValue({ success: true, data: { backupEnabled: true, certificateEnabled: false } });
+  api.get.mockResolvedValue({ success: true, data: { backupEnabled: true, certificateEnabled: false, offlineEnabled: true } });
 });
 
 test('renders nothing and fetches nothing without view permission', () => {
@@ -36,19 +36,29 @@ test('shows On/Off states; read-only (no buttons) without manage permission', as
 
 test('toggle sends the full body with only that key flipped and updates state', async () => {
   perms(true, true);
-  api.put.mockResolvedValue({ success: true, data: { backupEnabled: false, certificateEnabled: false } });
+  api.put.mockResolvedValue({ success: true, data: { backupEnabled: false, certificateEnabled: false, offlineEnabled: true } });
   render(<AlertRuleSwitches />);
   fireEvent.click(await screen.findByRole('button', { name: 'Turn off Backup issue alerts' }));
-  await waitFor(() => expect(api.put).toHaveBeenCalledWith('/admin/alert-rules/settings', { backupEnabled: false, certificateEnabled: false }));
+  await waitFor(() => expect(api.put).toHaveBeenCalledWith('/admin/alert-rules/settings', { backupEnabled: false, certificateEnabled: false, offlineEnabled: true }));
   await waitFor(() => expect(screen.getByTestId('rule-backupEnabled')).toHaveTextContent('Off'));
+});
+
+test('device offline switch shows state and toggling sends the full 3-key body', async () => {
+  perms(true, true);
+  api.put.mockResolvedValue({ success: true, data: { backupEnabled: true, certificateEnabled: false, offlineEnabled: false } });
+  render(<AlertRuleSwitches />);
+  expect(await screen.findByTestId('rule-offlineEnabled')).toHaveTextContent('On');
+  fireEvent.click(screen.getByRole('button', { name: 'Turn off Device went offline' }));
+  await waitFor(() => expect(api.put).toHaveBeenCalledWith('/admin/alert-rules/settings', { backupEnabled: true, certificateEnabled: false, offlineEnabled: false }));
+  await waitFor(() => expect(screen.getByTestId('rule-offlineEnabled')).toHaveTextContent('Off'));
 });
 
 test('turning certificate alerts back on sends certificateEnabled true', async () => {
   perms(true, true);
-  api.put.mockResolvedValue({ success: true, data: { backupEnabled: true, certificateEnabled: true } });
+  api.put.mockResolvedValue({ success: true, data: { backupEnabled: true, certificateEnabled: true, offlineEnabled: true } });
   render(<AlertRuleSwitches />);
   fireEvent.click(await screen.findByRole('button', { name: 'Turn on Certificate expiry alerts' }));
-  await waitFor(() => expect(api.put).toHaveBeenCalledWith('/admin/alert-rules/settings', { backupEnabled: true, certificateEnabled: true }));
+  await waitFor(() => expect(api.put).toHaveBeenCalledWith('/admin/alert-rules/settings', { backupEnabled: true, certificateEnabled: true, offlineEnabled: true }));
 });
 
 test('save failure shows an error and keeps the previous state', async () => {
@@ -72,7 +82,7 @@ describe('statistical alerting switch', () => {
   const withStat = (stat: unknown) =>
     api.get.mockImplementation(((url: string) => Promise.resolve(url === STAT
       ? { success: true, data: stat }
-      : { success: true, data: { backupEnabled: true, certificateEnabled: true } })) as never);
+      : { success: true, data: { backupEnabled: true, certificateEnabled: true, offlineEnabled: true } })) as never);
 
   test('shows state and no controls without manage permission', async () => {
     perms(true, false);
@@ -117,7 +127,7 @@ describe('alert escalation master switch', () => {
   const withEsc = (esc: unknown) =>
     api.get.mockImplementation(((url: string) => (url === ESC
       ? (esc === 'fail' ? Promise.reject(new Error('x')) : Promise.resolve({ success: true, data: esc }))
-      : Promise.resolve({ success: true, data: { backupEnabled: true, certificateEnabled: true } }))) as never);
+      : Promise.resolve({ success: true, data: { backupEnabled: true, certificateEnabled: true, offlineEnabled: true } }))) as never);
 
   test('shows Off without controls when lacking manage permission', async () => {
     perms(true, false);

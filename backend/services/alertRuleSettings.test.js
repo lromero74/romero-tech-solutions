@@ -10,8 +10,8 @@ import { processBackupMetric, processCertificatePayload } from './backupCertAler
 beforeEach(() => { resetSettingsCache(); resetStatSettingsCache(); });
 const quiet = async (fn) => { const o = console.warn; console.warn = () => {}; try { return await fn(); } finally { console.warn = o; } };
 
-test('defaults are both ON', () => {
-  assert.deepEqual({ ...DEFAULT_SETTINGS }, { backupEnabled: true, certificateEnabled: true });
+test('defaults are all ON', () => {
+  assert.deepEqual({ ...DEFAULT_SETTINGS }, { backupEnabled: true, certificateEnabled: true, offlineEnabled: true });
 });
 
 test('validation: strict booleans, unknown/missing keys and non-objects rejected', () => {
@@ -21,16 +21,25 @@ test('validation: strict booleans, unknown/missing keys and non-objects rejected
     assert.equal(validateSettingsInput(bad).ok, false, JSON.stringify(bad));
   }
   const out = validateSettingsInput({ backupEnabled: true, certificateEnabled: false });
-  assert.deepEqual(out.settings, { backupEnabled: true, certificateEnabled: false });
+  assert.deepEqual(out.settings, { backupEnabled: true, certificateEnabled: false, offlineEnabled: true }); // legacy 2-key body
+  assert.deepEqual(validateSettingsInput({ backupEnabled: true, certificateEnabled: true, offlineEnabled: false }).settings,
+    { backupEnabled: true, certificateEnabled: true, offlineEnabled: false });
+  for (const bad of [{ backupEnabled: true, certificateEnabled: true, offlineEnabled: 'no' }, { backupEnabled: true, offlineEnabled: true }]) {
+    assert.equal(validateSettingsInput(bad).ok, false, JSON.stringify(bad));
+  }
 });
 
 test('readSettings: missing row / invalid stored value => defaults; stored value honoured (object or JSON string)', async () => {
   assert.deepEqual(await readSettings(async () => ({ rows: [] })), DEFAULT_SETTINGS);
   assert.deepEqual(await readSettings(async () => ({ rows: [{ setting_value: { backupEnabled: 'no' } }] })), DEFAULT_SETTINGS);
   assert.deepEqual(await readSettings(async () => ({ rows: [{ setting_value: '{bad' }] })), DEFAULT_SETTINGS);
-  const stored = { backupEnabled: false, certificateEnabled: true };
+  const stored = { backupEnabled: false, certificateEnabled: true, offlineEnabled: false };
   assert.deepEqual(await readSettings(async () => ({ rows: [{ setting_value: stored }] })), stored);
   assert.deepEqual(await readSettings(async () => ({ rows: [{ setting_value: JSON.stringify(stored) }] })), stored);
+  // Legacy stored row (before offlineEnabled): keeps its turned-off values, offline defaults ON.
+  const legacy = { backupEnabled: false, certificateEnabled: false };
+  assert.deepEqual(await readSettings(async () => ({ rows: [{ setting_value: legacy }] })), { ...legacy, offlineEnabled: true });
+  assert.deepEqual(await readSettings(async () => ({ rows: [{ setting_value: JSON.stringify(legacy) }] })), { ...legacy, offlineEnabled: true });
 });
 
 test('getSettings caches for the TTL, then re-reads; save invalidates', async () => {

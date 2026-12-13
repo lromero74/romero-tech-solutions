@@ -21,6 +21,18 @@ const MONITORING_INTERVAL_MS = 60 * 1000;
 let monitoringInterval = null;
 
 /**
+ * Run the device-offline alert sweep; never throws. `load` is injectable for tests.
+ */
+export async function runOfflineAlertSweep(load = () => import('./alertEscalationService.js')) {
+  try {
+    const { processDeviceOfflineSweep } = await load();
+    await processDeviceOfflineSweep();
+  } catch (alertError) {
+    console.error('❌ Device offline alert sweep failed:', alertError.message);
+  }
+}
+
+/**
  * Check all agent heartbeats and update status accordingly
  */
 async function checkAgentHeartbeats() {
@@ -88,11 +100,13 @@ async function checkAgentHeartbeats() {
           `${currentStatus} → ${newStatus} ` +
           `(${parseFloat(minutesSinceHeartbeat).toFixed(1)}m since heartbeat)`
         );
-
-        // TODO: Optionally create an alert for offline agents
-        // This would integrate with the agent_alert_history table
       }
     }
+
+    // Long-silence alerting (30 min warning / 4 h critical) + auto-resolve. Isolated: an alerting
+    // failure must never break the heartbeat status updates above. Lazy import avoids loading the
+    // whole alert pipeline at module load.
+    await runOfflineAlertSweep();
 
     // Log summary only if there are status changes
     if (warningCount > 0 || offlineCount > 0) {

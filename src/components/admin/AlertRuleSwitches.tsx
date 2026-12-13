@@ -4,8 +4,8 @@ import { themeClasses } from '../../contexts/ThemeContext';
 import { usePermission } from '../../hooks/usePermission';
 import { apiService } from '../../services/apiService';
 
-// On/off switches for the automatic backup-issue and certificate-expiry alerts.
-export interface AlertRuleSettings { backupEnabled: boolean; certificateEnabled: boolean }
+// On/off switches for the automatic backup-issue, certificate-expiry and device-offline alerts.
+export interface AlertRuleSettings { backupEnabled: boolean; certificateEnabled: boolean; offlineEnabled: boolean }
 export interface StatisticalAlertSettings { enabled: boolean; sigmaWarn: number; sigmaCritical: number }
 interface Envelope<T> { success: boolean; data?: T; message?: string; errors?: string[] }
 
@@ -15,6 +15,7 @@ const ESC_ENDPOINT = '/admin/alert-rules/escalation';
 const RULES: Array<{ key: keyof AlertRuleSettings; label: string; help: string }> = [
   { key: 'backupEnabled', label: 'Backup issue alerts', help: 'Alert when a monitored device reports failing backup jobs.' },
   { key: 'certificateEnabled', label: 'Certificate expiry alerts', help: 'Alert when a certificate on a device is about to expire or has expired.' },
+  { key: 'offlineEnabled', label: 'Device went offline', help: 'Alert when a monitored device has not reported in for 30 minutes (critical after 4 hours; laptops 24 hours / 72 hours). Paused during maintenance windows.' },
 ];
 
 const isEsc = (v: unknown): v is { enabled: boolean } => !!v && typeof (v as { enabled: unknown }).enabled === 'boolean';

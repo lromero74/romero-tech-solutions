@@ -20,7 +20,7 @@ test('route table RBAC: view to read, manage.alert_rules.enable to write', () =>
 
 test('GET returns stored settings, defaults when no row', async () => {
   let res = mkRes(); await mk([]).getSettings({}, res);
-  assert.deepEqual(res.body, { success: true, data: { backupEnabled: true, certificateEnabled: true } });
+  assert.deepEqual(res.body, { success: true, data: { backupEnabled: true, certificateEnabled: true, offlineEnabled: true } });
   res = mkRes(); await mk([{ setting_value: { backupEnabled: false, certificateEnabled: true } }]).getSettings({}, res);
   assert.equal(res.body.data.backupEnabled, false);
 });
