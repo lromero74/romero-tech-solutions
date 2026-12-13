@@ -84,3 +84,9 @@ outreach/
 dist.new
 dist.prev
 PURPOSE.md
+
+# Host-only scripts that embed credentials or a personal address. They live on
+# fedora.local (and in the disaster-recovery backup's scripts-bin), never in git.
+scripts/backup-fedora.sh
+scripts/host-dr-backup.sh
+scripts/backup-alert.sh

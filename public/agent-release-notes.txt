@@ -1,14 +1,17 @@
-RTS Monitoring Agent - Version 1.34.3 Release Notes
+RTS Monitoring Agent - Version 1.38.0 Release Notes
 ═══════════════════════════════════════════════════════════
 
-Release Date: 2026-05-19 05:38:12 UTC
-Previous Version: v1.34.1
-Git Commit: b1cd3a3
+Release Date: 2026-12-13 03:28:02 UTC
+Previous Version: v1.37.0
+Git Commit: b7b40e4
 
-Changes Since v1.34.1:
+Changes Since v1.37.0:
 ───────────────────────────────────────────────────────────
 
-• v1.34.3: fix Linux eventlogs OOM via streaming journal reader
+• v1.38.0: host-declared maintenance window (Linux, off by default)
+• Agent maintenance window: fix systemd-run launch judging + fail-closed re-read
+• Agent maintenance window: fix all 7 NO-GO items (c3556bb follow-up)
+• Agent-side host maintenance window (run_maintenance_window)
 
 ───────────────────────────────────────────────────────────
 For full details, visit: https://romerotechsolutions.com/download

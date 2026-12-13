@@ -30,6 +30,16 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.124.2',
+    date: '2026-12-13',
+    added: [],
+    improved: [
+      '📝 The agent release notes on the downloads page now stay current after every website update.',
+      '🛡️ The host maintenance and monitoring scripts are now kept with the project, so a rebuilt machine can get them back.',
+    ],
+    fixed: [],
+  },
+  {
     version: '1.124.1',
     date: '2026-12-12',
     added: [],
