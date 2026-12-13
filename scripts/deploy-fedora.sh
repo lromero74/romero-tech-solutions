@@ -11,6 +11,7 @@
 #    distrobox, so we wait for the port, and only kill a holder after proving
 #    via /proc/<pid>/cwd (read inside the box) that it belongs to RTS.
 #  - rts-watchdog.timer races manual restarts: paused first, resumed by a trap.
+#    A timer that was already stopped is left alone, with a loud warning at exit.
 #  - frontend serve is restarted only on --restart-frontend; normally a rebuild
 #    of dist/ is enough.
 # Never auto-rolls back. Reads no secrets.
@@ -27,6 +28,7 @@ SCALE=${DEPLOY_WAIT_SCALE:-1}
 STEP="argument parsing"
 REMOTE_PHASE=0
 WD_PAUSED=0
+WD_LEFT_STATE=""
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -65,6 +67,11 @@ cleanup() {
   if [[ $WD_PAUSED -eq 1 ]]; then
     echo "Resuming rts-watchdog.timer" >&2
     rexec "systemctl --user start rts-watchdog.timer" || echo "WARNING: could not restart rts-watchdog.timer; start it manually" >&2
+  fi
+  if [[ -n $WD_LEFT_STATE ]]; then
+    # Deliberately not started (an operator may have stopped it on purpose), but never silently.
+    echo "WARNING: rts-watchdog.timer was '$WD_LEFT_STATE' before this deploy and was left that way." >&2
+    echo "         If that is not intentional, start it: ssh $HOST systemctl --user start rts-watchdog.timer" >&2
   fi
   exit $rc
 }
@@ -236,6 +243,7 @@ if [[ $WD_STATE == active ]]; then
   rexec "systemctl --user stop rts-watchdog.timer"
 else
   echo "watchdog timer was '$WD_STATE'; leaving it alone"
+  WD_LEFT_STATE=$WD_STATE
 fi
 
 BE_EPOCH=""; FE_EPOCH=""

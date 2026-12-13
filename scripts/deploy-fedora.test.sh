@@ -29,7 +29,7 @@ case "$cmd" in
   *"merge-base --is-ancestor"*) : ;;
   *"diff --name-only"*) printf '%s\n' ${CHANGED:-backend/routes/x.js src/App.tsx public/version.json package.json} ;;
   *"integrity"*) echo "${DEPS:-0}" ;;
-  *"is-active rts-watchdog.timer"*) echo active ;;
+  *"is-active rts-watchdog.timer"*) echo "${WD_ACTIVE:-active}" ;;
   *"is-active rts rts-frontend"*) printf 'active\nactive\n' ;;
   *"stop rts-watchdog"*|*"start rts-watchdog"*) : ;;
   *"stop rts-frontend"*|*"start rts-frontend"*) : ;;
@@ -125,6 +125,12 @@ check "watchdog restarted after forced failure" '[[ $(cnt "start rts-watchdog.ti
 b=$(firstline 'vite build'); w2=$(firstline 'start rts-watchdog.timer')
 check "watchdog start comes after failing step" '[[ -n $b && -n $w2 && $w2 -gt $b ]]'
 check "failure names the step" 'grep -q "FAILED during step" "$OUT"'
+WD_ACTIVE=inactive run_deploy v1.113.5
+check "pre-paused watchdog: deploy still succeeds" '[[ $RC -eq 0 ]]'
+check "pre-paused watchdog: left alone (never started)" '[[ $(cnt "start rts-watchdog.timer") -eq 0 && $(cnt "stop rts-watchdog.timer") -eq 0 ]]'
+check "pre-paused watchdog: loud warning with the fix command" 'grep -q "WARNING: rts-watchdog.timer was .inactive. before this deploy" "$OUT" && grep -q "systemctl --user start rts-watchdog.timer" "$OUT"'
+run_deploy v1.113.5
+check "active watchdog: no warning" '! grep -q "WARNING: rts-watchdog.timer was" "$OUT"'
 
 echo "(c) port-holder proof-before-kill"
 STALE=1 HOLDER_CWD=/home/louis/other-app run_deploy v1.113.5
