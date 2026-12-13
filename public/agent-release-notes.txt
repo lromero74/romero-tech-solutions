@@ -1,15 +1,14 @@
-RTS Monitoring Agent - Version 1.39.0 Release Notes
+RTS Monitoring Agent - Version 1.39.1 Release Notes
 ═══════════════════════════════════════════════════════════
 
-Release Date: 2026-12-13 05:29:53 UTC
-Previous Version: v1.38.0
-Git Commit: 27de07c
+Release Date: 2026-12-13 05:53:22 UTC
+Previous Version: v1.39.0
+Git Commit: 0404c4a
 
-Changes Since v1.38.0:
+Changes Since v1.39.0:
 ───────────────────────────────────────────────────────────
 
-• v1.39.0: long-poll command delivery (commands reach the agent in ~1s)
-• chore: never commit PURPOSE.md
+• v1.39.1: Homebrew update check accepts both old (string) and new (list) cask installed_versions
 
 ───────────────────────────────────────────────────────────
 For full details, visit: https://romerotechsolutions.com/download
