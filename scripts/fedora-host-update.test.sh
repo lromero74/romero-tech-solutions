@@ -170,5 +170,56 @@ check "lp_root_stage is called only from language_packages (opt-in gated)" \
   '[[ $(grep -c "^    lp_root_stage$" "$SCRIPT") -eq 1 ]] && grep -q "LANGUAGE_PACKAGES -eq 1" "$SCRIPT"'
 check "no --break-system-packages in a pip command" '! grep -E "pip install.*--break-system-packages" "$SCRIPT" | grep -vq "^ *#"'
 
+# ---- MeshCentral gate (mesh_gate), run against PATH shims ----
+# Healthy = the NEW instance owns 4433 (no stray instance on 4435), the public page has no
+# X-Frame-Options, allows framing by our own origin, and sets no SameSite=None cookie without Secure.
+MG="$T/mesh"; mkdir -p "$MG/bin" "$MG/home/.config/systemd/user"
+awk '/^mesh_gate\(\)/{f=1} f{print} f&&/^}/{exit}' "$SCRIPT" > "$MG/fn.sh"
+check "mesh_gate is defined in the script" '[[ -s $MG/fn.sh ]]'
+cat > "$MG/bin/systemctl" <<'EOS'
+#!/usr/bin/env bash
+[[ "$*" == *"is-active"* ]] && { [[ -f $MG/inactive ]] && exit 3; exit 0; }
+exit 0
+EOS
+cat > "$MG/bin/distrobox" <<'EOS'
+#!/usr/bin/env bash
+cat "$MG/ports"
+EOS
+cat > "$MG/bin/curl" <<'EOS'
+#!/usr/bin/env bash
+cat "$MG/headers"
+EOS
+cat > "$MG/bin/sleep" <<'EOS'
+#!/usr/bin/env bash
+exit 0
+EOS
+chmod +x "$MG/bin/"*
+mesh_fx() {  # $1 = listening-ports text, $2 = response-headers text
+  printf '%s\n' "$1" > "$MG/ports"; printf '%s\n' "$2" > "$MG/headers"
+  : > "$MG/home/.config/systemd/user/meshcentral.service"
+}
+GOOD_H=$'HTTP/2 200\r\ncontent-security-policy: default-src \'none\'; frame-ancestors \'self\' https://romerotechsolutions.com\r\nset-cookie: xid=e30=; path=/; samesite=lax; httponly\r\n'
+GOOD_P=$'LISTEN 0 511 *:4433\nLISTEN 0 511 *:4434\nLISTEN 0 511 *:1024'
+run_mesh() { MG="$MG" HOME="$MG/home" PATH="$MG/bin:$PATH" bash -c 'problems=0; source "$MG/fn.sh"; mesh_gate; echo "problems=$problems"' 2>&1; }
+rm -f "$MG/inactive"
+mesh_fx "$GOOD_P" "$GOOD_H"; out=$(run_mesh)
+check "mesh_gate: healthy MeshCentral adds no problem" '[[ $out == *"problems=0"* && $out == *"MeshCentral"* ]]'
+mesh_fx $'LISTEN 0 511 *:4433\nLISTEN 0 511 *:4435' "$GOOD_H"; out=$(run_mesh)
+check "mesh_gate: stray instance on 4435 is a problem" '[[ $out == *"problems=1"* && $out == *"4435"* ]]'
+mesh_fx $'LISTEN 0 511 *:4435' "$GOOD_H"; out=$(run_mesh)
+check "mesh_gate: nothing on 4433 is a problem" '[[ $out == *"problems=1"* && $out == *"4433"* ]]'
+mesh_fx "$GOOD_P" $'HTTP/2 200\r\nx-frame-options: sameorigin\r\nset-cookie: xid=e30=; samesite=lax\r\n'; out=$(run_mesh)
+check "mesh_gate: X-Frame-Options present is a problem" '[[ $out == *"problems=1"* && $out == *"X-Frame-Options"* ]]'
+mesh_fx "$GOOD_P" $'HTTP/2 200\r\ncontent-security-policy: default-src none\r\nset-cookie: xid=e30=; samesite=lax\r\n'; out=$(run_mesh)
+check "mesh_gate: no frame-ancestors policy is a problem" '[[ $out == *"problems=1"* && $out == *"frame-ancestors"* ]]'
+mesh_fx "$GOOD_P" $'HTTP/2 200\r\ncontent-security-policy: frame-ancestors \'self\' https://romerotechsolutions.com\r\nset-cookie: xid=e30=; path=/; samesite=none; httponly\r\n'; out=$(run_mesh)
+check "mesh_gate: SameSite=None without Secure is a problem" '[[ $out == *"problems=1"* && $out == *"SameSite"* ]]'
+rm -f "$MG/home/.config/systemd/user/meshcentral.service"; out=$(run_mesh)
+check "mesh_gate: no MeshCentral unit on this host -> skipped, no problem" '[[ $out == *"problems=0"* ]]'
+mesh_fx "$GOOD_P" "$GOOD_H"; : > "$MG/inactive"; out=$(run_mesh)
+check "mesh_gate: unit exists but not running is a problem" '[[ $out == *"problems=1"* ]]'
+rm -f "$MG/inactive"
+check "mesh_gate is called after every health_gate call" '[[ $(grep -c "^    health_gate$" "$SCRIPT") -eq $(grep -c "^    mesh_gate$" "$SCRIPT") ]]'
+
 echo "passed=$PASS failed=$FAIL"
 [[ $FAIL -eq 0 ]]

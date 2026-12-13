@@ -72,7 +72,7 @@
 #   ~/bin/fedora-host-update.sh --version      # print version number
 set -euo pipefail
 
-VERSION="1.4.0"
+VERSION="1.5.0"
 
 if [[ $EUID -eq 0 ]]; then
     echo "ERROR: do not run this with sudo." >&2
@@ -385,6 +385,47 @@ health_gate() {
         problems=$((problems + 1))
     fi
     if [[ "$auth" != 200 && "$auth" != 000 ]]; then
+        problems=$((problems + 1))
+    fi
+}
+
+# MeshCentral runs in the mesh-box distrobox behind a Cloudflare tunnel. "Unit is active" is not
+# enough: on 2026-12-12 a restart left the OLD process on 4433 and started the NEW one on 4435
+# (tunnel kept serving the old config), and a package upgrade silently changed how framing and
+# session cookies behave. So check what users actually get, and count ONE problem if any is off.
+mesh_gate() {
+    local unit="$HOME/.config/systemd/user/meshcentral.service"
+    [[ -f "$unit" ]] || return 0
+    local url=${MESH_URL:-https://mesh.romerotechsolutions.com/} i ports="" headers="" issues=()
+    printf "  Checking MeshCentral..."
+    if ! systemctl --user is-active --quiet meshcentral; then
+        echo
+        echo "  MeshCentral: unit is not running"
+        problems=$((problems + 1))
+        return 0
+    fi
+    for i in $(seq 1 30); do
+        ports=$(distrobox enter mesh-box -- ss -H -ltn 2>/dev/null || true)
+        headers=$(curl -s -I --max-time 8 "$url" 2>/dev/null | tr -d '\r' || true)
+        if grep -qE ':4433([[:space:]]|$)' <<<"$ports" && grep -qE '^HTTP/[0-9.]+ 200' <<<"$headers"; then
+            break
+        fi
+        printf "."
+        sleep 2
+    done
+    echo
+    grep -qE ':4433([[:space:]]|$)' <<<"$ports" || issues+=("nothing is listening on 4433")
+    grep -qE ':4435([[:space:]]|$)' <<<"$ports" && issues+=("a second instance is listening on 4435: the old process was left running (stop the unit, kill the old node processes inside mesh-box, start again)")
+    grep -qi '^x-frame-options:' <<<"$headers" && issues+=("X-Frame-Options is set, so the remote-control viewer cannot be embedded (config settings.allowedFramingOrigins)")
+    grep -qi '^content-security-policy:.*frame-ancestors' <<<"$headers" || issues+=("no frame-ancestors policy in the response (config settings.allowedFramingOrigins)")
+    if grep -i '^set-cookie:' <<<"$headers" | grep -i 'samesite=none' | grep -viq 'secure'; then
+        issues+=("session cookie is SameSite=None without Secure, browsers drop it (config settings.sessionSameSite should be lax)")
+    fi
+    if [[ ${#issues[@]} -eq 0 ]]; then
+        echo "  MeshCentral: one instance on 4433, framing allowed for our site, session cookie accepted by browsers"
+    else
+        local msg
+        for msg in "${issues[@]}"; do echo "  MeshCentral PROBLEM: $msg"; done
         problems=$((problems + 1))
     fi
 }
@@ -745,6 +786,7 @@ restore_host() {
     start_services
     restore_timers
     health_gate
+    mesh_gate
     restored=1
 }
 
@@ -881,6 +923,7 @@ if [[ "$MODE" == verify ]]; then
     echo "=== Verifying every distrobox container (nothing stopped) ==="
     verify_boxes
     health_gate
+    mesh_gate
     echo
     if [[ $problems -eq 0 ]]; then
         echo "=== Done (v${VERSION}): all containers enterable, ZenithGrid healthy. ==="
@@ -901,6 +944,7 @@ if [[ "$MODE" == restore ]]; then
     start_services
     restore_timers
     health_gate
+    mesh_gate
     echo
     if [[ $problems -eq 0 ]]; then
         echo "=== Done (v${VERSION}): all services active and ZenithGrid healthy. ==="
