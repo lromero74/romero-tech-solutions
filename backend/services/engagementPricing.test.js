@@ -702,3 +702,48 @@ test('applyReferralToEstimate / referralSaves follow the never-raise rule (read-
   assert.equal(referralSaves({ total: 100 }, { total: 100 }), false);
   assert.equal(referralSaves({ total: 100 }, { total: 99.99 }), true);
 });
+
+// ---- default (non-injected) referral lookup: program disabled == untouched pricing; invoice -> user mapping ----
+
+const REFERRAL_ON = { enabled: true, holdDays: 14, rewardExpiryDays: 365, maxAvailableRewardsPerReferrer: 3, maxLifetimeRewardsPerReferrer: null };
+const wrapReferralQ = (base, { referral = null, rewardRow = null } = {}) => {
+  const seen = [];
+  const q = async (sql, params = []) => {
+    const flat = sql.replace(/\s+/g, ' ');
+    if (/referral_audit|referral_rewards|referrals/.test(flat)) seen.push({ sql: flat, params });
+    if (/FROM system_settings/.test(flat) && params[0] === 'referral_program') return { rows: referral ? [{ setting_value: referral }] : [] };
+    if (/FROM referral_rewards w JOIN referrals r/.test(flat)) return { rows: rewardRow ? [rewardRow] : [] };
+    if (/SET status = 'expired'|FROM referral_rewards WHERE status = 'consumed'/.test(flat)) return { rows: [] };
+    return base(sql, params);
+  };
+  return { q, seen };
+};
+const FUTURE = '2999-01-01T00:00:00Z', PAST = '2020-01-01T00:00:00Z';
+const dbReward = { id: 'rwDB', referral_id: 'rf1', status: 'available', eligible_at: PAST, expires_at: FUTURE, referral_status: 'qualified' };
+const initTz = { initTimezone: async () => {} };
+
+test('program DISABLED (default): pricing is identical to the no-referral price and no referral table is read or written', async () => {
+  const base = refQ();
+  for (const referral of [null, { ...REFERRAL_ON, enabled: false }, { enabled: 'yes' }]) {
+    const { q, seen } = wrapReferralQ(base, { referral, rewardRow: dbReward });
+    const out = await computeRequestPricing(q, 'sr1', { deps: initTz });
+    const plain = await computeRequestPricing(base, 'sr1', { deps: { ...initTz, skipReferral: true } });
+    assert.equal(out.referralReward, null);
+    assert.equal(out.override, null);
+    assert.equal(out.result.total, plain.result.total);
+    assert.deepEqual(out.result, plain.result);
+    assert.deepEqual(seen.filter((s) => /referral_rewards|referral_audit/.test(s.sql)), []);
+  }
+});
+
+test('invoice -> user mapping: the reward looked up (and later claimed) belongs to service_requests.client_id, never another user of the business', async () => {
+  const { q, seen } = wrapReferralQ(refQ(), { referral: REFERRAL_ON, rewardRow: dbReward });
+  const out = await computeRequestPricing(q, 'sr1', { deps: initTz });
+  assert.equal(out.clientId, 'c1');
+  assert.equal(out.businessId, 'b1');
+  assert.equal(out.referralReward.id, 'rwDB');
+  const lookup = seen.find((s) => /FROM referral_rewards w JOIN referrals r/.test(s.sql));
+  assert.deepEqual(lookup.params, ['c1']);
+  assert.match(lookup.sql, /w\.referrer_user_id = \$1/);
+  assert.ok(seen.every((s) => !s.params.includes('b1')), 'business id is never used to find a reward');
+});

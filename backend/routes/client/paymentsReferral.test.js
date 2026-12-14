@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import '../../test-support/vapidEnv.js';
 process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || 'sk_test_dummy_key_for_unit_tests';
 const { qualifyReferralAfterPayment, processChargeReversal } = await import('./payments.js');
 

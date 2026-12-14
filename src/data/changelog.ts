@@ -30,6 +30,18 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.131.3',
+    date: '2026-12-13',
+    added: [],
+    improved: [
+      '🔒 Referral rewards are safer: a reward that was claimed but never reached an invoice (for example after a server crash) is now released or attached automatically, and the Referrals admin list repairs such rewards when opened.',
+    ],
+    fixed: [
+      '🔒 A staff-overridden first invoice must now be above $1.00 to earn the referrer a reward (a one-cent override no longer counts).',
+      '🔒 Referral codes owned by a deactivated or deleted account are treated as unknown, and a referral whose referrer is deactivated or newer than the referred person goes to staff review instead of being rewarded.',
+    ],
+  },
+  {
     version: '1.131.2',
     date: '2026-12-13',
     added: [],

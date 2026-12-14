@@ -12,6 +12,7 @@
  */
 import crypto from 'node:crypto';
 import { logger } from '../utils/logger.js';
+import { referrerFlags, cardFlags } from './referralFlags.js';
 
 export const REFERRAL_PROGRAM_KEY = 'referral_program';
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -22,6 +23,8 @@ const DAY_MS = 86400000;
 const MAX_CODE_ATTEMPTS = 8;
 const REASON_MIN = 3;
 const REASON_MAX = 500;
+/** Staff-override first invoices must exceed this pre-tax subtotal (dollars) to qualify (owner decision 2026-12-13; not a setting). */
+export const OVERRIDE_QUALIFY_FLOOR = 1;
 const DISABLED_SETTINGS = Object.freeze({
   enabled: false, holdDays: 14, rewardExpiryDays: 365,
   maxAvailableRewardsPerReferrer: 3, maxLifetimeRewardsPerReferrer: null
@@ -165,7 +168,11 @@ async function findReferrerByCode(queryFn, rawCode) {
   const code = normalizeReferralCode(rawCode);
   if (!code) return null;
   const res = await queryFn(
-    'SELECT id, email, phone, phone_number, business_id FROM users WHERE referral_code = $1 LIMIT 1',
+    `SELECT id, email, phone, phone_number, business_id FROM users WHERE referral_code = $1
+        AND COALESCE(is_active, true) AND NOT COALESCE(soft_delete, false)
+        AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = users.business_id
+                          AND (b.soft_delete = true OR b.is_active = false))
+      LIMIT 1`,
     [code]
   );
   return res.rows?.[0] ? { ...res.rows[0], code } : null;
@@ -179,7 +186,7 @@ export async function referralCodeExists(queryFn, rawCode) {
 // Signup
 // ---------------------------------------------------------------------------
 
-async function collectSignupFlags(queryFn, referrer, { referredBusinessId, email, phone, ipHash }) {
+async function collectSignupFlags(queryFn, referrer, { referredUserId, referredBusinessId, email, phone, ipHash }) {
   const flags = [];
   const emailNorm = normalizeEmailForReferral(email);
   if (emailNorm && emailNorm === normalizeEmailForReferral(referrer.email)) flags.push('same_email');
@@ -194,6 +201,16 @@ async function collectSignupFlags(queryFn, referrer, { referredBusinessId, email
       [referrer.id, ipHash]
     );
     if (r.rows?.length) flags.push('same_ip_24h');
+  }
+  if (referredUserId) {
+    // The referrer must predate the referred user (blocks A<->B cycles); also catches an existing reverse edge.
+    const old = await queryFn(
+      `SELECT 1 FROM users r JOIN users d ON d.id = $2
+        WHERE r.id = $1 AND (r.created_at > d.created_at
+              OR EXISTS (SELECT 1 FROM referrals x WHERE x.referrer_user_id = $2 AND x.referred_user_id = $1)) LIMIT 1`,
+      [referrer.id, referredUserId]
+    );
+    if (old.rows?.length) flags.push('referrer_not_older');
   }
   return flags;
 }
@@ -240,34 +257,11 @@ const qualifyingVia = (invoice, offer) => {
   if (!(subtotal > 0)) return { reason: 'subtotal_not_positive' };
   if (subtotal >= offer.firstHourPrice) return { via: 'offer' };
   const bd = parseJson(invoice.actual_hours_breakdown);
-  if (bd?.override?.applied === true) return { via: 'override' };
+  if (bd?.override?.applied === true) {
+    return subtotal > OVERRIDE_QUALIFY_FLOOR ? { via: 'override' } : { reason: 'below_override_floor' };
+  }
   return { reason: 'below_minimum' };
 };
-
-async function cardFlags(queryFn, referral, invoice, deps) {
-  // A manually recorded payment (cash/check/etc.) has no card to fingerprint; the other fraud flags still apply.
-  if (deps.manual) return [];
-  const rows = await queryFn(
-    `SELECT DISTINCT i.stripe_payment_method_id AS pm FROM invoices i
-       JOIN users u ON u.business_id = i.business_id
-      WHERE u.id = $1 AND i.payment_status = 'paid' AND i.stripe_payment_method_id IS NOT NULL LIMIT 20`,
-    [referral.referrer_user_id]
-  );
-  const referrerPms = (rows.rows || []).map((r) => r.pm);
-  if (referrerPms.length === 0) return [];
-  if (typeof deps.getPaymentMethod !== 'function' || !invoice.stripe_payment_method_id) return ['card_check_failed'];
-  try {
-    const referredFp = (await deps.getPaymentMethod(invoice.stripe_payment_method_id))?.card?.fingerprint;
-    for (const pm of referrerPms) {
-      const fp = (await deps.getPaymentMethod(pm))?.card?.fingerprint;
-      if (fp && referredFp && fp === referredFp) return ['card_fingerprint_match'];
-    }
-    return referredFp ? [] : ['card_check_failed'];
-  } catch (err) {
-    logger.warn(`[referralService] card fingerprint check failed: ${err.message}`);
-    return ['card_check_failed'];
-  }
-}
 
 async function markQualified(queryFn, referralId, invoice, via, nowIso) {
   await queryFn(
@@ -368,7 +362,7 @@ export async function qualifyReferralOnInvoicePaid(queryFn, invoiceId, deps = {}
   const q = qualifyingVia(invoice, offer);
   if (!q.via) return { granted: false, reason: q.reason };
   const stored = parseJson(referral.review_flags);
-  const flags = [...(Array.isArray(stored) ? stored : []), ...(await cardFlags(queryFn, referral, invoice, deps))];
+  const flags = [...(Array.isArray(stored) ? stored : []), ...(await referrerFlags(queryFn, referral)), ...(await cardFlags(queryFn, referral, invoice, deps))];
   if (flags.length) return sendToReview(queryFn, referral, invoice, q.via, [...new Set(flags)]);
   return grantReward(queryFn, referral, invoice, {
     via: q.via, settings, now: deps.now,
@@ -490,6 +484,12 @@ async function expireStaleRewards(queryFn, userId) {
 
 export async function getAvailableReferralReward(queryFn, userId, deps = {}) {
   if (!(await getReferralSettings(queryFn)).enabled) return null;
+  try {
+    // Crash-window recovery (claimed but no invoice). Dynamic import: referralReconcile imports writeAudit from here.
+    await (await import('./referralReconcile.js')).reconcileOrphanedClaims(queryFn, { userId });
+  } catch (err) {
+    logger.warn(`[referralService] reconcile failed (ignored): ${err.message}`);
+  }
   await expireStaleRewards(queryFn, userId);
   const res = await queryFn(
     `SELECT w.id, w.referral_id, w.status, w.eligible_at, w.expires_at, r.status AS referral_status
@@ -567,23 +567,4 @@ export async function getReferralSummary(queryFn, userId) {
   };
 }
 
-export async function listReferralsForAdmin(queryFn, { status, limit = 50, offset = 0 } = {}) {
-  const lim = Math.min(200, Math.max(1, Number.parseInt(limit, 10) || 50));
-  const off = Math.max(0, Number.parseInt(offset, 10) || 0);
-  const res = await queryFn(
-    `SELECT r.id, r.status, r.review_flags, r.qualified_via, r.reject_reason, r.created_at, r.qualified_at,
-            r.code_used, r.qualifying_invoice_id,
-            TRIM(CONCAT(ru.first_name, ' ', ru.last_name)) AS referrer_name,
-            TRIM(CONCAT(du.first_name, ' ', du.last_name)) AS referred_name,
-            b.business_name AS referred_business_name,
-            w.id AS reward_id, w.status AS reward_status, w.eligible_at, w.expires_at
-       FROM referrals r
-       JOIN users ru ON ru.id = r.referrer_user_id
-       JOIN users du ON du.id = r.referred_user_id
-       LEFT JOIN businesses b ON b.id = r.referred_business_id
-       LEFT JOIN referral_rewards w ON w.referral_id = r.id
-      WHERE ($1::text IS NULL OR r.status = $1)
-      ORDER BY r.created_at DESC LIMIT $2 OFFSET $3`,
-    [status ?? null, lim, off]);
-  return res.rows || [];
-}
+export { listReferralsForAdmin } from './referralAdminList.js';

@@ -170,6 +170,7 @@ const signupHandlers = (over = {}) => [
   settingsH(over.settings),
   ['FROM users WHERE referral_code', over.referrer === undefined ? [referrerRow] : over.referrer],
   ['FROM referrals WHERE referrer_user_id', over.ipRows ?? []],
+  ['FROM referrals x WHERE x.referrer_user_id', over.notOlder ?? []],
   ['INSERT INTO referrals', over.insert ?? [{ id: 'rf1' }]]
 ];
 
@@ -228,6 +229,7 @@ function qualHandlers(o = {}) {
     ['FROM invoices WHERE id = $1', o.invoice === null ? [] : [invoiceRow(o.invoice)]],
     ['FROM referrals WHERE referred_business_id', o.referral === null ? [] : [referralRow(o.referral)]],
     ["payment_status = 'paid' AND id <>", o.otherPaid ? [{ '?column?': 1 }] : []],
+    ['WHERE u.id = $1 AND COALESCE(u.is_active', o.referrerActive === false ? [] : [{ '?column?': 1 }]],
     ['SELECT DISTINCT i.stripe_payment_method_id', o.referrerPms ?? []],
     ['count(*)::int AS n FROM referral_rewards WHERE referrer_user_id = $1 AND status IN', [{ n: o.availCount ?? 0 }]],
     ["status <> 'void'", [{ n: o.lifeCount ?? 0 }]],
@@ -589,4 +591,65 @@ test('rejectReferral / voidReward: reason 3..500 required, state guards, audited
   assert.deepEqual(db.where('UPDATE referrals SET status = $2')[0].params, ['rf1', 'reversed']);
   assert.equal(db.audits()[0].event, 'reward_voided_by_staff');
   assert.equal((await voidReward(vdb([]).queryFn, 'rw1', { actorId: 'e', reason: 'abuse confirmed' })).reason, 'not_voidable');
+});
+
+// ---------------------------------------------------------------------------
+// Phase 1.1 hardening
+// ---------------------------------------------------------------------------
+const ovr = (subtotal) => ({ subtotal, actual_hours_breakdown: JSON.stringify({ override: { applied: true } }) });
+
+test('qualify: override floor is strictly greater than $1.00 (constant, not a setting)', async () => {
+  assert.equal(svc.OVERRIDE_QUALIFY_FLOOR, 1);
+  for (const sub of ['0.01', '1.00']) {
+    const db = makeDb(qualHandlers({ invoice: ovr(sub) }));
+    const r = await qualifyReferralOnInvoicePaid(db.queryFn, 'inv1', deps());
+    assert.deepEqual([r.granted, r.reason], [false, 'below_override_floor'], sub);
+    assert.equal(db.where('INSERT INTO referral_rewards').length, 0, sub);
+  }
+  const db = makeDb(qualHandlers({ invoice: ovr('1.01') }));
+  assert.equal((await qualifyReferralOnInvoicePaid(db.queryFn, 'inv1', deps())).granted, true);
+  assert.equal(db.audits().find((a) => a.event === 'reward_granted').details.qualified_via, 'override');
+});
+
+test('qualify: non-override invoice below the live offer price still gets below_minimum (floor does not apply)', async () => {
+  const r = await qualifyReferralOnInvoicePaid(makeDb(qualHandlers({ invoice: { subtotal: '5.00' } })).queryFn, 'inv1', deps());
+  assert.equal(r.reason, 'below_minimum');
+});
+
+test('qualify: inactive/deleted referrer (or their business) => needs_review with flag, no reward, audited', async () => {
+  const db = makeDb(qualHandlers({ referrerActive: false }));
+  const r = await qualifyReferralOnInvoicePaid(db.queryFn, 'inv1', deps());
+  assert.deepEqual([r.granted, r.reason, r.flags], [false, 'needs_review', ['referrer_inactive']]);
+  assert.equal(db.where('INSERT INTO referral_rewards').length, 0);
+  assert.deepEqual(db.audits().map((a) => a.event), ['needs_review']);
+  const q = db.where('WHERE u.id = $1 AND COALESCE(u.is_active')[0].sql;
+  assert.match(q, /soft_delete/);
+  assert.match(q, /b\.soft_delete/);
+});
+
+test('signup: code lookup excludes inactive/soft-deleted referrers and their businesses (treated as unknown)', async () => {
+  const db = makeDb(signupHandlers());
+  await recordReferralAtSignup(db.queryFn, signupArgs);
+  const sql = db.where('FROM users WHERE referral_code')[0].sql;
+  assert.match(sql, /COALESCE\(is_active, true\)/);
+  assert.match(sql, /NOT COALESCE\(soft_delete, false\)/);
+  assert.match(sql, /businesses b WHERE b\.id = users\.business_id/);
+  const r = await recordReferralAtSignup(makeDb(signupHandlers({ referrer: [] })).queryFn, signupArgs);
+  assert.deepEqual(r, { recorded: false, reason: 'unknown_code', flags: [] });
+});
+
+test('signup: referrer newer than the referred user, or a referral cycle, is flagged (never silently granted)', async () => {
+  const db = makeDb(signupHandlers({ notOlder: [{ '?column?': 1 }] }));
+  const r = await recordReferralAtSignup(db.queryFn, signupArgs);
+  assert.deepEqual(r.flags, ['referrer_not_older']);
+  assert.deepEqual(db.where('FROM referrals x WHERE x.referrer_user_id')[0].params, ['ref1', 'new1']);
+  const sql = db.where('FROM referrals x WHERE x.referrer_user_id')[0].sql;
+  assert.match(sql, /r\.created_at > d\.created_at/);
+});
+
+test('signup: same user as referrer is rejected before any insert (self referral)', async () => {
+  const db = makeDb(signupHandlers());
+  const r = await recordReferralAtSignup(db.queryFn, { ...signupArgs, referredUserId: 'ref1' });
+  assert.equal(r.reason, 'self_referral');
+  assert.equal(db.where('INSERT INTO referrals').length, 0);
 });

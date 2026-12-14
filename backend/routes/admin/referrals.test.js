@@ -134,3 +134,27 @@ test('internal errors are 500 without leaking details', async () => {
   assert.equal(res.statusCode, 500);
   assert.ok(!JSON.stringify(res.body).includes('secret'));
 });
+
+test('list reconciles orphaned reward claims (all users) before reading, and a reconcile failure never breaks the list', async () => {
+  const order = [];
+  const calls = [];
+  const h = buildHandlers({
+    getPool: async () => ({ query: async () => ({ rows: [] }) }),
+    reconcile: async (q, opts) => { order.push('reconcile'); calls.push(opts); },
+    svc: { listReferralsForAdmin: async () => { order.push('list'); return [{ id: ID }]; } }
+  });
+  const res = mkRes();
+  await h.list({ query: {} }, res);
+  assert.deepEqual(order, ['reconcile', 'list']);
+  assert.deepEqual(calls[0] ?? {}, {});
+  assert.equal(res.body.success, true);
+  const h2 = buildHandlers({
+    getPool: async () => ({ query: async () => ({ rows: [] }) }),
+    reconcile: async () => { throw new Error('boom'); },
+    svc: { listReferralsForAdmin: async () => [{ id: ID }] }
+  });
+  const res2 = mkRes();
+  await quiet(() => h2.list({ query: {} }, res2));
+  assert.equal(res2.statusCode, 200);
+  assert.deepEqual(res2.body.data, [{ id: ID }]);
+});

@@ -3,13 +3,14 @@ import { getPool } from '../../config/database.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 import { requirePermission } from '../../middleware/permissionMiddleware.js';
 import * as referralService from '../../services/referralService.js';
+import { reconcileOrphanedClaims } from '../../services/referralReconcile.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const REFERRAL_STATUSES = ['pending', 'paid_pending_hold', 'qualified', 'needs_review', 'rejected', 'reversed'];
 const REASON_MIN = 3;
 const REASON_MAX = 500;
 
-const defaults = { getPool, svc: referralService };
+const defaults = { getPool, svc: referralService, reconcile: reconcileOrphanedClaims };
 const fail = (res, status, message, code, extra = {}) => res.status(status).json({ success: false, message, code, ...extra });
 const qfn = async (gp) => { const pool = await gp(); return (text, params) => pool.query(text, params); };
 const validReason = (r) => typeof r === 'string' && r.trim().length >= REASON_MIN && r.trim().length <= REASON_MAX;
@@ -21,7 +22,7 @@ export const clampPaging = (q = {}) => {
 };
 
 export const buildHandlers = (deps = {}) => {
-  const { getPool: gp, svc } = { ...defaults, ...deps };
+  const { getPool: gp, svc, reconcile } = { ...defaults, ...deps };
   const wrap = (fn) => async (req, res) => {
     try { return await fn(req, res); } catch (error) {
       console.error('Admin referrals error:', error.message);
@@ -44,7 +45,9 @@ export const buildHandlers = (deps = {}) => {
         return fail(res, 400, 'Invalid status filter', 'INVALID_STATUS');
       }
       const { limit, offset } = clampPaging(req.query);
-      const rows = await svc.listReferralsForAdmin(await qfn(gp), { status: status || undefined, limit, offset });
+      const q = await qfn(gp);
+      try { await reconcile(q); } catch (err) { console.error('Referral reward reconcile failed (ignored):', err.message); }
+      const rows = await svc.listReferralsForAdmin(q, { status: status || undefined, limit, offset });
       return res.json({ success: true, data: rows, pagination: { limit, offset } });
     }),
     approve: wrap(async (req, res) => {
