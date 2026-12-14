@@ -100,7 +100,7 @@ export const ServiceMonitoring: React.FC<AgentDetailsComponentProps> = ({ latest
               className={`relative p-3 rounded-lg border min-w-0 ${getSeverityStyle()}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                <div className="flex items-center flex-1 min-w-0">
+                <div className="flex items-center flex-1 min-w-[12rem]">
                   <Circle className={`w-3 h-3 mr-2 flex-shrink-0 ${
                     service.status === 'running' ? 'text-green-600 dark:text-green-400 fill-current' :
                     service.status === 'stopped' ? 'text-gray-600 fill-current' :

@@ -30,6 +30,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.131.2',
+    date: '2026-12-13',
+    added: [],
+    improved: [],
+    fixed: [
+      '📱 On a phone, a stopped service with a long explanation and a Restart button no longer squeezes its name into a one-letter column. The name wraps normally and the buttons sit on their own line under it.',
+    ],
+  },
+  {
     version: '1.131.1',
     date: '2026-12-13',
     added: [],

@@ -4,6 +4,12 @@ Newest first. Claude makes product and priority decisions and records them here;
 not asked, except for money, client-facing policy and business risk. Each entry: what was decided, why, what was
 rejected, and what was NOT verified.
 
+## 2026-12-13: 375px visual checks done on a local test copy; one layout bug fixed (v1.131.2)
+
+- **Done:** the Service & Process Monitoring card (both restart switches, the Restart confirm dialog, switch-off state) and the Maintenance window card with its schedule form were captured at a true 375px viewport on a throwaway local copy (schema from production, no client data; kept for reuse). No horizontal scroll anywhere. The schedule form and both switches look right.
+- **Found and fixed:** a stopped service with a long explanation plus the Restart button squeezed its name column to one character wide (row about 760px tall). One class change; the row is now 130px. Desktop layout unchanged. Not checked: light theme, Spanish text.
+- **Noted, not changed (follow-up, low priority):** the card's "Failed/Stopped" counter counts only services the agent marks critical, so it shows 0 while services are stopped. Recommended later: "Failed/Stopped: 2 (0 critical)". Left alone because the card is also shown to clients (translated labels) and the number's meaning is a product choice.
+
 ## 2026-12-13: answers to the four owed plan questions (nothing built yet, all reversible)
 
 Principle: least privilege and the smallest thing that serves a real customer today.
