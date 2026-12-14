@@ -4,6 +4,29 @@ Newest first. Claude makes product and priority decisions and records them here;
 not asked, except for money, client-facing policy and business risk. Each entry: what was decided, why, what was
 rejected, and what was NOT verified.
 
+## 2026-12-13: answers to the four owed plan questions (nothing built yet, all reversible)
+
+Principle: least privilege and the smallest thing that serves a real customer today.
+
+**Remote control + RDP (docs/PRPs/remote-control-capability.md)**
+1. Phase 1 (capability badge and pre-session warning) is enough for now. Phase 2 waits until a customer actually needs unattended access to a Wayland machine.
+2. Staff-guided setup (the customer follows steps) is acceptable; an agent-driven, customer-approved setup comes later.
+3. RDP over Tailscale is the standard unattended answer where Tailscale is installed. For machines without it, Cloudflare Access is the likely later option; not built now.
+4. Macs stay on the native macOS path; they do not join MeshCentral (one fewer agent per Mac, nothing to maintain).
+
+**Reassign / convert tool (docs/PRPs/reassign-convert-tool.md)**
+1. Converting to an individual changes the DISPLAY name only; the stored `business_name` is left alone so invoices and payment records keep matching. Rejected: rewriting the business row.
+2. A user move may bring that user's old devices along, offered in the preview and OFF by default (explicit opt-in).
+3. No email to the affected client when their account is moved (the default).
+
+**MCP server (docs/PRPs/mcp-server.md)**
+1. First consumer: Claude only (desktop/web connector). Other MCP clients later.
+2. v1 is staff-only; the client-scoped variant is not built early (tenant-isolation risk without a real need).
+3. The plan's tool list order stands as the ranking until real use shows what is asked most.
+4. `overdue_invoices` and contact details are exposed to manager and executive only, not technicians (decided through the RBAC keys, so it stays adjustable).
+
+**Referral program (docs/PRPs/referral-program.md):** the owner confirmed the parameters on 2026-12-06 (14-day hold, stack up to 3, reward at the live first-engagement price, 365-day expiry). The only open item is the customer-facing terms wording, which the owner approves before the feature is enabled. Build order after the items above; it touches invoices, so release needs the owner's OK.
+
 ## 2026-12-13: scheduler repair released (v1.131.1); slice C dropped as a separate feature
 
 - **Finding:** running an automation policy (scheduled or "run now") has failed to create its command since 2026-04-26 because the insert used a column name that does not exist (`requires_approval`; the real one is `approval_required`) and a history table layout that does not match production. Security actions had the same wrong column name. Nothing was failing visibly today because the only assigned policy pointed at a long-deleted test Mac.
