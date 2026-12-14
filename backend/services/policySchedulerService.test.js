@@ -30,7 +30,11 @@ const admin = async (sql) => {
 };
 
 const SCHEMA = `
-  CREATE TABLE agent_devices (id uuid PRIMARY KEY, device_name text, business_id uuid, os_type text, soft_delete boolean DEFAULT false);
+  CREATE TABLE agent_devices (id uuid PRIMARY KEY, device_name text, business_id uuid, os_type text, status text DEFAULT 'online',
+    is_active boolean DEFAULT true, soft_delete boolean DEFAULT false);
+  CREATE TABLE automation_scripts (id uuid PRIMARY KEY, supported_os text[]);
+  CREATE TABLE automation_policies (id uuid PRIMARY KEY, script_id uuid);
+  CREATE TABLE policy_assignments (id serial PRIMARY KEY, policy_id uuid, agent_device_id uuid, business_id uuid);
   CREATE TABLE agent_commands (id uuid PRIMARY KEY, agent_device_id uuid, command_type text, command_params jsonb, status text,
     requested_by uuid NOT NULL, approval_required boolean DEFAULT false, approved_by uuid, created_at timestamptz DEFAULT now());
   CREATE TABLE policy_execution_history (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), policy_id uuid NOT NULL, assignment_id uuid,
@@ -132,3 +136,28 @@ test('a security action queues a deliverable command', { skip }, async () => {
   assert.equal((await one('agent_commands')).approval_required, false);
   assert.equal(await deliverable(), 1);
 });
+
+const BIZ = E('b1'), LIVE = E('d2'), DELETED = E('d3'), INACTIVE = E('d4');
+const targets = async () => (await scheduler.getTargetAgents(POLICY)).map((r) => r.agent_id).sort();
+const setup = async (assign, devices) => {
+  await db.query('TRUNCATE policy_assignments, automation_policies, automation_scripts');
+  await db.query('DELETE FROM agent_devices');
+  await db.query('INSERT INTO automation_policies (id, script_id) VALUES ($1, NULL)', [POLICY]);
+  for (const [id, active, deleted] of devices) {
+    await db.query('INSERT INTO agent_devices (id, device_name, business_id, os_type, is_active, soft_delete) VALUES ($1, $6, $2, $3, $4, $5)',
+      [id, BIZ, 'linux', active, deleted, `dev-${id.slice(-2)}`]);
+  }
+  await db.query('INSERT INTO policy_assignments (policy_id, agent_device_id, business_id) VALUES ($1, $2, $3)', [POLICY, assign.device ?? null, assign.business ?? null]);
+};
+
+for (const c of [
+  { name: 'direct to a soft-deleted device', assign: { device: DELETED }, want: [] },
+  { name: 'direct to an inactive device', assign: { device: INACTIVE }, want: [] },
+  { name: 'direct to a live device', assign: { device: LIVE }, want: [LIVE] },
+  { name: 'business-level skips deleted and inactive devices', assign: { business: BIZ }, want: [LIVE] },
+]) {
+  test(`target selection: ${c.name}`, { skip }, async () => {
+    await setup(c.assign, [[LIVE, true, false], [DELETED, true, true], [INACTIVE, false, false]]);
+    assert.deepEqual(await targets(), c.want);
+  });
+}

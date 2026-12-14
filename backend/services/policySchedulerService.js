@@ -295,6 +295,8 @@ class PolicySchedulerService {
          WHERE pa.policy_id = $1
            AND ad.id IS NOT NULL
            AND ad.status IN ('online', 'offline')
+           AND ad.is_active = true
+           AND ad.soft_delete = false
            AND (
              -- No script (policy without script), allow all agents
              s.id IS NULL

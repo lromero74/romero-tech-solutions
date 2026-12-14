@@ -30,6 +30,16 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.131.1',
+    date: '2026-12-13',
+    added: [],
+    improved: [],
+    fixed: [
+      '🛠️ Automation policies can run again. Running a policy now, or on its schedule, quietly failed to start, and so did some security actions. Both now start correctly. A scheduled run is credited to the person who created the policy, and a policy with no creator says so instead of failing silently.',
+      '🛡️ Scheduled automation now skips computers you have deleted or deactivated, even when the policy is assigned to a whole company.',
+    ],
+  },
+  {
     version: '1.131.0',
     date: '2026-12-13',
     added: [],
