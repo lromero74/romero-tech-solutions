@@ -1,6 +1,6 @@
 # PRP: Client Referral Program
 
-Status: PLAN ONLY (nothing built). Author: Claude, 2026-12-06. Owner decision still needed on the items in "Decisions to confirm".
+Status: BUILT and LIVE (v1.117.0, enabled; hardened v1.131.3; see docs/DECISIONS.md). Everything below is the original plan; migration numbers are 089-091 as shipped. Author: Claude, 2026-12-06. Owner decision still needed on the items in "Decisions to confirm".
 
 ## Context & Goal
 

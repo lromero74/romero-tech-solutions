@@ -4,6 +4,13 @@ Newest first. Claude makes product and priority decisions and records them here;
 not asked, except for money, client-facing policy and business risk. Each entry: what was decided, why, what was
 rejected, and what was NOT verified.
 
+## 2026-12-13: referral program found already live; hardened (v1.131.3)
+
+- **Finding:** the referral program shipped as v1.117.0 and is ENABLED in production (14-day hold, max 3 rewards). My notes said "not started"; the plan file's "PLAN ONLY" status was stale. No codes generated and no referrals yet, so no money has moved.
+- **Owner authority (2026-12-13):** build/release it provided risks are considered adversarially and accounted for; report only.
+- **Hardened and released (v1.131.3, no migration):** override-qualified invoices must exceed $1.00; rewards claimed but never attached to an invoice (crash window) are released or attached after 10 minutes, with no double-spend path (released only when no invoice exists); codes of deactivated/deleted referrers are treated as unknown (signup never blocked); inactive referrer or referrer newer than the referred person goes to staff review. DB-backed race test (two real connections, 25 rounds, exactly one winner), migrations applied twice, 12 mutation checks. 177 related tests pass; the new payments tests no longer need a local .env.
+- **Known gaps, accepted for now, with reasons:** (1) a refund that arrives BEFORE qualification does not block a later grant; Stripe would need to deliver events out of order within seconds, a 14-day hold applies, and staff review exists. (2) Partial refunds and later-won disputes are not handled automatically (full refund and dispute-created void the reward). (3) A consumed reward on a refunded invoice is flagged for review, not clawed back, by design. (4) A deactivated referrer's already-granted rewards remain usable. (5) The Stripe dashboard must subscribe the webhook to charge.refunded and charge.dispute.created: cannot be verified from code; flagged for the owner. Not verified: lifecycle.js end to end against a real database; behavior on the real production schema (tests use a hand-written baseline). Pre-existing failing test on main: agents.updateRules "enforcement on update_packages creation" (unrelated; to investigate).
+
 ## 2026-12-13: 375px visual checks done on a local test copy; one layout bug fixed (v1.131.2)
 
 - **Done:** the Service & Process Monitoring card (both restart switches, the Restart confirm dialog, switch-off state) and the Maintenance window card with its schedule form were captured at a true 375px viewport on a throwaway local copy (schema from production, no client data; kept for reuse). No horizontal scroll anywhere. The schedule form and both switches look right.
