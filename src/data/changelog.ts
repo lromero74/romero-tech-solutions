@@ -30,6 +30,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.130.0',
+    date: '2026-12-13',
+    added: [],
+    improved: [
+      '🛟 Automatic restart now also covers a service that is set to start by itself but has stopped, not only services that crashed. Services that only run on demand (such as Windows Update and the transfer service) are left alone. The switch is still off for every computer until you turn it on, and the alert wording now just says "service".',
+    ],
+    fixed: [],
+  },
+  {
     version: '1.129.0',
     date: '2026-12-13',
     added: [

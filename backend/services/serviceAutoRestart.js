@@ -1,10 +1,12 @@
 /**
- * Safe automatic restart of critical services (docs/PRPs/service-recovery.md, slice B).
+ * Safe automatic restart of services that went down unexpectedly (docs/PRPs/service-recovery.md, slice B).
  *
  * The SERVER decides; the agent is unchanged. Every 60 s, for each device that has BOTH
- * service_restart_enabled and auto_restart_enabled, the latest metrics row is read and a service of
- * severity "critical" that has been down (stopped/failed) for 5 minutes gets ONE ordinary
- * restart_service command (same pipeline and open-command guard as slice A).
+ * service_restart_enabled and auto_restart_enabled, the latest metrics row is read and a service that
+ * has been unexpectedly down for 5 minutes gets ONE ordinary restart_service command (same pipeline
+ * and open-command guard as slice A). Unexpectedly down means either severity "critical" with status
+ * stopped/failed, or status "stopped" with the agent's auto-start flag `enabled === true` (any
+ * severity). Demand-start services (enabled false/missing) and non-critical "failed" are excluded.
  *
  * Same shape as deviceOfflineAlerts.js: a pure decision function (`decideAutoRestart`), a pure
  * outcome judge, and an async sweep with injected deps so the alert pipeline is never imported here.
@@ -62,7 +64,9 @@ export function decideAutoRestart({ nowMs, device, metricsAt, inMaintenance, ope
   const hasState = !!state && (state.down_since || state.attempts > 0 || state.gave_up || state.last_attempt_at);
   if (service.status === 'running') return hasState ? { action: 'reset', reason: 'running' } : skip('running');
 
-  if (service.severity !== 'critical' || !DOWN.has(service.status)) return skip('not_critical_down');
+  const criticalDown = service.severity === 'critical' && DOWN.has(service.status);
+  const autoStartStopped = service.status === 'stopped' && service.enabled === true;
+  if (!criticalDown && !autoStartStopped) return skip('not_unexpectedly_down');
   const seen = toMs(service.last_checked);
   if (seen === null || nowMs - seen > SERVICE_OBSERVATION_STALE_MINUTES * MIN) return skip('observation_stale');
   if (inMaintenance) return skip('maintenance');
@@ -104,15 +108,15 @@ const alertFor = (device, kind, service, extra) => {
   const who = device.device_name || 'A device';
   const base = { agent_device_id: device.id, business_id: device.business_id, device_name: device.device_name, check_type: AUTO_RESTART_CHECK_TYPE };
   if (kind === 'attempt') {
-    return { ...base, severity: 'warning', label: 'Critical service restarting',
-      description: `${who}: the critical service "${service}" has been down for ${extra.downMinutes} minutes, so RTS is restarting it automatically (attempt ${extra.attemptNo} of ${MAX_FAILED_ATTEMPTS}).`,
+    return { ...base, severity: 'warning', label: 'Service restarting',
+      description: `${who}: the service "${service}" has been down for ${extra.downMinutes} minutes, so RTS is restarting it automatically (attempt ${extra.attemptNo} of ${MAX_FAILED_ATTEMPTS}).`,
       payload: { service, command_id: extra.commandId, attempt_no: extra.attemptNo, down_minutes: extra.downMinutes } };
   }
   const more = extra.gaveUp
     ? ' RTS will not try again until the service is seen running; please check it.'
     : ' RTS will try once more in about an hour.';
-  return { ...base, severity: 'critical', label: 'Critical service did not recover',
-    description: `${who}: the critical service "${service}" is still down after RTS restarted it automatically (attempt ${extra.attemptNo} of ${MAX_FAILED_ATTEMPTS}; ${extra.detail}).${more}`,
+  return { ...base, severity: 'critical', label: 'Service did not recover',
+    description: `${who}: the service "${service}" is still down after RTS restarted it automatically (attempt ${extra.attemptNo} of ${MAX_FAILED_ATTEMPTS}; ${extra.detail}).${more}`,
     payload: { service, command_id: extra.commandId, attempt_no: extra.attemptNo, gave_up: extra.gaveUp } };
 };
 
