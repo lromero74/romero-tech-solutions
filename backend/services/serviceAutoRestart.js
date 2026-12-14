@@ -22,9 +22,12 @@ import { insertRestartCommand } from '../utils/serviceRestart.js';
 export const AUTO_RESTART_CHECK_TYPE = 'service_auto_restart';
 export const AUTO_RESTART_AUDIT_TYPE = 'service_auto_restart.attempt';
 export const AUTO_RESTART_OUTCOME_AUDIT_TYPE = 'service_auto_restart.outcome';
+export const AUTO_RESTART_PAUSED_AUDIT_TYPE = 'service_auto_restart.paused';
 export const DOWN_MINUTES_BEFORE_ATTEMPT = 5;
 export const MIN_MINUTES_BETWEEN_ATTEMPTS = 60;
 export const MAX_FAILED_ATTEMPTS = 2;
+export const MAX_SUCCESSFUL_RESTARTS_PER_WINDOW = 2;
+export const FLAP_WINDOW_HOURS = 24;
 export const METRICS_STALE_MINUTES = 3;
 // The agent re-checks services every 5 minutes; a service's own last_checked older than this is not
 // a fresh observation (5 min recheck + slack).
@@ -40,6 +43,13 @@ const toMs = (v) => {
   return Number.isFinite(t) ? t : null;
 };
 
+/** Pure. Successful automatic restarts still counted: 0 when there is no window or it is 24 h old. */
+export function effectiveRestartCount(state, nowMs) {
+  const start = state && state.restarts_window_start ? toMs(state.restarts_window_start) : null;
+  if (start === null || nowMs - start >= FLAP_WINDOW_HOURS * 60 * MIN) return 0;
+  return state.restarts_in_window || 0;
+}
+
 /** Device-level switches. `device` is a row of agent_devices (+ auto_restart_enabled_by). */
 export function deviceEligible(d) {
   return !!d
@@ -53,7 +63,7 @@ export function deviceEligible(d) {
  * Pure. One device + one service -> what to do. Never touches a clock or DB.
  * input: { nowMs, device, metricsAt, inMaintenance, openCommand, service:{name,status,severity,last_checked},
  *          state:{down_since,attempts,last_attempt_at,gave_up}|null }
- * returns { action: 'skip'|'reset'|'mark_down'|'attempt', reason, downMinutes?, attemptNo? }
+ * returns { action: 'skip'|'reset'|'mark_down'|'attempt'|'paused', reason, downMinutes?, attemptNo?, alert? }
  */
 export function decideAutoRestart({ nowMs, device, metricsAt, inMaintenance, openCommand, service, state }) {
   const skip = (reason) => ({ action: 'skip', reason });
@@ -77,6 +87,9 @@ export function decideAutoRestart({ nowMs, device, metricsAt, inMaintenance, ope
   if (state.gave_up || state.attempts >= MAX_FAILED_ATTEMPTS) return skip('gave_up');
   const downMinutes = Math.floor((nowMs - since) / MIN);
   if (nowMs - since < DOWN_MINUTES_BEFORE_ATTEMPT * MIN) return skip('not_down_long_enough');
+  if (effectiveRestartCount(state, nowMs) >= MAX_SUCCESSFUL_RESTARTS_PER_WINDOW) {
+    return { action: 'paused', reason: 'flapping_paused', alert: !state.flap_alerted };
+  }
   const last = state.last_attempt_at ? toMs(state.last_attempt_at) : null;
   if (last !== null && nowMs - last < MIN_MINUTES_BETWEEN_ATTEMPTS * MIN) return skip('hourly_limit');
   if (openCommand) return skip('command_open');
@@ -112,6 +125,11 @@ const alertFor = (device, kind, service, extra) => {
       description: `${who}: the service "${service}" has been down for ${extra.downMinutes} minutes, so RTS is restarting it automatically (attempt ${extra.attemptNo} of ${MAX_FAILED_ATTEMPTS}).`,
       payload: { service, command_id: extra.commandId, attempt_no: extra.attemptNo, down_minutes: extra.downMinutes } };
   }
+  if (kind === 'paused') {
+    return { ...base, severity: 'critical', label: 'Service keeps stopping',
+      description: `${who}: the service "${service}" keeps stopping: RTS restarted it twice in 24 hours and it went down again, so automatic restart is paused for this service; please check why it stops.`,
+      payload: { service } };
+  }
   const more = extra.gaveUp
     ? ' RTS will not try again until the service is seen running; please check it.'
     : ' RTS will try once more in about an hour.';
@@ -143,12 +161,15 @@ const CANDIDATES_SQL = `
 
 const UPSERT_SQL = `
   INSERT INTO service_recovery_state
-    (agent_device_id, service_name, down_since, attempts, last_attempt_at, last_command_id, gave_up, updated_at)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+    (agent_device_id, service_name, down_since, attempts, last_attempt_at, last_command_id, gave_up,
+     restarts_in_window, restarts_window_start, flap_alerted, updated_at)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
   ON CONFLICT (agent_device_id, service_name) DO UPDATE SET
     down_since = EXCLUDED.down_since, attempts = EXCLUDED.attempts,
     last_attempt_at = EXCLUDED.last_attempt_at, last_command_id = EXCLUDED.last_command_id,
-    gave_up = EXCLUDED.gave_up, updated_at = NOW()`;
+    gave_up = EXCLUDED.gave_up, restarts_in_window = EXCLUDED.restarts_in_window,
+    restarts_window_start = EXCLUDED.restarts_window_start, flap_alerted = EXCLUDED.flap_alerted,
+    updated_at = NOW()`;
 
 /**
  * deps: { query, queueRestart({commandId,deviceId,service,employeeId}) -> bool inserted,
@@ -176,7 +197,8 @@ export async function runServiceAutoRestartSweep(deps) {
     for (const c of r.rows) cmds.set(c.id, c);
   }
   const states = new Map(stateRows.map((s) => [`${s.agent_device_id}\u0000${s.service_name}`, { ...s }]));
-  const save = (deviceId, name, s) => deps.query(UPSERT_SQL, [deviceId, name, s.down_since ?? null, s.attempts ?? 0, s.last_attempt_at ?? null, s.last_command_id ?? null, s.gave_up === true]);
+  const save = (deviceId, name, s) => deps.query(UPSERT_SQL, [deviceId, name, s.down_since ?? null, s.attempts ?? 0, s.last_attempt_at ?? null, s.last_command_id ?? null, s.gave_up === true,
+    s.restarts_in_window ?? 0, s.restarts_window_start ?? null, s.flap_alerted === true]);
 
   for (const device of devices) {
     // 1. Record the outcome of the command queued earlier (once; last_command_id is then cleared).
@@ -193,6 +215,11 @@ export async function runServiceAutoRestartSweep(deps) {
       const detail = lateFailure ? 'service was running again before the result arrived' : verdict.detail;
       if (verdict.success) {
         st.attempts = 0; st.gave_up = false;
+        if (effectiveRestartCount(st, nowMs) > 0) {
+          st.restarts_in_window = effectiveRestartCount(st, nowMs) + 1;
+        } else { // no live window: start a new one
+          st.restarts_in_window = 1; st.restarts_window_start = nowIso; st.flap_alerted = false;
+        }
       } else if (!lateFailure) {
         st.attempts = (st.attempts || 0) + 1;
         st.gave_up = st.attempts >= MAX_FAILED_ATTEMPTS;
@@ -226,9 +253,11 @@ export async function runServiceAutoRestartSweep(deps) {
       if (d.action === 'skip') { out.skipped += 1; continue; }
       if (d.action === 'reset') {
         const had = state.attempts > 0 || state.gave_up;
+        // restarts_in_window / restarts_window_start / flap_alerted are deliberately NOT cleared here.
         const fresh = { down_since: null, attempts: 0, last_attempt_at: null, last_command_id: state.last_command_id ?? null, gave_up: false };
-        states.set(key, { ...state, ...fresh });
-        await save(device.id, service.name, fresh);
+        const merged = { ...state, ...fresh };
+        states.set(key, merged);
+        await save(device.id, service.name, merged);
         if (had && deps.resolve) await deps.resolve({ agent_device_id: device.id, check_type: AUTO_RESTART_CHECK_TYPE, severity: 'info' });
         continue;
       }
@@ -236,6 +265,23 @@ export async function runServiceAutoRestartSweep(deps) {
         const next = { ...(state || { attempts: 0, gave_up: false }), agent_device_id: device.id, service_name: service.name, down_since: nowIso };
         states.set(key, next);
         await save(device.id, service.name, next);
+        continue;
+      }
+      if (d.action === 'paused') {
+        if (!d.alert) { out.skipped += 1; continue; }
+        await deps.audit({
+          actionType: AUTO_RESTART_PAUSED_AUDIT_TYPE,
+          actorEmployeeId: device.auto_restart_enabled_by,
+          actorBusinessId: device.business_id,
+          agentDeviceId: device.id,
+          payload: { service: service.name, automatic: true, restarts_in_window: effectiveRestartCount(state, nowMs),
+            window_started_at: new Date(toMs(state.restarts_window_start)).toISOString() },
+        });
+        const next = { ...state, flap_alerted: true };
+        states.set(key, next);
+        await save(device.id, service.name, next);
+        await deps.fire(alertFor(device, 'paused', service.name, {}));
+        out.skipped += 1;
         continue;
       }
       // attempt
@@ -251,6 +297,9 @@ export async function runServiceAutoRestartSweep(deps) {
       const queued = await deps.queueRestart({ commandId, deviceId: device.id, service: service.name, employeeId: device.auto_restart_enabled_by });
       if (!queued) { out.skipped += 1; continue; } // already open (409/ON CONFLICT): not an error
       const next = { ...state, agent_device_id: device.id, service_name: service.name, last_attempt_at: nowIso, last_command_id: commandId };
+      if (state.restarts_window_start && effectiveRestartCount(state, nowMs) === 0) { // window expired: start fresh
+        next.restarts_in_window = 0; next.restarts_window_start = null; next.flap_alerted = false;
+      }
       states.set(key, next);
       await save(device.id, service.name, next);
       await deps.fire(alertFor(device, 'attempt', service.name, { commandId, downMinutes: d.downMinutes, attemptNo: d.attemptNo }));

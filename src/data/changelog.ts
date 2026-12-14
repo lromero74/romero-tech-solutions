@@ -30,6 +30,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.131.0',
+    date: '2026-12-13',
+    added: [],
+    improved: [
+      '🛟 Automatic restart now stops itself from repeating forever. Some services shut themselves down when idle even though they are set to start automatically. If a service has been restarted twice in 24 hours and goes down again, RTS pauses automatic restart for that service and raises one alert asking you to check why it keeps stopping.',
+    ],
+    fixed: [],
+  },
+  {
     version: '1.130.0',
     date: '2026-12-13',
     added: [],

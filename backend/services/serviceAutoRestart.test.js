@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decideAutoRestart, judgeOutcome, runServiceAutoRestartSweep } from './serviceAutoRestart.js';
+import { decideAutoRestart, judgeOutcome, runServiceAutoRestartSweep, effectiveRestartCount } from './serviceAutoRestart.js';
 
 const T0 = Date.parse('2026-12-13T12:00:00Z');
 const at = (min) => new Date(T0 + min * 60000).toISOString();
@@ -245,4 +245,135 @@ test('sweep: no eligible devices -> nothing queried further', async () => {
   const w = world();
   w.deps.query = async () => ({ rows: [] });
   assert.deepEqual(await runServiceAutoRestartSweep(w.deps), { attempts: 0, outcomes: 0, skipped: 0 });
+});
+
+// --- flap guard: at most 2 successful automatic restarts per device+service per rolling 24 h ---------
+
+const HOUR = 60;
+const DOWN_STATE = (o = {}) => state({ down_since: at(-6), restarts_in_window: 0, restarts_window_start: null, flap_alerted: false, ...o });
+
+test('decideAutoRestart: flap guard table', () => {
+  const win = (n, startMin, extra = {}) => ({ down_since: at(-6), attempts: 0, last_attempt_at: null, gave_up: false,
+    restarts_in_window: n, restarts_window_start: at(startMin), flap_alerted: false, ...extra });
+  const rows = [
+    ['0 restarts -> attempt', win(0, -60), 'attempt', undefined],
+    ['1 restart in window -> still allowed', win(1, -60), 'attempt', undefined],
+    ['2 restarts in window -> paused, alert', win(2, -60), 'paused', true],
+    ['2 restarts, already alerted -> paused, no alert', win(2, -60, { flap_alerted: true }), 'paused', false],
+    ['window 23h59m old -> still paused', win(2, -(24 * HOUR - 1)), 'paused', true],
+    ['window exactly 24h old -> expired, attempt', win(2, -24 * HOUR), 'attempt', undefined],
+    ['window missing start -> attempt', win(2, -60, { restarts_window_start: null }), 'attempt', undefined],
+  ];
+  for (const [name, st, action, alert] of rows) {
+    const d = decideAutoRestart(base({ state: st }));
+    assert.equal(d.action, action, name);
+    assert.equal(d.alert, alert, name);
+    if (action === 'paused') assert.equal(d.reason, 'flapping_paused', name);
+  }
+  assert.equal(effectiveRestartCount(null, T0), 0);
+});
+
+// Stateful world: upserts are folded back into the rows the next sweep reads; services/cmds are mutable.
+function statefulWorld(initial) {
+  const w = world({ states: [initial] });
+  w.services = [svc()];
+  w.cmds = [];
+  const inner = w.deps.query;
+  w.deps.query = async (sql, p) => {
+    if (/FROM agent_devices d/.test(sql)) return { rows: [{ ...DEV, collected_at: at(w.nowMin - 1), services_data: JSON.stringify(w.services.map((x) => ({ ...x, last_checked: at(w.nowMin) }))), in_maintenance: false }] };
+    if (/FROM service_recovery_state/.test(sql)) return { rows: [w.row] };
+    if (/FROM agent_commands WHERE id = ANY/.test(sql)) return { rows: w.cmds };
+    if (/INSERT INTO service_recovery_state/.test(sql)) {
+      const [, , down_since, attempts, last_attempt_at, last_command_id, gave_up, restarts_in_window, restarts_window_start, flap_alerted] = p;
+      w.row = { agent_device_id: 'd1', service_name: 'Spooler', down_since, attempts, last_attempt_at, last_command_id, gave_up, restarts_in_window, restarts_window_start, flap_alerted };
+      return { rows: [] };
+    }
+    return inner(sql, p);
+  };
+  w.row = initial;
+  w.sweep = () => runServiceAutoRestartSweep(w.deps);
+  // Complete the restart the sweep just queued as a success.
+  w.succeed = () => { w.cmds = [{ id: w.row.last_command_id, status: 'completed', stdout: '{"status_after":"running"}' }]; };
+  w.fail = () => { w.cmds = [{ id: w.row.last_command_id, status: 'failed', error_message: 'denied' }]; };
+  return w;
+}
+const pausedAudits = (w) => w.audits.filter((a) => a.actionType === 'service_auto_restart.paused');
+const pausedAlerts = (w) => w.fired.filter((a) => a.label === 'Service keeps stopping');
+
+// Drive one full cycle: service down >5 min -> attempt -> success -> seen running -> down again.
+async function cycle(w, startMin) {
+  w.nowMin = startMin; w.services = [svc()];
+  await w.sweep(); // attempt (down_since already old enough)
+  w.succeed();
+  w.nowMin = startMin + 1; w.services = [svc({ status: 'running' })];
+  await w.sweep(); // records success, then reset on seeing it running
+  w.nowMin = startMin + 2; w.services = [svc()];
+  await w.sweep(); // down again: mark_down
+}
+
+test('flap guard: 2 successful restarts allowed, 3rd blocked with exactly one alert and one audit', async () => {
+  const w = statefulWorld(DOWN_STATE());
+  w.nowMin = 0;
+  await w.sweep();
+  assert.equal(w.queueCalls.length, 1, '1st restart allowed');
+  w.succeed(); w.nowMin = 1; w.services = [svc({ status: 'running' })];
+  await w.sweep();
+  assert.equal(w.row.restarts_in_window, 1);
+  w.nowMin = 2; w.services = [svc()]; await w.sweep(); // mark_down
+  w.nowMin = 8; await w.sweep();
+  assert.equal(w.queueCalls.length, 2, '2nd restart (10 min later) allowed');
+  w.succeed(); w.nowMin = 9; w.services = [svc({ status: 'running' })];
+  await w.sweep();
+  assert.equal(w.row.restarts_in_window, 2);
+  w.nowMin = 10; w.services = [svc()]; await w.sweep(); // mark_down
+  for (const m of [16, 17, 18, 100, 500]) { w.nowMin = m; await w.sweep(); }
+  assert.equal(w.queueCalls.length, 2, '3rd attempt blocked');
+  assert.equal(pausedAlerts(w).length, 1);
+  assert.equal(pausedAudits(w).length, 1);
+  assert.equal(pausedAlerts(w)[0].severity, 'critical');
+  assert.match(pausedAlerts(w)[0].description, /"Spooler" keeps stopping.*twice in 24 hours.*paused.*check why it stops/);
+  assert.deepEqual(pausedAudits(w)[0].payload, { service: 'Spooler', automatic: true, restarts_in_window: 2, window_started_at: at(1) });
+  assert.equal(w.row.flap_alerted, true);
+});
+
+test('flap guard: seeing the service running does not clear the counter, window or alerted flag', async () => {
+  const w = statefulWorld(DOWN_STATE({ restarts_in_window: 2, restarts_window_start: at(-30), flap_alerted: true, attempts: 1 }));
+  w.nowMin = 0; w.services = [svc({ status: 'running' })];
+  await w.sweep();
+  assert.equal(w.row.attempts, 0);
+  assert.equal(w.row.restarts_in_window, 2);
+  assert.equal(w.row.restarts_window_start, at(-30));
+  assert.equal(w.row.flap_alerted, true);
+});
+
+test('flap guard: after 24 h from window start attempts resume, counting restarts at 1, flap_alerted reset', async () => {
+  const w = statefulWorld(DOWN_STATE({ restarts_in_window: 2, restarts_window_start: at(0), flap_alerted: true, down_since: at(24 * HOUR - 10) }));
+  w.nowMin = 24 * HOUR - 1; await w.sweep();
+  assert.equal(w.queueCalls.length, 0, 'still paused 1 min before expiry');
+  w.nowMin = 24 * HOUR; await w.sweep();
+  assert.equal(w.queueCalls.length, 1, 'attempt resumes at 24 h');
+  assert.equal(w.row.flap_alerted, false, 'expiry resets flap_alerted on the next write');
+  assert.equal(w.row.restarts_window_start, null);
+  w.succeed(); w.nowMin = 24 * HOUR + 1; w.services = [svc({ status: 'running' })];
+  await w.sweep();
+  assert.equal(w.row.restarts_in_window, 1, 'new window starts at 1');
+  assert.equal(w.row.restarts_window_start, at(24 * HOUR + 1));
+  assert.equal(w.row.flap_alerted, false);
+  assert.equal(pausedAlerts(w).length, 0);
+});
+
+test('flap guard: a failed restart does not count toward the window', async () => {
+  const w = statefulWorld(DOWN_STATE());
+  w.nowMin = 0; await w.sweep();
+  w.fail(); w.nowMin = 1; await w.sweep();
+  assert.equal(w.row.restarts_in_window, 0);
+  assert.equal(w.row.restarts_window_start, null);
+  assert.equal(w.row.attempts, 1);
+});
+
+test('flap guard: third restart after a fresh window is paused again with its own single alert', async () => {
+  const w = statefulWorld(DOWN_STATE({ restarts_in_window: 2, restarts_window_start: at(-60), flap_alerted: false }));
+  w.nowMin = 0; await w.sweep(); await w.sweep();
+  assert.equal(pausedAlerts(w).length, 1);
+  assert.equal(pausedAudits(w).length, 1);
 });
