@@ -112,4 +112,25 @@ describe('websocketService — subscriber registration', () => {
       expect(websocketService).toBeDefined();
     });
   });
+
+  describe('cookie authentication (bug-sweep H1)', () => {
+    it('connects with withCredentials so the handshake carries the session cookie', async () => {
+      const { io } = jest.requireMock('socket.io-client') as { io: jest.Mock };
+      const promise = websocketService.connect('http://localhost:3001');
+      expect(io).toHaveBeenCalledWith(
+        'http://localhost:3001',
+        expect.objectContaining({ withCredentials: true })
+      );
+      const connectHandler = mockSocket.on.mock.calls.find(([ev]) => ev === 'connect')?.[1] as (() => void) | undefined;
+      connectHandler?.();
+      await promise;
+    });
+
+    it('authenticates without a token payload (server uses the handshake cookie)', () => {
+      websocketService.authenticateAdmin();
+      websocketService.authenticateClient();
+      expect(mockSocket.emit).toHaveBeenCalledWith('admin-authenticate', {});
+      expect(mockSocket.emit).toHaveBeenCalledWith('client-authenticate', {});
+    });
+  });
 });

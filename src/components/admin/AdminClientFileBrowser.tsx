@@ -326,13 +326,10 @@ const AdminClientFileBrowser: React.FC<AdminClientFileBrowserProps> = ({
     if (!canDownloadClientFiles || !selectedBusiness) return;
 
     try {
-      const sessionToken = localStorage.getItem('sessionToken');
+      // Cookie session authenticates (bug-sweep H1).
       const headers: HeadersInit = {
         'Accept': 'application/octet-stream'
       };
-      if (sessionToken) {
-        headers['Authorization'] = `Bearer ${sessionToken}`;
-      }
 
       const response = await fetch(
         `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/admin/client-files/businesses/${selectedBusiness}/files/${fileId}/download`,

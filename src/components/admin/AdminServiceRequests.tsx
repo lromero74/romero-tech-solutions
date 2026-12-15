@@ -238,12 +238,9 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
     onComplete: () => {
       setUploadingFiles(false);
     },
+    // Uploads authenticate via the HttpOnly session cookie (bug-sweep H1).
     getHeaders: async () => {
-      const token = RoleBasedStorage.getItem('sessionToken');
-      if (!token) throw new Error('No token found');
-      return {
-        'Authorization': `Bearer ${token}`
-      };
+      return {};
     }
   });
 
@@ -272,11 +269,6 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
       setLoading(true);
       setError(null);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) {
-        throw new Error('No session token available');
-      }
-
       const params = new URLSearchParams({
         page: pagination.page.toString(),
         limit: pagination.limit.toString(),
@@ -294,9 +286,9 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
 
       const response = await fetch(url, {
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json'
-        }
+        },
+        credentials: 'include'
       });
 
       if (!response.ok) {
@@ -575,14 +567,11 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
   // Fetch technicians
   const fetchTechnicians = async () => {
     try {
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) return;
-
       const response = await fetch(`${API_BASE_URL}/admin/service-requests/technicians`, {
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json'
-        }
+        },
+        credentials: 'include'
       });
 
       if (response.ok) {
@@ -599,14 +588,11 @@ const AdminServiceRequests: React.FC<AdminServiceRequestsProps> = ({
   // Fetch statuses
   const fetchStatuses = async () => {
     try {
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) return;
-
       const response = await fetch(`${API_BASE_URL}/admin/service-requests/statuses`, {
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json'
-        }
+        },
+        credentials: 'include'
       });
 
       if (response.ok) {

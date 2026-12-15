@@ -168,15 +168,10 @@ const ServiceScheduler: React.FC = () => {
             // Fetch real client location data from API
             const fetchLocations = async () => {
               try {
-                // Get session token from RoleBasedStorage for authorization
-                const sessionToken = RoleBasedStorage.getItem('sessionToken');
+                // Cookie session authenticates (bug-sweep H1).
                 const headers: HeadersInit = {
                   'Content-Type': 'application/json'
                 };
-
-                if (sessionToken) {
-                  headers['Authorization'] = `Bearer ${sessionToken}`;
-                }
 
                 const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/profile/business`, {
                   credentials: 'include',
@@ -208,14 +203,10 @@ const ServiceScheduler: React.FC = () => {
             // Fetch user profile to get phone number
             const fetchUserProfile = async () => {
               try {
-                const sessionToken = RoleBasedStorage.getItem('sessionToken');
+                // Cookie session authenticates (bug-sweep H1).
                 const headers: HeadersInit = {
                   'Content-Type': 'application/json'
                 };
-
-                if (sessionToken) {
-                  headers['Authorization'] = `Bearer ${sessionToken}`;
-                }
 
                 const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/profile`, {
                   credentials: 'include',
@@ -278,14 +269,10 @@ const ServiceScheduler: React.FC = () => {
   useEffect(() => {
     const fetchServiceTypes = async () => {
       try {
-        const sessionToken = RoleBasedStorage.getItem('sessionToken');
+        // Cookie session authenticates (bug-sweep H1).
         const headers: HeadersInit = {
           'Content-Type': 'application/json'
         };
-
-        if (sessionToken) {
-          headers['Authorization'] = `Bearer ${sessionToken}`;
-        }
 
         // Get user's preferred language for translations
         const languageCode = localStorage.getItem('clientLanguage') || 'en';

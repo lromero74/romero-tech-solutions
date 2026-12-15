@@ -468,7 +468,6 @@ router.post('/login', async (req, res) => {
           accessibleLocations: locationsResult.rows
         },
         session: {
-          token: session.sessionToken,
           expiresAt: session.expiresAt
         }
       }

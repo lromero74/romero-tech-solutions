@@ -183,8 +183,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
           console.log('🔄 [Client] Updating authentication context directly...');
 
           // Extract session token from nested session object
-          const sessionToken = trustedLoginResult.session?.sessionToken;
-          await setUserFromTrustedDevice(trustedLoginResult.user, sessionToken);
+          await setUserFromTrustedDevice(trustedLoginResult.user);
           console.log('✅ [Client] setUserFromTrustedDevice() completed');
 
           // Clear saved form data after successful login
@@ -356,8 +355,7 @@ const ClientLogin: React.FC<ClientLoginProps> = ({ onSuccess }) => {
 
           if (trustedLoginResult.success && trustedLoginResult.user) {
             console.log('✅ [Client] Trusted device authentication completed successfully');
-            const sessionToken = trustedLoginResult.session?.sessionToken;
-            await setUserFromTrustedDevice(trustedLoginResult.user, sessionToken);
+            await setUserFromTrustedDevice(trustedLoginResult.user);
             onSuccess();
             return;
           }

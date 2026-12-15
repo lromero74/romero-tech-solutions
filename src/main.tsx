@@ -6,9 +6,11 @@ import { checkFirefoxCompatibility, firefoxDebugLog, detectBrowser } from './uti
 import { registerSW } from './utils/serviceWorker';
 // Import form persistence to enable scroll preservation globally
 import './utils/formStatePersistence';
+import { clearAuthKeys } from './utils/clearAuthKeys';
 
-// CRITICAL: Clear auth storage IMMEDIATELY for magic links
-// This must be the FIRST code that runs, before ANY React initialization
+// CRITICAL: Clear stale auth keys IMMEDIATELY for magic links
+// This must be the FIRST code that runs, before ANY React initialization.
+// Scoped to auth-pattern keys: a blanket clear() wiped unrelated state.
 (() => {
   const urlParams = new URLSearchParams(window.location.search);
   const hasMagicLinkToken = urlParams.has('token');
@@ -16,14 +18,14 @@ import './utils/formStatePersistence';
                            window.location.pathname === '/agent-magic-login';
 
   if (hasMagicLinkToken && isAgentLoginPath) {
-    console.log('🧹 [MAIN.TSX] Magic link detected - clearing ALL auth storage IMMEDIATELY');
+    console.log('🧹 [MAIN.TSX] Magic link detected - clearing stale auth keys IMMEDIATELY');
     console.log('🔍 [MAIN.TSX] URL at entry point:', window.location.href);
 
-    // Clear ALL storage before React starts
-    localStorage.clear();
-    sessionStorage.clear();
+    // Clear only auth keys before React starts
+    clearAuthKeys(localStorage);
+    clearAuthKeys(sessionStorage);
 
-    console.log('✅ [MAIN.TSX] Auth storage cleared at entry point');
+    console.log('✅ [MAIN.TSX] Auth keys cleared at entry point');
   }
 })();
 

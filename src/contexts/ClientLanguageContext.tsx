@@ -233,16 +233,19 @@ export const ClientLanguageProvider: React.FC<ClientLanguageProviderProps> = ({ 
     // Load new translations
     await loadTranslations(languageCode);
 
-    // Optionally save user preference to database if authenticated
+    // Optionally save user preference to database if authenticated. The
+    // HttpOnly session cookie authenticates (bug-sweep H1); the CSRF header
+    // is required for this POST.
     try {
       const authUser = localStorage.getItem('authUser');
-      const sessionToken = localStorage.getItem('sessionToken');
-      if (authUser && sessionToken) {
+      if (authUser) {
+        const { apiService } = await import('../services/apiService');
+        const csrfToken = await apiService.getToken();
         const response = await fetch(`${API_BASE_URL}/client/profile/language-preference`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${sessionToken}`
+            ...(csrfToken ? { 'x-csrf-token': csrfToken } : {})
           },
           credentials: 'include',
           body: JSON.stringify({

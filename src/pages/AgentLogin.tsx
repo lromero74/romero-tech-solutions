@@ -74,7 +74,7 @@ const AgentLogin: React.FC<AgentLoginProps> = ({ onSuccess }) => {
 
           // Store user info in auth context using setUserFromTrustedDevice
           // This method properly handles authentication state for magic-link logins
-          await setUserFromTrustedDevice(result.user, result.session?.sessionToken);
+          await setUserFromTrustedDevice(result.user);
 
           // Extract redirect path from JWT token if present
           const redirect = getSafeInternalPath(result.redirect);

@@ -13,7 +13,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { permissionService, UserPermissions, Role } from '../services/permissionService';
 import { useEnhancedAuth } from './EnhancedAuthContext';
-import { RoleBasedStorage } from '../utils/roleBasedStorage';
 import { io, Socket } from 'socket.io-client';
 
 interface PermissionContextType {
@@ -33,7 +32,7 @@ interface PermissionProviderProps {
 }
 
 export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children }) => {
-  const { user, sessionToken } = useEnhancedAuth();
+  const { user } = useEnhancedAuth();
   const [permissions, setPermissions] = useState<string[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [isExecutive, setIsExecutive] = useState(false);
@@ -70,24 +69,9 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
       return;
     }
 
-    // 🚨 CRITICAL: Wait for sessionToken to be available before loading permissions
-    // This prevents race condition where user is loaded from localStorage but session isn't validated yet
-    // Try localStorage as fallback if context value is not yet available (timing issue after login)
-    const activeSessionToken = sessionToken || RoleBasedStorage.getItem('sessionToken');
-
-    if (!activeSessionToken) {
-      console.log('⏳ Waiting for sessionToken (context or localStorage) before loading permissions...');
-      setPermissions([]);
-      setRoles([]);
-      setIsExecutive(false);
-      setLoading(false);
-      return;
-    }
-
-    if (!sessionToken && activeSessionToken) {
-      console.log('🔐 Using session token from localStorage for permissions (context not yet updated)');
-    }
-
+    // NOTE (bug-sweep H1): no session-token gate. The session cookie authenticates
+    // the permissions request, and checkAuthState server-validates the session
+    // before the user object is ever set — no race remains.
     // 🚨 CRITICAL: Only load permissions for employee roles
     // Client users don't have permissions in the employee permission system
     if (user.role === 'client') {
@@ -129,7 +113,7 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
     } finally {
       setLoading(false);
     }
-  }, [user, sessionToken]);
+  }, [user]);
 
   /**
    * Refresh permissions (force reload from backend)
@@ -165,22 +149,22 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
     return () => clearTimeout(timer);
   }, [loadPermissions]);
 
-  // Track previous sessionToken and user.role to prevent unnecessary reconnections
-  const prevSessionTokenRef = useRef<string | null>(null);
+  // Track previous user identity and role to prevent unnecessary reconnections
+  const prevUserIdRef = useRef<string | number | null>(null);
   const prevUserRoleRef = useRef<string | null>(null);
 
   /**
    * Setup WebSocket connection for real-time permission updates
    */
   useEffect(() => {
-    if (!user || !sessionToken) {
+    if (!user) {
       // Not authenticated, disconnect WebSocket if connected
       if (socket) {
         console.log('🔌 Disconnecting WebSocket (user logged out)');
         socket.disconnect();
         setSocket(null);
       }
-      prevSessionTokenRef.current = null;
+      prevUserIdRef.current = null;
       prevUserRoleRef.current = null;
       return;
     }
@@ -192,14 +176,13 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
       return;
     }
 
-    // 🚀 OPTIMIZATION: Skip if sessionToken and role haven't changed
-    if (prevSessionTokenRef.current === sessionToken && prevUserRoleRef.current === user.role && socket) {
-      // console.log('✅ SessionToken and role unchanged, reusing existing WebSocket connection');
+    // 🚀 OPTIMIZATION: Skip if user and role haven't changed
+    if (prevUserIdRef.current === user.id && prevUserRoleRef.current === user.role && socket) {
       return;
     }
 
     // Update refs
-    prevSessionTokenRef.current = sessionToken;
+    prevUserIdRef.current = user.id;
     prevUserRoleRef.current = user.role;
 
     // Connect to WebSocket server
@@ -211,9 +194,8 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
     });
 
     newSocket.on('connect', () => {
-      // console.log('✅ WebSocket connected for permission updates');
-      // Authenticate with session token
-      newSocket.emit('admin-authenticate', { sessionToken });
+      // Server resolves the session from the handshake cookie (bug-sweep H1).
+      newSocket.emit('admin-authenticate', {});
     });
 
     newSocket.on('auth-success', () => {
@@ -256,15 +238,14 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
 
     setSocket(newSocket);
 
-    // Cleanup on unmount - only disconnect if session/role actually changed
+    // Cleanup on unmount - only disconnect if user/role actually changed
     return () => {
-      // console.log('🔌 Permission WebSocket cleanup called');
       // Only disconnect on actual logout or role change, not on re-renders
-      if (socket && (prevSessionTokenRef.current !== sessionToken || prevUserRoleRef.current !== user?.role)) {
+      if (socket && (prevUserIdRef.current !== user?.id || prevUserRoleRef.current !== user?.role)) {
         newSocket.disconnect();
       }
     };
-  }, [user, sessionToken, roles, refreshPermissions]);
+  }, [user, roles, refreshPermissions]);
 
   const value: PermissionContextType = {
     permissions,

@@ -2,6 +2,26 @@ import { Server } from 'socket.io';
 import { sessionService } from './sessionService.js';
 import { query } from '../config/database.js';
 
+/**
+ * Resolve the session token for a socket auth payload. Prefers an explicit
+ * payload token (backwards compatibility), otherwise falls back to the
+ * HttpOnly `sessionToken` cookie carried on the socket handshake — the
+ * frontend no longer keeps the token in JS-readable storage, so cookie-only
+ * clients authenticate without any payload.
+ */
+export function resolveSocketSessionToken(data, socket) {
+  if (data?.sessionToken) return data.sessionToken;
+  const header = socket?.handshake?.headers?.cookie;
+  if (typeof header !== 'string') return null;
+  const match = /(?:^|;\s*)sessionToken=([^;]*)/.exec(header);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]) || null;
+  } catch {
+    return match[1] || null;
+  }
+}
+
 class WebSocketService {
   constructor() {
     this.io = null;
@@ -34,8 +54,8 @@ class WebSocketService {
       // Handle admin authentication
       socket.on('admin-authenticate', async (data) => {
         try {
-          console.log('🔐 WebSocket admin authentication attempt:', data);
-          const { sessionToken } = data;
+          console.log('🔐 WebSocket admin authentication attempt');
+          const sessionToken = resolveSocketSessionToken(data, socket);
           if (!sessionToken) {
             console.log('❌ No session token provided in WebSocket auth');
             socket.emit('auth-error', { message: 'No session token provided' });
@@ -104,7 +124,7 @@ class WebSocketService {
       socket.on('client-authenticate', async (data) => {
         try {
           console.log('🔐 WebSocket client authentication attempt');
-          const { sessionToken } = data;
+          const sessionToken = resolveSocketSessionToken(data, socket);
           if (!sessionToken) {
             console.log('❌ No session token provided in WebSocket auth');
             socket.emit('auth-error', { message: 'No session token provided' });

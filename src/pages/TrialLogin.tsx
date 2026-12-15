@@ -38,8 +38,8 @@ const TrialLogin: React.FC<TrialLoginProps> = ({ onSuccess }) => {
         const result = await response.json();
 
         if (result.success && result.user) {
-          // Store user info and session token in auth context
-          await setUserFromTrustedDevice(result.user, result.session?.sessionToken);
+          // Store user info in auth context (session cookie set by server)
+          await setUserFromTrustedDevice(result.user);
 
           setStatus('success');
           setMessage('Welcome to your trial dashboard!');

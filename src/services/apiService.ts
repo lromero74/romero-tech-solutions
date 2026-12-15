@@ -124,12 +124,14 @@ class ApiService {
   }
 
   /**
-   * Get authorization headers with session token
+   * Authorization headers. Session authentication travels in the HttpOnly
+   * `sessionToken` cookie (sent via `credentials: 'include'`), never in a
+   * JS-readable header — Bearer tokens in web storage are readable by any
+   * injected script (bug-sweep H1). Amplify callers that still hold a Cognito
+   * JWT attach their own `Authorization` header explicitly.
    */
   private getAuthHeaders(): HeadersInit {
-    // Use RoleBasedStorage to get session token (automatically determines role from URL)
-    const sessionToken = RoleBasedStorage.getItem('sessionToken');
-    return sessionToken ? { 'Authorization': `Bearer ${sessionToken}` } : {};
+    return {};
   }
 
   /**

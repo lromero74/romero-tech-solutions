@@ -22,7 +22,6 @@ describe('subscriptionService.startSubscriptionUpgrade', () => {
     const redirect = jest.fn();
     await startSubscriptionUpgrade({
       apiBaseUrl: 'http://localhost:3001/api',
-      sessionToken: 'tok',
       targetTier: 'subscribed',
       redirect,
     });
@@ -32,7 +31,26 @@ describe('subscriptionService.startSubscriptionUpgrade', () => {
     );
     const [, init] = (global.fetch as jest.Mock).mock.calls[0];
     expect(JSON.parse(init.body)).toEqual({ target_tier: 'subscribed' });
+    // Session authenticates via the HttpOnly cookie, never a Bearer header.
+    expect(init.credentials).toBe('include');
+    expect(JSON.stringify(init.headers)).not.toContain('Bearer');
     expect(redirect).toHaveBeenCalledWith('https://checkout.stripe.com/pay/cs_1');
+  });
+
+  it('refuses a non-Stripe checkout URL instead of redirecting', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, session_id: 'cs_x', checkout_url: 'https://evil.example/phish' }),
+    } as any);
+    const redirect = jest.fn();
+    await expect(
+      startSubscriptionUpgrade({
+        apiBaseUrl: 'http://x/api',
+        targetTier: 'subscribed',
+        redirect,
+      })
+    ).rejects.toThrow(/stripe/i);
+    expect(redirect).not.toHaveBeenCalled();
   });
 
   it('surfaces upgrade errors instead of redirecting', async () => {
@@ -44,7 +62,6 @@ describe('subscriptionService.startSubscriptionUpgrade', () => {
     await expect(
       startSubscriptionUpgrade({
         apiBaseUrl: 'http://x/api',
-        sessionToken: 't',
         targetTier: 'subscribed',
         redirect,
       })

@@ -173,7 +173,6 @@ router.post('/trusted-device-login', async (req, res) => {
       message: 'Authentication successful via trusted device',
       user: userData,
       session: {
-        sessionToken: sessionData.sessionToken,
         expiresAt: sessionData.expiresAt
       }
     };
@@ -181,8 +180,6 @@ router.post('/trusted-device-login', async (req, res) => {
     logger.debug('📤 Sending trusted device login response:', {
       success: responsePayload.success,
       userEmail: responsePayload.user.email,
-      hasSessionToken: !!responsePayload.session.sessionToken,
-      sessionTokenLength: responsePayload.session.sessionToken?.length,
       sessionStructure: Object.keys(responsePayload.session)
     });
 
@@ -401,7 +398,6 @@ router.post('/client-login', async (req, res) => {
       message: 'Login successful',
       user: userData,
       session: {
-        sessionToken: session.sessionToken,
         expiresAt: session.expiresAt
       }
     });
@@ -583,7 +579,6 @@ router.post('/trial-magic-login', async (req, res) => {
       message: 'Trial login successful',
       user: userData,
       session: {
-        sessionToken: session.sessionToken,
         expiresAt: session.expiresAt
       }
     });
@@ -760,7 +755,6 @@ router.post('/agent-magic-login', async (req, res) => {
       message: 'Login successful',
       user: userData,
       session: {
-        sessionToken: session.sessionToken,
         expiresAt: session.expiresAt
       },
       redirect: safeRedirect || null // Include redirect path if present

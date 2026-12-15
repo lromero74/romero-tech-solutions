@@ -11,9 +11,9 @@ jest.mock('../../services/permissionService', () => ({ permissionService: {} }))
 jest.mock('../../services/websocketService', () => ({
   websocketService: { on: jest.fn(), off: jest.fn(), connect: jest.fn(), disconnect: jest.fn(), isConnected: () => false },
 }));
-// No session token: the provider performs no initial fetch/WebSocket work.
+// No authenticated user: the provider performs no initial fetch/WebSocket work.
 jest.mock('../../contexts/EnhancedAuthContext', () => ({
-  useEnhancedAuth: () => ({ sessionToken: null }),
+  useEnhancedAuth: () => ({ user: null }),
 }));
 
 import apiService from '../../services/apiService';

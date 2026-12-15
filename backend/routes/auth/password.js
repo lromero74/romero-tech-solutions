@@ -436,7 +436,6 @@ router.post('/claim-setup-invite', async (req, res) => {
       message: 'Your login is ready — welcome!',
       user: userData,
       session: {
-        sessionToken: session.sessionToken,
         expiresAt: session.expiresAt
       }
     });

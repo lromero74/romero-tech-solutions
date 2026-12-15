@@ -153,7 +153,6 @@ mfaVerifyRouter.post('/verify-admin-mfa', mfaVerifyLimiter, async (req, res) => 
       message: 'Login successful',
       user: userData,
       session: {
-        sessionToken: session.sessionToken,
         expiresAt: session.expiresAt
       }
     });
@@ -286,7 +285,6 @@ mfaVerifyRouter.post('/verify-client-mfa', mfaVerifyLimiter, async (req, res) =>
       message: 'Login successful',
       user: userData,
       session: {
-        sessionToken: session.sessionToken,
         expiresAt: session.expiresAt
       }
     });

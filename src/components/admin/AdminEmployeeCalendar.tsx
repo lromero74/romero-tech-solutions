@@ -98,7 +98,7 @@ const AdminEmployeeCalendar: React.FC<AdminEmployeeCalendarProps> = ({
   onRefresh
 }) => {
   const { isDark } = useTheme();
-  const { sessionToken } = useEnhancedAuth();
+  const { user } = useEnhancedAuth();
   const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
   const [calendarData, setCalendarData] = useState<CalendarData | null>(null);
   const [availabilityData, setAvailabilityData] = useState<AvailabilityData | null>(null);
@@ -162,8 +162,8 @@ const AdminEmployeeCalendar: React.FC<AdminEmployeeCalendarProps> = ({
       setLoading(true);
       setError(null);
 
-      if (!sessionToken) {
-        throw new Error('No session token available');
+      if (!user) {
+        throw new Error('No authenticated user');
       }
 
       const dateRange = getDateRange();
@@ -176,9 +176,9 @@ const AdminEmployeeCalendar: React.FC<AdminEmployeeCalendarProps> = ({
 
       const response = await fetch(`${API_BASE_URL}/admin/employee-calendar?${params}`, {
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json'
-        }
+        },
+        credentials: 'include'
       });
 
       if (!response.ok) {
@@ -203,17 +203,17 @@ const AdminEmployeeCalendar: React.FC<AdminEmployeeCalendarProps> = ({
   // Fetch availability data for today
   const fetchAvailabilityData = async () => {
     try {
-      if (!sessionToken) {
-        console.log('No session token available for availability data');
+      if (!user) {
+        console.log('No authenticated user for availability data');
         return;
       }
 
       const today = new Date().toISOString().split('T')[0];
       const response = await fetch(`${API_BASE_URL}/admin/employee-availability?date=${today}`, {
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json'
-        }
+        },
+        credentials: 'include'
       });
 
       if (!response.ok) {
@@ -238,8 +238,9 @@ const AdminEmployeeCalendar: React.FC<AdminEmployeeCalendarProps> = ({
     setLastFetchTime(Date.now());
   };
 
+  const authenticatedUserId = user?.id;
   useEffect(() => {
-    if (sessionToken) {
+    if (authenticatedUserId) {
       // Only refetch if data is stale (older than 30 seconds)
       const now = Date.now();
       const STALE_TIME = 30000; // 30 seconds
@@ -250,7 +251,8 @@ const AdminEmployeeCalendar: React.FC<AdminEmployeeCalendarProps> = ({
         setLastFetchTime(now);
       }
     }
-  }, [selectedDate, view, selectedEmployee, sessionToken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate, view, selectedEmployee, authenticatedUserId]);
 
   // Navigation functions
   const navigateDate = (direction: 'prev' | 'next') => {

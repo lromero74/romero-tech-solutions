@@ -156,12 +156,10 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
     onComplete: () => {
       setUploadingFiles(false);
     },
+    // Uploads authenticate via the HttpOnly session cookie (the hook adds the
+    // CSRF header itself). No token header (bug-sweep H1).
     getHeaders: async () => {
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) throw new Error('No session token found');
-      return {
-        'Authorization': `Bearer ${sessionToken}`
-      };
+      return {};
     }
   });
 
@@ -215,15 +213,9 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
       setLoading(true);
       setError(null);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) {
-        throw new Error('No session token found');
-      }
-
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests?page=${page}&limit=${pagination.limit}&hideClosed=false`, {
         method: 'GET',
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json'
         },
         credentials: 'include'
@@ -262,15 +254,9 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
     try {
       setLoadingFiles(true);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) {
-        throw new Error('No session token found');
-      }
-
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${requestId}/files`, {
         method: 'GET',
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json'
         },
         credentials: 'include'
@@ -309,15 +295,9 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
     try {
       setLoadingNotes(true);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) {
-        throw new Error('No session token found');
-      }
-
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${requestId}/notes`, {
         method: 'GET',
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json'
         },
         credentials: 'include'
@@ -348,18 +328,12 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
     try {
       setSubmittingNote(true);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) {
-        throw new Error('No session token found');
-      }
-
       // Get CSRF token
       const csrfToken = await apiService.getToken();
 
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${selectedRequest.id}/notes`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json',
           'x-csrf-token': csrfToken
         },
@@ -426,15 +400,11 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
     try {
       setSavingEdit(true);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) throw new Error('No session token found');
-
       const csrfToken = await apiService.getToken();
 
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${selectedRequest.id}/details`, {
         method: 'PATCH',
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json',
           'x-csrf-token': csrfToken
         },
@@ -480,15 +450,11 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
     try {
       setSavingEdit(true);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) throw new Error('No session token found');
-
       const csrfToken = await apiService.getToken();
 
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${selectedRequest.id}/details`, {
         method: 'PATCH',
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json',
           'x-csrf-token': csrfToken
         },
@@ -567,15 +533,11 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
     try {
       setSavingEdit(true);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) throw new Error('No session token found');
-
       const csrfToken = await apiService.getToken();
 
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${selectedRequest.id}/files/${fileId}/rename`, {
         method: 'PATCH',
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json',
           'x-csrf-token': csrfToken
         },
@@ -619,15 +581,11 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
     try {
       setDeletingFileId(fileId);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
-      if (!sessionToken) throw new Error('No session token found');
-
       const csrfToken = await apiService.getToken();
 
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${selectedRequest.id}/files/${fileId}?updatedById=${authUser.id}&updatedByName=${encodeURIComponent(authUser.name)}&updatedByType=client`, {
         method: 'DELETE',
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'x-csrf-token': csrfToken
         },
         credentials: 'include'
@@ -794,13 +752,7 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
   useEffect(() => {
     const initializeWebSocket = async () => {
       try {
-        const sessionToken = RoleBasedStorage.getItem('sessionToken');
-        if (!sessionToken) {
-          console.log('🔌 No session token available for WebSocket connection');
-          return;
-        }
-
-        // Connect to WebSocket server
+        // Connect to WebSocket server (auth resolves from the session cookie)
         const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
         let websocketUrl;
         if (apiBaseUrl.includes('api.romerotechsolutions.com')) {
@@ -818,7 +770,7 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
 
         // Authenticate as client
         console.log('🔐 Attempting client WebSocket authentication');
-        websocketService.authenticateClient(sessionToken);
+        websocketService.authenticateClient();
 
         console.log('✅ Client WebSocket initialized');
       } catch (error) {
@@ -848,16 +800,12 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
         console.log('🔔 Client received service request update:', change);
 
         try {
-          const sessionToken = RoleBasedStorage.getItem('sessionToken');
-          if (!sessionToken) return;
-
           // Fetch ONLY the updated service request to update cache
           const response = await fetch(
             `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${change.entityId}`,
             {
               method: 'GET',
               headers: {
-                'Authorization': `Bearer ${sessionToken}`,
                 'Content-Type': 'application/json'
               },
               credentials: 'include'

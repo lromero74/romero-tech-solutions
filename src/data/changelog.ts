@@ -30,6 +30,17 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.131.4',
+    date: '2026-12-15',
+    added: [],
+    improved: [
+      '🔒 Security and reliability improvements to sign-in sessions.',
+    ],
+    fixed: [
+      '🔒 Signing out a session on the server now signs that device out of the app right away, instead of leaving it looking signed in.',
+    ],
+  },
+  {
     version: '1.131.3',
     date: '2026-12-13',
     added: [],

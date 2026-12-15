@@ -7,6 +7,7 @@ import SessionManager, { SessionConfig } from '../utils/sessionManager';
 import { systemSettingsService } from '../services/systemSettingsService';
 import ConfirmationDialog from '../components/common/ConfirmationDialog';
 import { RoleBasedStorage } from '../utils/roleBasedStorage';
+import { clearAuthKeys } from '../utils/clearAuthKeys';
 
 /**
  * MFA prompt gate: clients use a separate authentication flow and are
@@ -47,7 +48,7 @@ interface EnhancedAuthContextType {
   verifyAdminMfaCode: (email: string, mfaCode: string) => Promise<AuthUser>;
   verifyClientMfaCode: (email: string, mfaCode: string) => Promise<AuthUser>;
   // Trusted device methods
-  setUserFromTrustedDevice: (userData: AuthUser, sessionToken?: string) => Promise<void>;
+  setUserFromTrustedDevice: (userData: AuthUser) => Promise<void>;
   // Session management
   sessionConfig: SessionConfig | null;
   updateSessionConfig: (config: Partial<SessionConfig>) => void;
@@ -55,7 +56,6 @@ interface EnhancedAuthContextType {
   isSessionActive: boolean;
   sessionWarning: { isVisible: boolean; timeLeft: number };
   updateSessionWarningTime: (timeLeftSeconds: number) => void;
-  sessionToken: string | null;
 }
 
 const EnhancedAuthContext = createContext<EnhancedAuthContextType | undefined>(undefined);
@@ -65,7 +65,9 @@ interface EnhancedAuthProviderProps {
 }
 
 // CRITICAL: One-time check for magic link at module initialization
-// This clears auth storage BEFORE React even starts rendering
+// This clears stale auth state BEFORE React even starts rendering. Only
+// auth-pattern keys are removed — a blanket clear() wiped unrelated form
+// drafts and other tabs' state on any visit with ?token= present.
 const checkAndClearForMagicLink = (() => {
   const urlParams = new URLSearchParams(window.location.search);
   const hasMagicLinkToken = urlParams.has('token');
@@ -73,18 +75,16 @@ const checkAndClearForMagicLink = (() => {
                            window.location.pathname === '/agent-magic-login';
 
   if (hasMagicLinkToken && isAgentLoginPath) {
-    console.log('🧹 [INIT] Magic link detected at module load - clearing ALL existing auth storage');
+    console.log('🧹 [INIT] Magic link detected at module load - clearing stale auth keys');
     console.log('🔍 [INIT] Magic link URL details:', {
       pathname: window.location.pathname,
       hasToken: hasMagicLinkToken,
       fullUrl: window.location.href
     });
 
-    // Clear ALL auth-related storage immediately
-    localStorage.clear();
-    sessionStorage.clear();
+    const cleared = [...clearAuthKeys(localStorage), ...clearAuthKeys(sessionStorage)];
 
-    console.log('✅ [INIT] Auth storage cleared - magic link can now process cleanly');
+    console.log('✅ [INIT] Auth keys cleared - magic link can now process cleanly', cleared);
     return true;
   }
   return false;
@@ -104,7 +104,6 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
   const [isSessionActive, setIsSessionActive] = useState(false);
   const [sessionWarning, setSessionWarning] = useState({ isVisible: false, timeLeft: 0 });
   const [showTimeoutDialog, setShowTimeoutDialog] = useState(false);
-  const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const timeoutUserRoleRef = useRef<UserRole | null>(null); // Store user role for timeout redirect
 
@@ -146,36 +145,29 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
         console.log('🚫 EnhancedAuthContext: Skipping auth state check - magic link will handle authentication');
         setIsLoading(false);
         setUser(null);
-        setSessionToken(null);
         return; // Exit early, don't load any auth
       }
 
-      // First get the stored user to determine the role, then read the session token with that role
-      let storedSessionToken: string | null = null;
+      // Session presence is the stored user profile; the token itself lives
+      // only in the HttpOnly cookie (bug-sweep H1). A stored profile means
+      // "maybe logged in" — the server validation below decides.
       const storedAuthUser = RoleBasedStorage.getItem('authUser');
+      let sessionPresent = storedAuthUser !== null;
 
-      if (storedAuthUser) {
-        try {
-          const parsedUser = JSON.parse(storedAuthUser);
-          const userRole = parsedUser.role;
-          storedSessionToken = RoleBasedStorage.getItem('sessionToken', userRole);
-        } catch (error) {
-          console.error('Failed to parse stored user:', error);
-          // Fall back to checking without role
-          storedSessionToken = RoleBasedStorage.getItem('sessionToken');
-        }
-      } else {
-        // No stored user, try reading session token without role
-        storedSessionToken = RoleBasedStorage.getItem('sessionToken');
+      if (sessionPresent && !(await authService.validateStoredSession())) {
+        // SECURITY (bug-sweep H2): the server explicitly revoked/rejected this
+        // session. Drop it so nothing below restores an authenticated UI from
+        // stale local state. When the server is unreachable the session is kept
+        // and the 2-minute heartbeat re-validates once connectivity returns.
+        sessionPresent = false;
       }
 
-      setSessionToken(storedSessionToken);
       let currentUser = null;
 
-      if (storedSessionToken) {
-        // PERFORMANCE FIX: Trust the localStorage session and let heartbeat mechanism validate it
-        // This eliminates the excessive /auth/validate-session calls on every page load/render
-        // The session heartbeat (every 2 minutes) will detect invalid sessions and trigger logout
+      if (sessionPresent) {
+        // The stored session was just validated against the server above (one
+        // call per auth-state check). The session heartbeat (every 2 minutes)
+        // continues to re-validate it and triggers logout on revocation.
         try {
           // Get current user from localStorage/Cognito
           currentUser = await authService.getCurrentAuthUser();
@@ -195,7 +187,6 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
               if (timeSinceAuth > maxAge) {
                 console.log('🔒 User session too old, forcing re-authentication with MFA');
                 RoleBasedStorage.removeItem('sessionToken');
-                setSessionToken(null);
                 RoleBasedStorage.removeItem('user');
                 RoleBasedStorage.removeItem('authUser');
                 RoleBasedStorage.removeItem('authTimestamp');
@@ -210,7 +201,6 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
           console.warn('EnhancedAuthContext: Failed to get current user:', error);
           // Clear invalid session data
           RoleBasedStorage.removeItem('sessionToken');
-          setSessionToken(null);
           RoleBasedStorage.removeItem('user');
           RoleBasedStorage.removeItem('authUser');
           RoleBasedStorage.removeItem('authTimestamp');
@@ -389,11 +379,12 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
       const { apiService } = await import('../services/apiService');
       apiService.setUnauthorizedHandler(() => {
         console.log('🔐 API service detected unauthorized response');
-        // Only show timeout dialog if user was actually logged in
+        // Only show timeout dialog if user was actually logged in. The session
+        // token lives only in the HttpOnly cookie, so a stored user profile
+        // is the logged-in signal (bug-sweep H1).
         const currentUser = RoleBasedStorage.getItem('authUser');
-        const sessionToken = RoleBasedStorage.getItem('sessionToken');
 
-        if (currentUser && sessionToken) {
+        if (currentUser) {
           console.log('🔐 User was logged in - showing timeout dialog');
           handleTimeout().catch(error => console.error('Error in handleTimeout:', error));
         } else {
@@ -482,10 +473,6 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
       RoleBasedStorage.setItem('authUser', JSON.stringify(user));
       RoleBasedStorage.setItem('authTimestamp', Date.now().toString());
       console.log('💾 [Sign In] Stored authUser and authTimestamp in localStorage');
-
-      // Update sessionToken from localStorage after successful sign in
-      const newSessionToken = RoleBasedStorage.getItem('sessionToken', user.role);
-      setSessionToken(newSessionToken);
 
       return user;
     } catch (error) {
@@ -595,7 +582,6 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
 
       // Immediately clear React state
       setUser(null);
-      setSessionToken(null);
       sessionManager.endSession();
       setIsSessionActive(false);
       setSessionConfig(null);
@@ -710,10 +696,6 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
       RoleBasedStorage.setItem('authTimestamp', Date.now().toString());
       console.log('💾 [Admin MFA] Stored authUser and authTimestamp in localStorage');
 
-      // Update sessionToken from localStorage after successful MFA
-      const newSessionToken = RoleBasedStorage.getItem('sessionToken');
-      setSessionToken(newSessionToken);
-
       // Initialize session management after successful MFA
       const defaultConfig: SessionConfig = {
         timeout: 15, // 15 minutes default
@@ -795,12 +777,6 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
       RoleBasedStorage.setItem('mfaVerified', 'true');
       console.log('⚡ MFA verification flag set for faster future page loads');
 
-      // Update sessionToken from localStorage after successful MFA
-      const storedToken = RoleBasedStorage.getItem('sessionToken');
-      if (storedToken) {
-        setSessionToken(storedToken);
-      }
-
       // Initialize session management for the client
       const defaultConfig: SessionConfig = {
         timeout: 15 * 60 * 1000, // 15 minutes
@@ -846,7 +822,9 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
   };
 
   // Set user from trusted device authentication - bypasses MFA requirement
-  const setUserFromTrustedDevice = async (userData: AuthUser, sessionToken?: string): Promise<void> => {
+  // The session cookie is set by the server on the trusted-device login
+  // response — no token is passed or stored here (bug-sweep H1).
+  const setUserFromTrustedDevice = async (userData: AuthUser): Promise<void> => {
     return new Promise((resolve, reject) => {
       try {
         console.log('🔄 [Trusted Device] Setting user directly from trusted device authentication');
@@ -859,25 +837,6 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
         // PERFORMANCE OPTIMIZATION: Mark MFA as verified for this session since trusted device bypassed it
         RoleBasedStorage.setItem('mfaVerified', 'true');
         console.log('⚡ MFA verification flag set for trusted device authentication');
-
-        // Update sessionToken if provided
-        // CRITICAL: Store in localStorage first (synchronous), then update React state
-        if (sessionToken) {
-          console.log('🔐 [Trusted Device] Storing session token (length:', sessionToken.length, ')');
-          RoleBasedStorage.setItem('sessionToken', sessionToken);
-          setSessionToken(sessionToken);
-          console.log('🔐 [Trusted Device] Session token stored in localStorage and state updated');
-        } else {
-          console.warn('⚠️ [Trusted Device] No session token provided!');
-          // Check if there's already a token in localStorage
-          const existingToken = RoleBasedStorage.getItem('sessionToken');
-          if (existingToken) {
-            setSessionToken(existingToken);
-            console.log('🔐 [Trusted Device] Using existing session token from localStorage');
-          } else {
-            console.error('❌ [Trusted Device] No session token available - this will cause authentication to fail');
-          }
-        }
 
         // Initialize session management after trusted device authentication
         const defaultConfig: SessionConfig = {
@@ -951,6 +910,14 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
 
           setIsSessionActive(true);
 
+          // Refresh the CSRF token for the new authenticated session. A cached
+          // token (if any) was minted for a previous session identifier, and
+          // raw-fetch mutations do not retry on 403 (bug-sweep H1 review).
+          const { apiService } = await import('../services/apiService');
+          await apiService.refreshCsrfToken().catch((error) => {
+            console.warn('⚠️ [Trusted Device] CSRF refresh failed, mutations will retry on 403:', error);
+          });
+
           // Set user state - this triggers React re-render
           // We resolve the promise after setting state to ensure caller waits for state update
           setUser(userData);
@@ -1012,7 +979,6 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
     isSessionActive,
     sessionWarning,
     updateSessionWarningTime,
-    sessionToken
   };
 
   // Add error boundary behavior

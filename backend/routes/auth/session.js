@@ -277,7 +277,6 @@ router.post('/login', async (req, res) => {
       message: 'Login successful',
       user: userData,
       session: {
-        sessionToken: session.sessionToken,
         expiresAt: session.expiresAt
       }
     });
@@ -725,7 +724,7 @@ router.post('/admin-login-mfa', employeeLoginLimiter, async (req, res) => {
             timeFormatPreference: user.time_format_preference || '12h'
           };
 
-          logger.debug(`✅ Session created for trusted device login: ${sessionData.sessionToken.substring(0, 20)}...`);
+          logger.debug('✅ Session created for trusted device login');
 
           return res.json({
             success: true,
@@ -734,7 +733,6 @@ router.post('/admin-login-mfa', employeeLoginLimiter, async (req, res) => {
             message: 'Login successful with trusted device',
             user: userData,
             session: {
-              sessionToken: sessionData.sessionToken,
               expiresAt: sessionData.expiresAt
             }
           });

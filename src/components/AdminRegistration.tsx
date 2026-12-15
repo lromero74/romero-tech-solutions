@@ -213,11 +213,7 @@ const AdminRegistration: React.FC<AdminRegistrationProps> = ({ onSuccess, curren
                   console.log('📥 Received trusted device login response:', {
                     success: trustedLoginResult.success,
                     hasUser: !!trustedLoginResult.user,
-                    userEmail: trustedLoginResult.user?.email,
-                    hasSession: !!trustedLoginResult.session,
-                    hasSessionToken: !!trustedLoginResult.session?.sessionToken,
-                    sessionTokenLength: trustedLoginResult.session?.sessionToken?.length,
-                    sessionKeys: trustedLoginResult.session ? Object.keys(trustedLoginResult.session) : []
+                    userEmail: trustedLoginResult.user?.email
                   });
 
                   if (trustedLoginResult.success && trustedLoginResult.user) {
@@ -226,10 +222,9 @@ const AdminRegistration: React.FC<AdminRegistrationProps> = ({ onSuccess, curren
 
                     // Use the new setUserFromTrustedDevice method to directly update the user context
                     console.log('🔄 Calling setUserFromTrustedDevice() with:', {
-                      user: trustedLoginResult.user.email,
-                      sessionToken: trustedLoginResult.session?.sessionToken?.substring(0, 20) + '...'
+                      user: trustedLoginResult.user.email
                     });
-                    await setUserFromTrustedDevice(trustedLoginResult.user, trustedLoginResult.session?.sessionToken);
+                    await setUserFromTrustedDevice(trustedLoginResult.user);
                     console.log('✅ setUserFromTrustedDevice() completed');
 
                     console.log('🔄 Calling onSuccess() to redirect to dashboard...');

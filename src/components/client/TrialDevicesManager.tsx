@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { HardDrive, Trash2, AlertCircle, CheckCircle, Loader, Activity, Settings, Pause, Play } from 'lucide-react';
-import { RoleBasedStorage } from '../../utils/roleBasedStorage';
+
 import { startSubscriptionUpgrade } from '../../services/subscriptionService';
 import { AuthUser } from '../../types/database';
 import apiService from '../../services/apiService';
@@ -68,13 +68,12 @@ const TrialDevicesManager: React.FC<TrialDevicesManagerProps> = ({ authUser, onD
       if (!silent) setLoading(true);
       setError(null);
 
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
       const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
+      // Authenticates via the HttpOnly session cookie (bug-sweep H1).
       const response = await fetch(`${apiBaseUrl}/agents`, {
         method: 'GET',
         headers: {
-          'Authorization': `Bearer ${sessionToken}`,
           'Content-Type': 'application/json'
         },
         credentials: 'include'
@@ -130,11 +129,9 @@ const TrialDevicesManager: React.FC<TrialDevicesManagerProps> = ({ authUser, onD
     setUpgrading(true);
     setUpgradeError(null);
     try {
-      const sessionToken = RoleBasedStorage.getItem('sessionToken');
       const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
       await startSubscriptionUpgrade({
         apiBaseUrl,
-        sessionToken: sessionToken || '',
         targetTier: 'subscribed',
       });
     } catch (err) {

@@ -2,7 +2,6 @@ import React, { createContext, useContext, useState, useEffect, useRef, ReactNod
 import { adminService } from '../services/adminService';
 import { websocketService } from '../services/websocketService';
 import { useEnhancedAuth } from './EnhancedAuthContext';
-import { RoleBasedStorage } from '../utils/roleBasedStorage';
 import { Role } from '../types/database';
 import { Permission, permissionService } from '../services/permissionService';
 import apiService from '../services/apiService';
@@ -407,8 +406,9 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
     console.log('🔔 AdminDataContext: serviceRequests array changed, count:', serviceRequests.length);
   }, [serviceRequests]);
 
-  // Get session token for WebSocket authentication
-  const { sessionToken } = useEnhancedAuth();
+  // Authenticated user drives data fetch + WebSocket lifecycle. Session auth
+  // itself travels in the HttpOnly cookie (bug-sweep H1).
+  const { user } = useEnhancedAuth();
 
   // Helper function to enhance clients with service location addresses
   const enhanceClientsWithAddresses = (
@@ -854,19 +854,8 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
   };
 
   const refreshOnlineStatus = async () => {
-    // Don't make API calls if no session token
-    // Try localStorage as fallback if context value is not yet available (timing issue after login)
-    const activeSessionToken = sessionToken || RoleBasedStorage.getItem('sessionToken');
-
-    if (!activeSessionToken) {
-      console.log('🔐 No session token (context or localStorage) - skipping online status refresh');
-      return;
-    }
-
-    if (!sessionToken && activeSessionToken) {
-      console.log('🔐 Using session token from localStorage (context not yet updated)');
-    }
-
+    // Cookie session authenticates the request; 401s are handled by the
+    // shared unauthorized flow (bug-sweep H1).
     try {
       // Only refresh login status without full data reload
       const data = await adminService.getEmployeesWithLoginStatus();
@@ -895,12 +884,7 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
   };
 
   const refreshAllData = async () => {
-    // Don't make API calls if no session token
-    if (!sessionToken) {
-      console.log('🔐 No session token - skipping data refresh');
-      return;
-    }
-
+    // Cookie session authenticates the requests (bug-sweep H1).
     setLoading(true);
     setError(null);
 
@@ -1049,38 +1033,38 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
     }
   }, [businesses, serviceLocations]);
 
-  // Initial data fetch - only if session token exists
+  // Initial data fetch once the user is authenticated
+  const authenticatedUserId = user?.id;
   useEffect(() => {
-    if (sessionToken) {
+    if (authenticatedUserId) {
       refreshAllData();
     }
-  }, [sessionToken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authenticatedUserId]);
 
-  // Track previous sessionToken to prevent unnecessary reconnections
-  const prevSessionTokenRef = useRef<string | null>(null);
+  // Track previous user to prevent unnecessary reconnections
+  const prevUserIdRef = useRef<string | number | null>(null);
 
   // WebSocket connection for real-time employee status updates
   useEffect(() => {
-    // console.log('🔌 WebSocket useEffect triggered, sessionToken:', sessionToken ? '***EXISTS***' : 'NULL');
-
-    // 🚀 OPTIMIZATION: Skip if sessionToken hasn't actually changed
-    if (prevSessionTokenRef.current === sessionToken && sessionToken) {
-      console.log('✅ SessionToken unchanged, reusing existing WebSocket connection');
+    // 🚀 OPTIMIZATION: Skip if user hasn't actually changed
+    if (prevUserIdRef.current === authenticatedUserId && authenticatedUserId) {
+      console.log('✅ User unchanged, reusing existing WebSocket connection');
       return;
     }
 
-    if (!sessionToken) {
-      console.log('🔌 No session token available for WebSocket connection');
+    if (!authenticatedUserId) {
+      console.log('🔌 No authenticated user for WebSocket connection');
       // Disconnect if we had a previous connection
-      if (prevSessionTokenRef.current) {
+      if (prevUserIdRef.current) {
         websocketService.disconnect();
       }
-      prevSessionTokenRef.current = null;
+      prevUserIdRef.current = null;
       return;
     }
 
-    // Update ref with new sessionToken
-    prevSessionTokenRef.current = sessionToken;
+    // Update ref with new user
+    prevUserIdRef.current = authenticatedUserId;
 
     const initializeWebSocket = async () => {
       try {
@@ -1107,8 +1091,8 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
         await websocketService.connect(websocketUrl);
 
         // Authenticate as admin
-        // console.log('🔐 Attempting WebSocket authentication with session token:', sessionToken ? 'PRESENT' : 'MISSING');
-        websocketService.authenticateAdmin(sessionToken);
+        // Server resolves the session from the handshake cookie (bug-sweep H1).
+        websocketService.authenticateAdmin();
 
         // Set up event handlers
         websocketService.onEmployeeStatusChange((update) => {
@@ -1435,11 +1419,11 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
 
     // Cleanup - Note: websocketService is now smart about not disconnecting if connection is reused
     return () => {
-      // Only cleanup runs when component unmounts or sessionToken actually changes
+      // Only cleanup runs when component unmounts or the user actually changes
       // The websocketService will handle keeping connections alive when appropriate
       console.log('🧹 WebSocket cleanup function called (may not disconnect if connection reused)');
     };
-  }, [sessionToken]);
+  }, [authenticatedUserId]);
 
   const value: AdminDataContextType = {
     // Data

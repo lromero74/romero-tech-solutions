@@ -117,7 +117,7 @@ const ClientSetupInvite: React.FC<ClientSetupInviteProps> = ({ onSuccess }) => {
       const result = await authService.claimSetupInvite(token, newPassword.slice(0, 256));
       setClaimed(true);
       const user = result.user as Parameters<typeof setUserFromTrustedDevice>[0];
-      await setUserFromTrustedDevice(user, result.session?.sessionToken);
+      await setUserFromTrustedDevice(user);
       // Hand off immediately: the auth state flip above already mounts the
       // dashboard, so any delay just shows a half-initialised page.
       onSuccess();

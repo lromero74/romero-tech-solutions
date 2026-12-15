@@ -4,7 +4,6 @@
  */
 
 import { logger } from '../utils/logger';
-import { RoleBasedStorage } from '../utils/roleBasedStorage';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
@@ -240,18 +239,13 @@ class PushNotificationService {
    * Send subscription to server
    */
   async sendSubscriptionToServer(subscription: PushSubscription): Promise<void> {
-    // Get session token
-    const sessionToken = await this.getSessionToken();
-
-    if (!sessionToken) {
-      throw new Error('No session token found. Please log in.');
-    }
-
+    // Cookie sessions authenticate via the cookie; Amplify callers attach
+    // their Cognito JWT. The server rejects unauthenticated calls (bug-sweep H1).
     const response = await fetch(`${API_BASE_URL}/push/subscribe`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${sessionToken}`
+        ...(await this.amplifyAuthHeader())
       },
       credentials: 'include',
       body: JSON.stringify({
@@ -283,27 +277,22 @@ class PushNotificationService {
       // Unsubscribe from push manager
       await this.subscription.unsubscribe();
 
-      // Get session token
-      const sessionToken = await this.getSessionToken();
-
-      // Notify server
-      if (sessionToken) {
-        try {
-          await fetch(`${API_BASE_URL}/push/unsubscribe`, {
-            method: 'DELETE',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${sessionToken}`
-            },
-            credentials: 'include',
-            body: JSON.stringify({
-              endpoint: this.subscription.endpoint
-            })
-          });
-          logger.debug('Unsubscribed from push notifications');
-        } catch (error) {
-          console.error('Failed to notify server of unsubscription:', error);
-        }
+      // Notify server (cookie or Amplify auth; no stored token, bug-sweep H1)
+      try {
+        await fetch(`${API_BASE_URL}/push/unsubscribe`, {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(await this.amplifyAuthHeader())
+          },
+          credentials: 'include',
+          body: JSON.stringify({
+            endpoint: this.subscription.endpoint
+          })
+        });
+        logger.debug('Unsubscribed from push notifications');
+      } catch (error) {
+        console.error('Failed to notify server of unsubscription:', error);
       }
 
       this.subscription = null;
@@ -328,72 +317,43 @@ class PushNotificationService {
   }
 
   /**
-   * Get session token from AWS Amplify or localStorage
+   * Get the AWS Amplify Cognito token for employee logins, if present.
+   * Traditional (password) sessions authenticate via the HttpOnly session
+   * cookie and need no header — nothing is read from web storage
+   * (bug-sweep H1).
    */
-  private async getSessionToken(): Promise<string | null> {
-    logger.debug('🔍 Getting session token...');
-
-    // Check for AWS Amplify authentication (employee login)
+  private async getAmplifyToken(): Promise<string | null> {
     try {
-      logger.debug('📱 Attempting to get AWS Amplify session...');
       const { fetchAuthSession } = await import('aws-amplify/auth');
       const session = await fetchAuthSession();
-      logger.debug('📱 AWS Amplify session:', session);
 
       if (session?.tokens?.idToken) {
-        logger.debug('✅ Found AWS Amplify idToken');
         return session.tokens.idToken.toString();
       } else if (session?.tokens?.accessToken) {
-        logger.debug('✅ Found AWS Amplify accessToken (using as fallback)');
         return session.tokens.accessToken.toString();
-      } else {
-        logger.debug('❌ AWS Amplify session exists but no tokens found');
       }
     } catch (e) {
       logger.debug('❌ AWS Amplify error:', e);
     }
-
-    // Fallback to traditional session tokens
-    // Check role-based session tokens (RoleBasedStorage pattern)
-    // Page context wins: client pages may only use the client token, staff pages never the client one.
-    const pageContext = RoleBasedStorage.getPageContext();
-    const allRoles = ['admin', 'executive', 'employee', 'technician', 'sales', 'client'];
-    const possibleRoles = pageContext === 'client'
-      ? ['client']
-      : pageContext === 'staff' ? allRoles.filter(r => r !== 'client') : allRoles;
-    for (const role of possibleRoles) {
-      const roleToken = localStorage.getItem(`${role}_sessionToken`);
-      if (roleToken) {
-        logger.debug(`✅ Found ${role} session token`);
-        return roleToken;
-      }
-    }
-
-    // Check non-prefixed tokens
-    const plainToken = localStorage.getItem('sessionToken');
-    if (plainToken) {
-      logger.debug('✅ Found plain session token');
-      return plainToken;
-    }
-
-    logger.debug('❌ No session token found in any location');
-    logger.debug('Checked localStorage keys:', Object.keys(localStorage).filter(k => k.includes('Token')));
     return null;
+  }
+
+  /**
+   * Authorization header for Amplify (Cognito) callers only. Cookie sessions
+   * send no header — the cookie authenticates them.
+   */
+  private async amplifyAuthHeader(): Promise<Record<string, string>> {
+    const amplifyToken = await this.getAmplifyToken();
+    return amplifyToken ? { 'Authorization': `Bearer ${amplifyToken}` } : {};
   }
 
   /**
    * Get notification preferences
    */
   async getPreferences(): Promise<any> {
-    const sessionToken = await this.getSessionToken();
-
-    if (!sessionToken) {
-      throw new Error('No session token found');
-    }
-
     const response = await fetch(`${API_BASE_URL}/push/preferences`, {
       headers: {
-        'Authorization': `Bearer ${sessionToken}`
+        ...(await this.amplifyAuthHeader())
       },
       credentials: 'include'
     });
@@ -409,17 +369,11 @@ class PushNotificationService {
    * Update notification preferences
    */
   async updatePreferences(preferences: any): Promise<void> {
-    const sessionToken = await this.getSessionToken();
-
-    if (!sessionToken) {
-      throw new Error('No session token found');
-    }
-
     const response = await fetch(`${API_BASE_URL}/push/preferences`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${sessionToken}`
+        ...(await this.amplifyAuthHeader())
       },
       credentials: 'include',
       body: JSON.stringify(preferences)
@@ -435,20 +389,13 @@ class PushNotificationService {
    */
   async sendTestNotification(): Promise<void> {
     logger.debug('📮 Sending test notification...');
-    const sessionToken = await this.getSessionToken();
-
-    if (!sessionToken) {
-      console.error('❌ Cannot send test notification: No session token found');
-      throw new Error('No session token found. Please log in.');
-    }
 
     logger.debug('📤 Sending request to:', `${API_BASE_URL}/push/test`);
-    logger.debug('🔑 Using token:', sessionToken.substring(0, 20) + '...');
 
     const response = await fetch(`${API_BASE_URL}/push/test`, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${sessionToken}`
+        ...(await this.amplifyAuthHeader())
       },
       credentials: 'include'
     });

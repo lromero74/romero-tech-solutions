@@ -170,8 +170,6 @@ export class AuthService {
       console.log('📥 signIn response data:', {
         hasUser: !!data.user,
         hasSession: !!data.session,
-        hasSessionToken: !!data.session?.sessionToken,
-        sessionTokenLength: data.session?.sessionToken?.length,
         userEmail: data.user?.email,
         userRole: data.user?.role
       });
@@ -194,23 +192,12 @@ export class AuthService {
         }
       });
 
-      // Store authentication state and session token in localStorage for persistence
+      // Store non-secret authentication state in localStorage for persistence.
+      // The session token itself is never stored in JS-readable storage: it
+      // travels in the HttpOnly `sessionToken` cookie set by the server
+      // (bug-sweep H1).
       this.setStorageItem('authUser', JSON.stringify(authUser), authUser.role);
       this.setStorageItem('authTimestamp', Date.now().toString(), authUser.role);
-
-      console.log('🔍 Checking for session token:', {
-        hasSession: !!data.session,
-        hasSessionToken: !!data.session?.sessionToken,
-        sessionToken: data.session?.sessionToken?.substring(0, 20) + '...'
-      });
-
-      if (data.session && data.session.sessionToken) {
-        console.log('💾 Storing session token in localStorage');
-        this.setStorageItem('sessionToken', data.session.sessionToken, authUser.role);
-        console.log('✅ Session token stored successfully');
-      } else {
-        console.warn('⚠️ No session token in response data!');
-      }
 
       // CRITICAL: Refresh CSRF token after authentication (non-MFA flow)
       // The token generated before login used a different session identifier
@@ -304,12 +291,10 @@ export class AuthService {
         }
       });
 
-      // Store authentication state and session token in localStorage for persistence
+      // Store non-secret authentication state in localStorage. The session
+      // token itself lives only in the HttpOnly cookie (bug-sweep H1).
       this.setStorageItem('authUser', JSON.stringify(authUser), authUser.role);
       this.setStorageItem('authTimestamp', Date.now().toString(), authUser.role);
-      if (data.session && data.session.sessionToken) {
-        this.setStorageItem('sessionToken', data.session.sessionToken, authUser.role);
-      }
 
       // CRITICAL: Refresh CSRF token after authentication
       // The token generated before login used a different session identifier
@@ -376,12 +361,10 @@ export class AuthService {
         }
       });
 
-      // Store authentication state and session token in localStorage for persistence
+      // Store non-secret authentication state in localStorage. The session
+      // token itself lives only in the HttpOnly cookie (bug-sweep H1).
       this.setStorageItem('authUser', JSON.stringify(authUser), authUser.role);
       this.setStorageItem('authTimestamp', Date.now().toString(), authUser.role);
-      if (data.session && data.session.sessionToken) {
-        this.setStorageItem('sessionToken', data.session.sessionToken, authUser.role);
-      }
 
       // CRITICAL: Refresh CSRF token after authentication
       // The token generated before login used a different session identifier
@@ -412,13 +395,11 @@ export class AuthService {
         }
       }
 
-      // Get session token for backend logout
-      const sessionToken = this.getStorageItem('sessionToken', currentRole);
-
-      // Call backend logout if we have a session token
-      if (sessionToken) {
+      // End the backend session via the HttpOnly session cookie (bug-sweep H1:
+      // no token is kept in JS-readable storage, so none is sent in the body).
+      if (storedUser) {
         try {
-          await apiService.post('/auth/logout', { sessionToken });
+          await apiService.post('/auth/logout', {});
         } catch (error) {
           console.warn('Failed to logout from backend:', error);
         }
@@ -491,6 +472,40 @@ export class AuthService {
         }
       }
       return null;
+    }
+  }
+
+  // Validate the stored session against the server before trusting it.
+  // Returns true when the server honors the session. Returns false (and
+  // clears local session state) only on an explicit server rejection
+  // (401/403), so a revoked server session can never render as
+  // authenticated. When the server is unreachable or errors transiently,
+  // local state is kept and the session heartbeat re-checks on its next tick.
+  async validateStoredSession(): Promise<boolean> {
+    try {
+      await apiService.get('/auth/validate-session');
+      return true;
+    } catch (error) {
+      const status = (error as { status?: number })?.status;
+      if (status === 401 || status === 403) {
+        // Resolve the role BEFORE clearing: role resolution itself reads the
+        // stored authUser we are about to remove.
+        let role: UserRole | string | undefined;
+        try {
+          const stored = this.getStorageItem('authUser');
+          if (stored) role = (JSON.parse(stored) as AuthUser).role;
+        } catch {
+          role = undefined;
+        }
+        if (role) this.clearRoleStorage(role);
+        // Also clear unscoped copies (mirrors the manual clear blocks in
+        // EnhancedAuthContext.checkAuthState).
+        ['sessionToken', 'user', 'authUser', 'authTimestamp', 'mfaVerified'].forEach((key) =>
+          this.removeStorageItem(key)
+        );
+        return false;
+      }
+      return true;
     }
   }
 
@@ -650,35 +665,16 @@ export class AuthService {
     }
   }
 
-  // Change password for authenticated user
+  // Change password for authenticated user. Authenticates via the HttpOnly
+  // session cookie; apiService attaches the CSRF token (bug-sweep H1).
   async changePassword(currentPassword: string, newPassword: string): Promise<{ success: boolean; message?: string }> {
     try {
       console.log('🔐 Changing password for authenticated user');
 
-      // Get session token from localStorage (role-based)
-      const sessionToken = this.getStorageItem('sessionToken');
-      if (!sessionToken) {
-        throw new Error('No active session found. Please log in again.');
-      }
-
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/auth/change-password`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${sessionToken}`
-        },
-        body: JSON.stringify({
-          currentPassword,
-          newPassword
-        })
+      const data = await apiService.post<{ success: boolean; message?: string }>('/auth/change-password', {
+        currentPassword,
+        newPassword
       });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Password change failed');
-      }
-
-      const data = await response.json();
       console.log('✅ Password changed successfully');
 
       return data;
@@ -714,11 +710,6 @@ export class AuthService {
     // Import apiService dynamically to avoid circular dependencies
     const { apiService } = await import('./apiService');
     return apiService.extendSession();
-  }
-
-  // Get stored session token
-  getToken(): string | null {
-    return this.getStorageItem('sessionToken');
   }
 
   // Session heartbeat (for periodic activity sync)

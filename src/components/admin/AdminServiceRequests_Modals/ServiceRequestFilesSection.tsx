@@ -265,13 +265,10 @@ const ServiceRequestFilesSection: React.FC<ServiceRequestFilesSectionProps> = ({
                       }
 
                       try {
-                        const sessionToken = localStorage.getItem('sessionToken');
+                        // Cookie session authenticates (bug-sweep H1).
                         const headers: HeadersInit = {
                           'Accept': 'application/octet-stream'
                         };
-                        if (sessionToken) {
-                          headers['Authorization'] = `Bearer ${sessionToken}`;
-                        }
 
                         const response = await fetch(
                           `${apiBaseUrl}/admin/client-files/businesses/${businessId}/files/${file.id}/download`,

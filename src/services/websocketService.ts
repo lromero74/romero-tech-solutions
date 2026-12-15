@@ -216,7 +216,11 @@ class WebSocketService {
           reconnection: true,
           reconnectionAttempts: this.maxReconnectAttempts,
           reconnectionDelay: this.reconnectInterval,
-          timeout: 10000
+          timeout: 10000,
+          // Send the HttpOnly session cookie on the handshake (polling
+          // transport) so the server can authenticate cookie-only clients
+          // (bug-sweep H1).
+          withCredentials: true
         });
 
         this.socket.on('connect', () => {
@@ -359,24 +363,26 @@ class WebSocketService {
     });
   }
 
-  authenticateAdmin(sessionToken: string): void {
+  authenticateAdmin(): void {
     if (!this.socket || !this.isConnected) {
       console.error('❌ Cannot authenticate: WebSocket not connected');
       return;
     }
 
-    // console.log('🔐 Authenticating admin WebSocket connection...');
-    this.socket.emit('admin-authenticate', { sessionToken });
+    // The server resolves the session from the HttpOnly cookie on the
+    // handshake — no token payload (bug-sweep H1). A payload token remains
+    // accepted server-side for backwards compatibility.
+    this.socket.emit('admin-authenticate', {});
   }
 
-  authenticateClient(sessionToken: string): void {
+  authenticateClient(): void {
     if (!this.socket || !this.isConnected) {
       console.error('❌ Cannot authenticate: WebSocket not connected');
       return;
     }
 
     console.log('🔐 Authenticating client WebSocket connection...');
-    this.socket.emit('client-authenticate', { sessionToken });
+    this.socket.emit('client-authenticate', {});
   }
 
   disconnect(): void {

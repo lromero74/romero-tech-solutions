@@ -96,7 +96,6 @@ interface User {
 }
 
 interface SessionData {
-  token: string;
   expiresAt: string;
 }
 
@@ -303,19 +302,18 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
         // First try to get from existing auth system
         console.log('🔍 [ClientDashboard] Attempting to load auth data from storage...');
         const authUserData = RoleBasedStorage.getItem('authUser');
-        const sessionToken = RoleBasedStorage.getItem('sessionToken');
-        console.log('🔍 [ClientDashboard] Auth data found:', { hasAuthUser: !!authUserData, hasSessionToken: !!sessionToken });
+        console.log('🔍 [ClientDashboard] Auth data found:', { hasAuthUser: !!authUserData });
 
-        if (authUserData && sessionToken) {
+        if (authUserData) {
           const authUser = JSON.parse(authUserData);
           if (authUser.role === 'client') {
             try {
-              // Fetch real business data from API with timeout and retry
+              // Fetch real business data from API with timeout and retry.
+              // Cookie session authenticates (bug-sweep H1).
               const businessResponse = await Promise.race([
                 fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/profile/business`, {
                   method: 'GET',
                   headers: {
-                    'Authorization': `Bearer ${sessionToken}`,
                     'Content-Type': 'application/json'
                   },
                   credentials: 'include'
@@ -333,7 +331,6 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
                   fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/profile`, {
                     method: 'GET',
                     headers: {
-                      'Authorization': `Bearer ${sessionToken}`,
                       'Content-Type': 'application/json'
                     },
                     credentials: 'include'
@@ -370,7 +367,6 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
                     accessibleLocations: businessData.data.accessibleLocations
                   },
                   session: {
-                    token: sessionToken,
                     expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
                   }
                 };
@@ -413,10 +409,9 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
         setTimeout(() => {
           // Re-check storage one more time before redirecting
           const authUserCheck = RoleBasedStorage.getItem('authUser');
-          const sessionTokenCheck = RoleBasedStorage.getItem('sessionToken');
           const savedClientCheck = sessionStorage.getItem('clientData');
 
-          if (!authUserCheck || !sessionTokenCheck || (!savedClientCheck && !clientData)) {
+          if (!authUserCheck || (!savedClientCheck && !clientData)) {
             console.log('No client data found after extended wait, redirecting to login');
             setLoading(false);
             if (onNavigate) onNavigate('clogin');
@@ -428,9 +423,8 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) => {
         // Don't immediately redirect on general errors, let auth context handle it
         setTimeout(() => {
           const authUserCheck = RoleBasedStorage.getItem('authUser');
-          const sessionTokenCheck = RoleBasedStorage.getItem('sessionToken');
 
-          if (!authUserCheck || !sessionTokenCheck) {
+          if (!authUserCheck) {
             console.log('Error in client data loading, redirecting to login');
             setLoading(false);
             if (onNavigate) onNavigate('clogin');
