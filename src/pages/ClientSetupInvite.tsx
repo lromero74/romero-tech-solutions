@@ -8,6 +8,7 @@ import {
   evaluatePasswordStrength,
   PasswordComplexityRequirements
 } from '../types/passwordComplexity';
+import { consumeSingleUseToken } from '../utils/singleUseToken';
 
 interface ClientSetupInviteProps {
   onSuccess: () => void;
@@ -34,8 +35,9 @@ const ClientSetupInvite: React.FC<ClientSetupInviteProps> = ({ onSuccess }) => {
   const { t } = useLanguage();
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const raw = (params.get('token') || '').trim().slice(0, 4096);
+    // Read once and strip from the URL immediately; the in-memory copy is
+    // used for verification and claiming below.
+    const raw = (consumeSingleUseToken() || '').trim().slice(0, 4096);
     if (!raw) {
       setVerifyState('error');
       setVerifyError(t('setupInvite.missingToken'));

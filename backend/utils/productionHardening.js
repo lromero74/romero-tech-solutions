@@ -20,7 +20,10 @@ const REQUIRED_ENV_VARS = {
     'CORS_ORIGINS',
     'AWS_ACCESS_KEY_ID',
     'AWS_SECRET_ACCESS_KEY',
-    'AWS_REGION'
+    'AWS_REGION',
+    // Pass-2 sweep: without this, server.js silently mints CSRF tokens under
+    // a publicly known HMAC secret.
+    'CSRF_SECRET'
   ],
   development: [
     'NODE_ENV',
@@ -36,7 +39,8 @@ const SECURITY_REQUIREMENTS = {
   production: {
     JWT_SECRET: { minLength: 64 },
     DB_PASSWORD: { minLength: 12 },
-    SESSION_SECRET: { minLength: 32 }
+    SESSION_SECRET: { minLength: 32 },
+    CSRF_SECRET: { minLength: 32 }
   },
   development: {
     JWT_SECRET: { minLength: 32 }
@@ -312,6 +316,43 @@ export const secureErrorHandler = (error, req, res, next) => {
 };
 
 /**
+ * Columns the running code reads unconditionally. When any are absent
+ * (migration not yet applied), routes 500 instead of degrading — so boot
+ * refuses with the exact migration file named. Add an entry here whenever
+ * a new migration adds a column that code reads without a fallback.
+ */
+export const REQUIRED_SCHEMA_COLUMNS = [
+  { table: 'agent_metrics', column: 'patch_scan_ok', migration: '118_patch_scan_state.sql' },
+  { table: 'agent_metrics', column: 'patch_scan_at', migration: '118_patch_scan_state.sql' },
+  { table: 'trial_email_verifications', column: 'failed_attempts', migration: '117_trial_verification_attempts.sql' },
+];
+
+export const validateRequiredSchema = async (queryFn = query) => {
+  const errors = [];
+  const warnings = [];
+  for (const { table, column, migration } of REQUIRED_SCHEMA_COLUMNS) {
+    let rows;
+    try {
+      const result = await queryFn(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_name = $1 AND column_name = $2`,
+        [table, column]
+      );
+      rows = result?.rows ?? [];
+    } catch (error) {
+      // DB unreachable is tolerated elsewhere at boot (warn-and-continue);
+      // don't turn a transient outage into a boot refusal.
+      warnings.push(`Could not verify schema (${table}.${column}): ${error.message}`);
+      return { valid: true, errors, warnings };
+    }
+    if (rows.length === 0) {
+      errors.push(`Missing column ${table}.${column} — apply backend/migrations/${migration} before starting this build`);
+    }
+  }
+  return { valid: errors.length === 0, errors, warnings };
+};
+
+/**
  * Startup security validation and reporting
  * @returns {Promise<object>} - Complete security validation report
  */
@@ -336,8 +377,24 @@ export const performStartupSecurityCheck = async () => {
     results.checks.environment.errors.forEach(error => console.log(`   - ${error}`));
   }
 
+  // Required schema columns (migrations the running code depends on)
+  console.log('\n2b. Required Schema...');
+  try {
+    results.checks.schema = await validateRequiredSchema();
+
+    if (results.checks.schema.valid) {
+      console.log('✅ Required schema columns are present');
+    } else {
+      console.log('❌ Required schema columns are missing:');
+      results.checks.schema.errors.forEach(error => console.log(`   - ${error}`));
+    }
+  } catch (error) {
+    console.log('❌ Required schema check failed:', error.message);
+    results.checks.schema = { valid: false, errors: [error.message] };
+  }
+
   // Database security validation
-  console.log('\n2. Database Security...');
+  console.log('\n3. Database Security...');
   try {
     results.checks.database = await validateDatabaseSecurity();
 
@@ -385,6 +442,8 @@ export const performStartupSecurityCheck = async () => {
 export default {
   validateEnvironmentConfig,
   validateDatabaseSecurity,
+  validateRequiredSchema,
+  REQUIRED_SCHEMA_COLUMNS,
   apiVersioningMiddleware,
   secureErrorHandler,
   performStartupSecurityCheck

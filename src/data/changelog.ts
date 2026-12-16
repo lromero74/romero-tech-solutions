@@ -30,6 +30,20 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.132.0',
+    date: '2026-12-15',
+    added: [
+      '🛰️ Devices whose patch scan has not finished now show "Patch status unknown" on the dashboard and device page, instead of looking up to date.',
+    ],
+    improved: [
+      '🔒 Security and reliability improvements to sign-in, file uploads, and device trust.',
+    ],
+    fixed: [
+      '🛰️ Fixed devices briefly showing as up to date with no restart needed right after their monitoring agent restarts.',
+      '🔒 Test accounts can no longer sign in on the live site.',
+    ],
+  },
+  {
     version: '1.131.4',
     date: '2026-12-15',
     added: [],

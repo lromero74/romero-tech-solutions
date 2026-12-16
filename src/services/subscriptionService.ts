@@ -2,6 +2,7 @@
 // The backend computes the graduated monthly cost and returns a checkout
 // URL; the browser leaves for Stripe and returns to /clogin afterwards.
 import { isStripeCheckoutUrl } from '../utils/payLink';
+import { apiService } from './apiService';
 
 export type SubscriptionTier = 'subscribed' | 'enterprise';
 
@@ -25,11 +26,14 @@ export async function startSubscriptionUpgrade({
   if (additionalDevices !== undefined) {
     body.additional_devices = additionalDevices;
   }
-  // Authenticates via the HttpOnly session cookie (bug-sweep H1).
+  // Authenticates via the HttpOnly session cookie (bug-sweep H1), with the
+  // CSRF token the backend enforces on cookie-authed mutations (pass-2 High).
+  const csrfToken = await apiService.getToken();
   const response = await fetch(`${apiBaseUrl}/subscription/upgrade`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...(csrfToken ? { 'x-csrf-token': csrfToken } : {}),
     },
     credentials: 'include',
     body: JSON.stringify(body),

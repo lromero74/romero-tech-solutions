@@ -2,6 +2,7 @@ import express from 'express';
 import { logger } from '../../utils/logger.js';
 import { query } from '../../config/database.js';
 import { sessionService } from '../../services/sessionService.js';
+import { sessionCookieName, sessionCookieOptions } from '../../utils/sessionCookie.js';
 import {
   validateEmail,
   validateMfaCode as validateMfaCodeFormat,
@@ -135,16 +136,7 @@ mfaVerifyRouter.post('/verify-admin-mfa', mfaVerifyLimiter, async (req, res) => 
     // Get session timeout from database (or fallback to config)
     const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
 
-    // Set HttpOnly session cookie for enhanced security
-    const cookieOptions = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production', // HTTPS only in production
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      maxAge: sessionTimeoutMs, // Use database timeout setting
-      path: '/'
-    };
-
-    res.cookie('sessionToken', session.sessionToken, cookieOptions);
+    res.cookie(sessionCookieName(), session.sessionToken, sessionCookieOptions(sessionTimeoutMs));
 
     logger.debug(`✅ Admin login successful with MFA for: ${user.email}`);
 
@@ -253,16 +245,7 @@ mfaVerifyRouter.post('/verify-client-mfa', mfaVerifyLimiter, async (req, res) =>
     // Get session timeout from database (or fallback to config)
     const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
 
-    // Set HttpOnly session cookie for enhanced security
-    const cookieOptions = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production', // HTTPS only in production
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      maxAge: sessionTimeoutMs, // Use database timeout setting
-      path: '/'
-    };
-
-    res.cookie('sessionToken', session.sessionToken, cookieOptions);
+    res.cookie(sessionCookieName(), session.sessionToken, sessionCookieOptions(sessionTimeoutMs));
 
     // Return successful login response with session
     const userData = {
@@ -346,6 +329,15 @@ router.post('/resend-client-mfa', mfaVerifyLimiter, async (req, res) => {
 
     const user = clientResult.rows[0];
 
+    // Test accounts are development-only: refuse outright in production
+    // before any MFA code is generated, stored, or emailed.
+    if (user.is_test_account && process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        message: 'Test accounts cannot sign in on production. Contact support.'
+      });
+    }
+
     // Generate and store new MFA code
     const mfaCode = generateMfaCode();
     await storeMfaCode(user.id, user.email, mfaCode);
@@ -360,8 +352,12 @@ router.post('/resend-client-mfa', mfaVerifyLimiter, async (req, res) => {
 
     // Skip sending email for test accounts
     if (user.is_test_account) {
-      logger.debug(`🧪 TEST ACCOUNT: Skipping MFA email resend for client ${user.email}. Code: ${mfaCode}`);
-      message = `Test account - MFA code: ${mfaCode}`;
+      if (process.env.NODE_ENV === 'production') {
+        message = 'Test accounts cannot sign in on production. Contact support.';
+      } else {
+        logger.debug(`🧪 TEST ACCOUNT: Skipping MFA email resend for client ${user.email}. Code: ${mfaCode}`);
+        message = 'Test account - MFA code is in the server log.';
+      }
     } else {
       // Send MFA email with user's preferred language
       // Same recipient rule as the initial login send (shared helper)

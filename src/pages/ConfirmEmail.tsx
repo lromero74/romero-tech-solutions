@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useEnhancedAuth } from '../contexts/EnhancedAuthContext';
+import { consumeSingleUseToken } from '../utils/singleUseToken';
 import { CheckCircle, AlertCircle, ArrowRight, RefreshCw } from 'lucide-react';
 
 interface ConfirmEmailProps {
@@ -14,12 +15,14 @@ const ConfirmEmail: React.FC<ConfirmEmailProps> = ({ onSuccess }) => {
   const { confirmClientEmail, resendConfirmationEmail } = useEnhancedAuth();
 
   useEffect(() => {
+    let redirectTimer: ReturnType<typeof setTimeout> | null = null;
     const confirmEmail = async () => {
       try {
-        // Get token and email from URL params
-        const urlParams = new URLSearchParams(window.location.search);
-        const urlToken = urlParams.get('token');
-        const urlEmail = urlParams.get('email');
+        // Read once and strip from the URL immediately: the live credential
+        // must not linger in the address bar, history, or Referer headers.
+        // The email address is not secret, so it stays in the URL.
+        const urlToken = consumeSingleUseToken();
+        const urlEmail = new URLSearchParams(window.location.search).get('email');
 
         if (!urlToken || !urlEmail) {
           setStatus('error');
@@ -36,7 +39,7 @@ const ConfirmEmail: React.FC<ConfirmEmailProps> = ({ onSuccess }) => {
           setStatus('success');
           setMessage(result.message);
           // Automatically redirect to dashboard after 3 seconds
-          setTimeout(() => {
+          redirectTimer = setTimeout(() => {
             onSuccess();
           }, 3000);
         } else {
@@ -51,6 +54,10 @@ const ConfirmEmail: React.FC<ConfirmEmailProps> = ({ onSuccess }) => {
     };
 
     confirmEmail();
+    return () => {
+      // Never fire the post-confirm redirect after unmount.
+      if (redirectTimer) clearTimeout(redirectTimer);
+    };
   }, [confirmClientEmail, onSuccess]);
 
   const handleResendEmail = async () => {

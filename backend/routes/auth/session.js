@@ -3,6 +3,7 @@ import { logger } from '../../utils/logger.js';
 import bcrypt from 'bcryptjs';
 import { query } from '../../config/database.js';
 import { sessionService } from '../../services/sessionService.js';
+import { sessionCookieName, sessionCookieOptions } from '../../utils/sessionCookie.js';
 import { verifyPassword } from '../../utils/passwordUtils.js';
 import {
   validateLoginInputs,
@@ -174,6 +175,17 @@ router.post('/login', async (req, res) => {
     // Clear failed attempts on successful authentication
     clearFailedAttempts(clientIP);
 
+    // Test accounts are development-only: refuse outright in production
+    // before any MFA code is generated, stored, or emailed. The old
+    // message-only branch still minted a live code row and returned
+    // requiresMfa:true + a resend token.
+    if (user.is_test_account && process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        message: 'Test accounts cannot sign in on production. Contact support.'
+      });
+    }
+
     // Check if this user requires MFA based on system settings OR individual client MFA setting
     const systemRequiresMfa = await mfaSettingsService.requiresMfaForUser(user.user_type, user.role);
     const clientMfaEnabled = (user.user_type === 'client' && user.mfa_enabled === true);
@@ -204,10 +216,15 @@ router.post('/login', async (req, res) => {
 
           let message = 'Multi-factor authentication required. Please verify with the code sent to your email.';
 
-          // Skip sending email for test accounts
+          // Never return a live MFA code in the response body: anyone with
+          // the password would receive the second factor in-band (pass-2).
           if (user.is_test_account) {
-            logger.debug(`🧪 TEST ACCOUNT: Skipping MFA email for client ${user.email}. Code: ${mfaCode}`);
-            message = `Test account login - MFA code: ${mfaCode}`;
+            if (process.env.NODE_ENV === 'production') {
+              message = 'Test accounts cannot sign in on production. Contact support.';
+            } else {
+              logger.debug(`🧪 TEST ACCOUNT: Skipping MFA email for client ${user.email}. Code: ${mfaCode}`);
+              message = 'Test account login - MFA code is in the server log.';
+            }
           } else {
             await sendMfaEmail(resolveClientMfaRecipient(user), user.first_name, mfaCode, userLanguage, 'client');
           }
@@ -247,16 +264,7 @@ router.post('/login', async (req, res) => {
     // Get session timeout from database (or fallback to config)
     const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
 
-    // Set HttpOnly session cookie for enhanced security
-    const cookieOptions = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production', // HTTPS only in production
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      maxAge: sessionTimeoutMs, // Use database timeout setting
-      path: '/'
-    };
-
-    res.cookie('sessionToken', session.sessionToken, cookieOptions);
+    res.cookie(sessionCookieName(), session.sessionToken, sessionCookieOptions(sessionTimeoutMs));
 
     // Return successful login response with session
     const userData = {
@@ -296,7 +304,7 @@ router.post('/login', async (req, res) => {
 router.post('/logout', async (req, res) => {
   try {
     // Get session token from cookie or request body (backward compatibility)
-    const sessionToken = req.cookies?.sessionToken || req.body?.sessionToken;
+    const sessionToken = req.cookies?.[sessionCookieName()];
 
     if (!sessionToken) {
       return res.status(400).json({
@@ -308,12 +316,7 @@ router.post('/logout', async (req, res) => {
     const sessionEnded = await sessionService.endSession(sessionToken);
 
     // Clear the HttpOnly session cookie
-    res.clearCookie('sessionToken', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      path: '/'
-    });
+    res.clearCookie(sessionCookieName(), sessionCookieOptions());
 
     if (sessionEnded) {
       res.status(200).json({
@@ -342,7 +345,7 @@ router.post('/logout', async (req, res) => {
 router.get('/validate-session', async (req, res) => {
   try {
     // Check for session token in HttpOnly cookie first, then fallback to Authorization header
-    const sessionToken = req.cookies?.sessionToken || req.headers.authorization?.replace('Bearer ', '');
+    const sessionToken = req.cookies?.[sessionCookieName()] || req.headers.authorization?.replace('Bearer ', '');
 
     if (!sessionToken) {
       return res.status(401).json({
@@ -386,7 +389,7 @@ router.get('/validate-session', async (req, res) => {
 router.post('/heartbeat', async (req, res) => {
   try {
     // Check for session token in HttpOnly cookie first, then fallback to Authorization header
-    const sessionToken = req.cookies?.sessionToken || req.headers.authorization?.replace('Bearer ', '');
+    const sessionToken = req.cookies?.[sessionCookieName()] || req.headers.authorization?.replace('Bearer ', '');
 
     if (!sessionToken) {
       return res.status(401).json({
@@ -441,7 +444,7 @@ router.post('/heartbeat', async (req, res) => {
 router.post('/extend-session', async (req, res) => {
   try {
     // Check for session token in HttpOnly cookie first, then fallback to Authorization header
-    const sessionToken = req.cookies?.sessionToken || req.headers.authorization?.replace('Bearer ', '');
+    const sessionToken = req.cookies?.[sessionCookieName()] || req.headers.authorization?.replace('Bearer ', '');
 
     if (!sessionToken) {
       return res.status(401).json({
@@ -702,13 +705,7 @@ router.post('/admin-login-mfa', employeeLoginLimiter, async (req, res) => {
           const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
 
           // Set session token cookie (camelCase to match authMiddleware)
-          res.cookie('sessionToken', sessionData.sessionToken, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-            maxAge: sessionTimeoutMs,
-            path: '/'
-          });
+          res.cookie(sessionCookieName(), sessionData.sessionToken, sessionCookieOptions(sessionTimeoutMs));
 
 
           const userData = {
@@ -745,6 +742,15 @@ router.post('/admin-login-mfa', employeeLoginLimiter, async (req, res) => {
       }
     }
 
+    // Test accounts are development-only: refuse outright in production
+    // before any MFA code is generated, stored, or emailed.
+    if (user.is_test_account && process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        message: 'Test accounts cannot sign in on production. Contact support.'
+      });
+    }
+
     // Generate and store MFA code (only reached if device is NOT trusted)
     const mfaCode = generateMfaCode();
     await storeMfaCode(user.id, user.email, mfaCode, 'employee');
@@ -755,11 +761,15 @@ router.post('/admin-login-mfa', employeeLoginLimiter, async (req, res) => {
     // Send MFA via both email and SMS (skip for test accounts)
     try {
       if (user.is_test_account) {
-        logger.debug(`🧪 TEST ACCOUNT: Skipping MFA email/SMS for ${user.email}. Code: ${mfaCode}`);
-        // For test accounts, skip email/SMS but allow login to proceed
-        message = `Test account login - MFA code: ${mfaCode}`;
+        if (process.env.NODE_ENV === 'production') {
+          message = 'Test accounts cannot sign in on production. Contact support.';
+        } else {
+          logger.debug(`🧪 TEST ACCOUNT: Skipping MFA email/SMS for ${user.email}. Code: ${mfaCode}`);
+          // For test accounts, skip email/SMS but allow login to proceed
+          message = 'Test account login - MFA code is in the server log.';
+        }
       } else {
-        logger.debug(`🚀 DEBUG: About to send MFA with phone: ${user.phone}, email: ${user.email}, deliveryMethod: all`);
+        logger.debug(`🚀 DEBUG: About to send MFA via all delivery methods (recipient redacted)`);
         const deliveryResult = await sendMfaCode({
           email: user.email,
           phoneNumber: user.phone, // Use phone from employees table

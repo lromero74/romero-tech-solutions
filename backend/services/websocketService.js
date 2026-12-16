@@ -1,19 +1,22 @@
 import { Server } from 'socket.io';
 import { sessionService } from './sessionService.js';
 import { query } from '../config/database.js';
+import { sessionCookieName } from '../utils/sessionCookie.js';
 
 /**
  * Resolve the session token for a socket auth payload. Prefers an explicit
  * payload token (backwards compatibility), otherwise falls back to the
- * HttpOnly `sessionToken` cookie carried on the socket handshake — the
- * frontend no longer keeps the token in JS-readable storage, so cookie-only
- * clients authenticate without any payload.
+ * HttpOnly session cookie carried on the socket handshake — the frontend no
+ * longer keeps the token in JS-readable storage, so cookie-only clients
+ * authenticate without any payload. The name comes from sessionCookieName()
+ * (never a literal): production sets `__Host-sessionToken`.
  */
 export function resolveSocketSessionToken(data, socket) {
   if (data?.sessionToken) return data.sessionToken;
   const header = socket?.handshake?.headers?.cookie;
   if (typeof header !== 'string') return null;
-  const match = /(?:^|;\s*)sessionToken=([^;]*)/.exec(header);
+  const name = sessionCookieName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(header);
   if (!match) return null;
   try {
     return decodeURIComponent(match[1]) || null;
@@ -44,7 +47,11 @@ class WebSocketService {
           "https://main.d3s921l1b6dx60.amplifyapp.com",
           /https:\/\/.*\.amplifyapp\.com$/
         ],
-        methods: ["GET", "POST"]
+        methods: ["GET", "POST"],
+        // The frontend connects with withCredentials:true and authenticates
+        // cookie-only: without this the session cookie never arrives on the
+        // polling handshake and auth always fails (pass-2 sweep, Medium).
+        credentials: true
       }
     });
 
@@ -103,7 +110,7 @@ class WebSocketService {
           socket.userEmail = user.email;
           socket.userRole = roleResult.rows[0].name;
 
-          console.log(`🔐 Employee authenticated: ${user.email} (${roleResult.rows[0].name}) (${socket.id})`);
+          console.log(`🔐 Employee authenticated: id=${user.id} (${roleResult.rows[0].name}) (${socket.id})`);
           socket.emit('admin-authenticated', {
             message: 'Successfully authenticated',
             userId: user.id,
@@ -158,7 +165,7 @@ class WebSocketService {
           socket.userEmail = user.email;
           socket.userRole = 'client';
 
-          console.log(`🔐 Client authenticated: ${user.email} (${user.id})`);
+          console.log(`🔐 Client authenticated: id=${user.id}`);
           socket.emit('client-authenticated', {
             message: 'Successfully authenticated',
             userId: user.id,
@@ -179,7 +186,7 @@ class WebSocketService {
           this.connectedUsers.set(userId, socket.id);
           socket.userId = userId;
           socket.userEmail = email;
-          console.log(`👤 User logged in: ${email} (${userId})`);
+          console.log(`👤 User logged in: id=${userId}`);
 
           // Notify all admin clients about login status change
           this.broadcastLoginStatusChange(userId, true);
@@ -247,7 +254,7 @@ class WebSocketService {
         // Handle user logout
         if (socket.userId) {
           this.connectedUsers.delete(socket.userId);
-          console.log(`👤 User logged out: ${socket.userEmail} (${socket.userId})`);
+          console.log(`👤 User logged out: id=${socket.userId}`);
 
           // Notify all admin clients about login status change
           this.broadcastLoginStatusChange(socket.userId, false);
@@ -336,7 +343,7 @@ class WebSocketService {
         }
       });
 
-      console.log(`📡 Broadcasted login status change: ${user.email} = ${isLoggedIn}`);
+      console.log(`📡 Broadcasted login status change: id=${user.id} = ${isLoggedIn}`);
     } catch (error) {
       console.error('❌ Error broadcasting login status change:', error);
     }

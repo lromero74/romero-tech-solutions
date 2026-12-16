@@ -4,6 +4,7 @@
  */
 
 import { logger } from '../utils/logger';
+import { apiService } from './apiService';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
 
@@ -243,10 +244,7 @@ class PushNotificationService {
     // their Cognito JWT. The server rejects unauthenticated calls (bug-sweep H1).
     const response = await fetch(`${API_BASE_URL}/push/subscribe`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await this.amplifyAuthHeader())
-      },
+      headers: await this.requestHeaders(),
       credentials: 'include',
       body: JSON.stringify({
         subscription: subscription.toJSON(),
@@ -281,10 +279,7 @@ class PushNotificationService {
       try {
         await fetch(`${API_BASE_URL}/push/unsubscribe`, {
           method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(await this.amplifyAuthHeader())
-          },
+          headers: await this.requestHeaders(),
           credentials: 'include',
           body: JSON.stringify({
             endpoint: this.subscription.endpoint
@@ -348,13 +343,25 @@ class PushNotificationService {
   }
 
   /**
+   * Headers for push API calls. Amplify callers attach their Cognito JWT;
+   * cookie sessions attach the CSRF token the backend enforces on mutations
+   * (pass-2 sweep, High). Bearer-JWT requests are exempt server-side.
+   */
+  private async requestHeaders(contentType = true): Promise<Record<string, string>> {
+    const headers: Record<string, string> = {};
+    if (contentType) headers['Content-Type'] = 'application/json';
+    Object.assign(headers, await this.amplifyAuthHeader());
+    const csrfToken = await apiService.getToken();
+    if (csrfToken) headers['x-csrf-token'] = csrfToken;
+    return headers;
+  }
+
+  /**
    * Get notification preferences
    */
   async getPreferences(): Promise<any> {
     const response = await fetch(`${API_BASE_URL}/push/preferences`, {
-      headers: {
-        ...(await this.amplifyAuthHeader())
-      },
+      headers: await this.requestHeaders(false),
       credentials: 'include'
     });
 
@@ -371,10 +378,7 @@ class PushNotificationService {
   async updatePreferences(preferences: any): Promise<void> {
     const response = await fetch(`${API_BASE_URL}/push/preferences`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await this.amplifyAuthHeader())
-      },
+      headers: await this.requestHeaders(),
       credentials: 'include',
       body: JSON.stringify(preferences)
     });
@@ -394,9 +398,7 @@ class PushNotificationService {
 
     const response = await fetch(`${API_BASE_URL}/push/test`, {
       method: 'POST',
-      headers: {
-        ...(await this.amplifyAuthHeader())
-      },
+      headers: await this.requestHeaders(false),
       credentials: 'include'
     });
 

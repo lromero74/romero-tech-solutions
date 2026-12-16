@@ -63,6 +63,20 @@ describe('filterAndSortAgents', () => {
     expect(filterAndSortAgents(agents, { ...baseFilters, updateFilter: 'unknown' })).toHaveLength(1);
   });
 
+  it('excludes unknown-scan devices from the up-to-date bucket', () => {
+    const cleanSummary = {
+      os_patches: 0, os_security_patches: 0, os_patches_reboot: false,
+      package_updates: 0, homebrew_outdated: 0, npm_outdated: 0, pip_outdated: 0, mas_outdated: 0,
+      distro_upgrade_available: false, observed_at: null, patch_scan_ok: true as const, patch_scan_at: '2026-12-15T15:00:00Z',
+    };
+    const agents = [
+      agent({ id: 'clean', patch_summary: cleanSummary }),
+      agent({ id: 'stale', patch_summary: { ...cleanSummary, patch_scan_ok: false as const } }),
+    ];
+    const ids = filterAndSortAgents(agents, { ...baseFilters, patchFilter: 'none' }).map((a) => a.id);
+    expect(ids).toEqual(['clean']);
+  });
+
   it('sorts both directions without mutating the input array', () => {
     const agents = [agent({ device_name: 'b' }), agent({ device_name: 'a' })];
     Object.freeze(agents);

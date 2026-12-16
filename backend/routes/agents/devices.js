@@ -180,6 +180,10 @@ router.get('/', authMiddleware, async (req, res) => {
               COALESCE(am.pip_outdated, 0) AS pip_outdated,
               COALESCE(am.mas_outdated, 0) AS mas_outdated,
               (am.distro_upgrade IS NOT NULL) AS distro_upgrade_available,
+              -- NULL (older agents without the flag) trusts the values;
+              -- explicit false means the scan is unknown, never clean.
+              COALESCE(am.patch_scan_ok, true) AS patch_scan_ok,
+              am.patch_scan_at AS patch_scan_at,
               am.collected_at AS observed_at
             FROM agent_metrics am
             WHERE am.agent_device_id = ad.id

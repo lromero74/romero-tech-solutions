@@ -1,6 +1,14 @@
 import crypto from 'crypto';
 import { query } from '../config/database.js';
 import { emailService } from '../services/emailService.js';
+import { generateMfaCode } from './inputValidation.js';
+
+/**
+ * Maximum wrong guesses per verification code before the email must request
+ * a fresh code. Pass-2 sweep, Medium: unlimited guesses reduce the 6-digit
+ * space to enumeration behind only a shared IP limiter.
+ */
+export const MAX_TRIAL_CODE_ATTEMPTS = 10;
 
 /**
  * Trial Email Verification Utilities
@@ -9,11 +17,12 @@ import { emailService } from '../services/emailService.js';
  */
 
 /**
- * Generate a 6-digit verification code
+ * Generate a 6-digit verification code using a CSPRNG (never Math.random:
+ * predictable output shrinks the code space for observers).
  * @returns {string} 6-digit verification code
  */
 export function generateTrialVerificationCode() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return generateMfaCode();
 }
 
 /**
@@ -86,6 +95,7 @@ export async function storeTrialEmailVerificationCode(email, verificationCode, e
         expires_at = $3,
         trial_data = $4::jsonb,
         used = FALSE,
+        failed_attempts = 0,
         created_at = CURRENT_TIMESTAMP
     `, [email, verificationCode, expiresAt, JSON.stringify(trialData)]);
 
@@ -105,7 +115,7 @@ export async function storeTrialEmailVerificationCode(email, verificationCode, e
 export async function validateTrialEmailVerificationCode(email, verificationCode) {
   try {
     const result = await query(`
-      SELECT verification_code, expires_at, used, trial_data
+      SELECT verification_code, expires_at, used, failed_attempts, trial_data
       FROM trial_email_verifications
       WHERE email = $1
       ORDER BY created_at DESC
@@ -129,16 +139,32 @@ export async function validateTrialEmailVerificationCode(email, verificationCode
       return { valid: false, message: 'Verification code has expired. Please request a new code.' };
     }
 
+    if ((record.failed_attempts ?? 0) >= MAX_TRIAL_CODE_ATTEMPTS) {
+      console.log(`❌ Too many wrong attempts for email: ${email}`);
+      return { valid: false, message: 'Too many wrong attempts. Please request a new code.' };
+    }
+
     // Defensive: Trim and normalize both codes for comparison
     const storedCode = String(record.verification_code).trim();
     const providedCode = String(verificationCode).trim();
 
-    console.log(`🔍 Comparing verification codes for ${email}:`);
-    console.log(`   Stored:   "${storedCode}" (length: ${storedCode.length}, type: ${typeof record.verification_code})`);
-    console.log(`   Provided: "${providedCode}" (length: ${providedCode.length}, type: ${typeof verificationCode})`);
+    // Never log either code: logs would become a live-code store (pass-2).
+    console.log(`🔍 Comparing verification codes for ${email} (lengths ${storedCode.length}/${providedCode.length})`);
 
     if (storedCode !== providedCode) {
-      console.log(`❌ Code mismatch! Stored "${storedCode}" !== Provided "${providedCode}"`);
+      console.log(`❌ Code mismatch for email: ${email}`);
+      // Scope the increment to the exact row just evaluated (latest for the
+      // email): a bare WHERE email would bump every row the address ever had.
+      await query(`
+        UPDATE trial_email_verifications
+        SET failed_attempts = failed_attempts + 1
+        WHERE ctid = (
+          SELECT ctid FROM trial_email_verifications
+          WHERE email = $1
+          ORDER BY created_at DESC
+          LIMIT 1
+        )
+      `, [email]);
       return { valid: false, message: 'Invalid verification code' };
     }
 

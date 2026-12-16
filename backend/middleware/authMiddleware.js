@@ -1,4 +1,5 @@
 import { sessionService } from '../services/sessionService.js';
+import { sessionCookieName } from '../utils/sessionCookie.js';
 import { query } from '../config/database.js';
 
 /**
@@ -8,7 +9,7 @@ import { query } from '../config/database.js';
 export const authMiddleware = async (req, res, next) => {
   try {
     // Check for session token in HttpOnly cookie first, then fallback to Authorization header
-    const sessionToken = req.cookies?.sessionToken || req.headers.authorization?.replace('Bearer ', '');
+    const sessionToken = req.cookies?.[sessionCookieName()] || req.headers.authorization?.replace('Bearer ', '');
 
     if (!sessionToken) {
       console.warn(`⚠️ [authMiddleware] No session token found for ${req.path}`);

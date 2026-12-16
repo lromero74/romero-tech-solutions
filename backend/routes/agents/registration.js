@@ -10,6 +10,7 @@ import { confluenceDetectionService } from '../../services/confluenceDetectionSe
 import { alertEscalationService } from '../../services/alertEscalationService.js';
 import { dispatchAnomalyAlerts } from '../../services/statAlertingService.js';
 import { sanitizeRelativeRedirectPath } from '../../utils/redirectSafety.js';
+import { resolvePatchScanColumns } from '../../services/patchScanState.js';
 import { sanitizeMaintenanceFacts } from '../../utils/maintenanceWindow.js';
 import { sanitizeBool, sanitizeTailscaleIp, sanitizeTailscaleName, deriveRdp } from '../../utils/rdpReady.js';
 
@@ -747,6 +748,9 @@ router.post('/:agent_id/metrics', authenticateAgent, requireAgentMatch, async (r
 
     // Insert metrics
     for (const metric of metricsArray) {
+      // Unknown scans carry last-known values forward instead of
+      // zero-filling (which the dashboard would read as "clean").
+      const patchCols = await resolvePatchScanColumns(metric, agent_id, query);
       await query(
         `INSERT INTO agent_metrics (
           id,
@@ -829,8 +833,10 @@ router.post('/:agent_id/metrics', authenticateAgent, requireAgentMatch, async (r
           os_patches_data,
           distro_upgrade,
           raw_metrics,
-          collected_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71, $72, $73, $74, $75, $76, $77, $78, $79, $80, $81)`,
+          collected_at,
+          patch_scan_ok,
+          patch_scan_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71, $72, $73, $74, $75, $76, $77, $78, $79, $80, $81, $82, $83)`,
         [
           uuidv4(),
           agent_id,
@@ -841,9 +847,9 @@ router.post('/:agent_id/metrics', authenticateAgent, requireAgentMatch, async (r
           metric.disk_used_gb || null,
           metric.network_rx_bytes || metric.network_rx || null,
           metric.network_tx_bytes || metric.network_tx || null,
-          metric.patches_available || 0,
-          metric.security_patches_available || 0,
-          metric.patches_require_reboot || false,
+          patchCols.patches_available,
+          patchCols.security_patches_available,
+          patchCols.patches_require_reboot,
           metric.eol_status || null,
           metric.eol_date || null,
           metric.security_eol_date || null,
@@ -908,11 +914,13 @@ router.post('/:agent_id/metrics', authenticateAgent, requireAgentMatch, async (r
           metric.pip_outdated || 0,
           metric.mas_outdated || 0,
           metric.outdated_packages_data ? JSON.stringify(metric.outdated_packages_data) : null,
-          metric.clt_update_available || false,
-          metric.os_patches_data ? JSON.stringify(metric.os_patches_data) : null,
-          metric.distro_upgrade ? JSON.stringify(metric.distro_upgrade) : null,
+          patchCols.clt_update_available,
+          patchCols.os_patches_data,
+          patchCols.distro_upgrade,
           metric.raw_metrics || metric.custom_metrics ? JSON.stringify(metric.raw_metrics || metric.custom_metrics) : null,
-          metric.collected_at || new Date()
+          metric.collected_at || new Date(),
+          patchCols.patch_scan_ok,
+          patchCols.patch_scan_at
         ]
       );
     }

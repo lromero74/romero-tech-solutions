@@ -15,8 +15,9 @@ class TwilioSmsService {
 
   async sendSMS(to, message, options = {}) {
     try {
-      console.log(`📱 Sending SMS via Twilio to ${to}`);
-      console.log(`📨 Message: ${message}`);
+      // Destination and body stay out of logs; SID/status below are enough
+      // to trace delivery (pass-2 sweep, Medium).
+      console.log(`📱 Sending SMS via Twilio`);
 
       const result = await this.client.messages.create({
         body: message,
@@ -42,11 +43,9 @@ class TwilioSmsService {
 
   async sendMfaCode(phoneNumber, firstName, mfaCode, userLanguage = 'en') {
     try {
-      console.log(`🚀 TwilioSmsService.sendMfaCode called:`);
-      console.log(`  📱 Phone: ${phoneNumber}`);
-      console.log(`  👤 Name: ${firstName}`);
-      console.log(`  🔑 Code: ${mfaCode}`);
-      console.log(`  🌐 Language: ${userLanguage}`);
+      // Never log the recipient, code, or message body: log aggregators
+      // would become a replay store for live MFA codes (pass-2 sweep).
+      console.log(`🚀 TwilioSmsService.sendMfaCode called (language: ${userLanguage})`);
 
       // Get translated message from database (reuse existing translation system)
       const message = await translationService.getTranslation(
@@ -54,8 +53,6 @@ class TwilioSmsService {
         userLanguage,
         { firstName, code: mfaCode }
       );
-
-      console.log(`📝 Translated message: ${message}`);
 
       return await this.sendSMS(phoneNumber, message);
     } catch (error) {

@@ -3,6 +3,7 @@ import { useEnhancedAuth } from '../contexts/EnhancedAuthContext';
 import { CheckCircle, AlertCircle, ArrowRight } from 'lucide-react';
 import { apiService } from '../services/apiService';
 import { getSafeInternalPath } from '../utils/urlSafety';
+import { consumeSingleUseToken } from '../utils/singleUseToken';
 
 interface AgentLoginProps {
   onSuccess: () => void;
@@ -14,11 +15,19 @@ const AgentLogin: React.FC<AgentLoginProps> = ({ onSuccess }) => {
   const { setUserFromTrustedDevice } = useEnhancedAuth();
 
   useEffect(() => {
+    // Pending redirect timers must not fire after unmount: a late navigation
+    // would yank the user away from wherever they went (pass-2 sweep, Low).
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const later = (fn: () => void, ms: number) => {
+      timers.push(setTimeout(fn, ms));
+    };
+
     const performMagicLinkLogin = async () => {
       try {
         // Get token from URL params
-        const urlParams = new URLSearchParams(window.location.search);
-        const token = urlParams.get('token');
+        // Read once and strip from the URL immediately: the live credential
+        // must not linger in the address bar, history, or Referer headers.
+        const token = consumeSingleUseToken();
 
         if (!token) {
           setStatus('error');
@@ -41,15 +50,16 @@ const AgentLogin: React.FC<AgentLoginProps> = ({ onSuccess }) => {
         const result = await response.json();
 
         if (result.success && result.user) {
-          // Debug: Log the COMPLETE user data to verify all fields are present
-          console.log('🔍 Agent magic-link authentication result (FULL):', result.user);
+          // Log shape only: the full user object contains PII (email,
+          // business/agent ids) that must not reach the console (pass-2).
+          console.log('🔍 Agent magic-link authentication succeeded for role:', result.user.role);
 
           // Store businessId in sessionStorage for permission checks. This
           // is always safe — the user's business doesn't change based on
           // which dashboard view they're heading to.
           if (result.user.businessId) {
             sessionStorage.setItem('pendingBusinessId', result.user.businessId);
-            console.log('💾 Stored businessId in sessionStorage for permissions:', result.user.businessId);
+            console.log('💾 Stored businessId in sessionStorage for permissions');
           }
 
           // pendingAgentId tells ClientDashboard to auto-open the
@@ -67,7 +77,7 @@ const AgentLogin: React.FC<AgentLoginProps> = ({ onSuccess }) => {
           const skipAgentDetails = tokenRedirect === '/schedule-service';
           if (result.user.agentId && !skipAgentDetails) {
             sessionStorage.setItem('pendingAgentId', result.user.agentId);
-            console.log('💾 Stored agentId in sessionStorage for routing:', result.user.agentId);
+            console.log('💾 Stored agentId in sessionStorage for routing');
           } else if (result.user.agentId) {
             console.log('⏭ Skipping pendingAgentId because redirect=', tokenRedirect);
           }
@@ -117,7 +127,7 @@ const AgentLogin: React.FC<AgentLoginProps> = ({ onSuccess }) => {
                 // once the profile is complete.
                 setMessage('Setting up your profile...');
                 setStatus('success');
-                setTimeout(() => {
+                later(() => {
                   window.location.href = '/onboarding?next=schedule-service';
                 }, 1000);
                 return;
@@ -135,7 +145,7 @@ const AgentLogin: React.FC<AgentLoginProps> = ({ onSuccess }) => {
           setMessage('Welcome! Opening your agent dashboard...');
 
           // Automatically redirect after 1 second
-          setTimeout(() => {
+          later(() => {
             if (finalRedirect) {
               window.location.href = finalRedirect;
             } else {
@@ -154,6 +164,10 @@ const AgentLogin: React.FC<AgentLoginProps> = ({ onSuccess }) => {
     };
 
     performMagicLinkLogin();
+
+    return () => {
+      timers.forEach(clearTimeout);
+    };
   }, [setUserFromTrustedDevice, onSuccess]);
 
   const renderLoadingState = () => (

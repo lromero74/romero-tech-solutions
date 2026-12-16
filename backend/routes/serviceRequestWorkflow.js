@@ -14,7 +14,7 @@ router.post('/acknowledge/:token', async (req, res) => {
     const { token } = req.params;
     const pool = await getPool();
 
-    console.log(`📋 Processing acknowledgment for token: ${token}`);
+    console.log(`📋 Processing acknowledgment for a workflow token`);
 
     // Find the acknowledgment record and related data
     const acknowledgmentQuery = `
@@ -361,7 +361,7 @@ router.post('/start/:token', async (req, res) => {
     const { token } = req.params;
     const pool = await getPool();
 
-    console.log(`🚀 Processing start request for token: ${token}`);
+    console.log(`🚀 Processing start request for a workflow token`);
 
     // Find the assignment record and related data
     const assignmentQuery = `
@@ -665,7 +665,7 @@ router.post('/stop/:token', async (req, res) => {
     const { token } = req.params;
     const pool = await getPool();
 
-    console.log(`⏹️ Processing stop request for token: ${token}`);
+    console.log(`⏹️ Processing stop request for a workflow token`);
 
     // Find the assignment record for the stop token
     const assignmentQuery = `

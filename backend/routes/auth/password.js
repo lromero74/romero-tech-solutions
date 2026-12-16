@@ -4,6 +4,7 @@ import { logger } from '../../utils/logger.js';
 import { query } from '../../config/database.js';
 import { ALLOWED_USER_TABLES, SECURITY_MESSAGES } from '../../config/security.js';
 import { sessionService } from '../../services/sessionService.js';
+import { sessionCookieName, sessionCookieOptions } from '../../utils/sessionCookie.js';
 import { revokeTrustedDevicesOnCredentialChange } from '../../utils/trustedDeviceUtils.js';
 import {
   validatePasswordComplexity,
@@ -405,13 +406,7 @@ router.post('/claim-setup-invite', async (req, res) => {
     );
 
     const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
-    res.cookie('sessionToken', session.sessionToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      maxAge: sessionTimeoutMs,
-      path: '/'
-    });
+    res.cookie(sessionCookieName(), session.sessionToken, sessionCookieOptions(sessionTimeoutMs));
 
     const userData = {
       id: user.id,

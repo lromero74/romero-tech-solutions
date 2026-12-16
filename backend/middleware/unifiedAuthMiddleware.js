@@ -4,6 +4,7 @@
  */
 
 import { sessionService } from '../services/sessionService.js';
+import { sessionCookieName } from '../utils/sessionCookie.js';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import dotenv from 'dotenv';
 import { getPool } from '../config/database.js';
@@ -35,9 +36,9 @@ const getJwtVerifier = () => {
 export const unifiedAuthMiddleware = async (req, res, next) => {
   try {
     // Extract token from cookie or Authorization header
-    const token = req.cookies?.sessionToken || req.headers.authorization?.replace('Bearer ', '');
+    const token = req.cookies?.[sessionCookieName()] || req.headers.authorization?.replace('Bearer ', '');
 
-    console.log(`🔍 [unifiedAuthMiddleware] Token received for ${req.path}:`, token ? `${token.substring(0, 20)}...` : 'None');
+    console.log(`🔍 [unifiedAuthMiddleware] Token received for ${req.path}:`, token ? 'PRESENT' : 'None');
 
     if (!token) {
       console.warn(`⚠️ [unifiedAuthMiddleware] No token found for ${req.path}`);

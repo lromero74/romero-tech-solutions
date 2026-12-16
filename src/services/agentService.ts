@@ -82,6 +82,11 @@ export interface AgentDevice {
     mas_outdated: number;
     distro_upgrade_available: boolean;
     observed_at: string | null;
+    // Explicit false = the latest scan is unknown (cold cache, failed
+    // scan): values are carried last-knowns, never clean. Absent/null =
+    // legacy agent without the flag: trust the values as before.
+    patch_scan_ok?: boolean | null;
+    patch_scan_at?: string | null;
   } | null;
   business_name?: string; // Joined from businesses table
   is_individual?: boolean; // From businesses table
@@ -253,6 +258,11 @@ export interface AgentMetric {
   patches_available?: number;
   security_patches_available?: number;
   patches_require_reboot?: boolean;
+  // Explicit false = the latest scan is unknown (cold cache, failed
+  // scan): values are carried last-knowns, never clean. Absent/null =
+  // legacy agent without the flag: trust the values as before.
+  patch_scan_ok?: boolean | null;
+  patch_scan_at?: string | null;
   eol_status?: string | null;
   eol_date?: string | null;
   security_eol_date?: string | null;

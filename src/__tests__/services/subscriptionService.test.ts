@@ -1,6 +1,7 @@
 // Trial upgrade must POST the computed tier to /subscription/upgrade and
 // hand the browser to Stripe's hosted checkout — never an alert box.
 import { startSubscriptionUpgrade } from '../../services/subscriptionService';
+import { apiService } from '../../services/apiService';
 
 describe('subscriptionService.startSubscriptionUpgrade', () => {
   const realFetch = global.fetch;
@@ -12,6 +13,7 @@ describe('subscriptionService.startSubscriptionUpgrade', () => {
   afterEach(() => {
     global.fetch = realFetch;
     jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
   it('POSTs the target tier and redirects to the checkout URL', async () => {
@@ -19,6 +21,7 @@ describe('subscriptionService.startSubscriptionUpgrade', () => {
       ok: true,
       json: async () => ({ success: true, checkout_url: 'https://checkout.stripe.com/pay/cs_1' }),
     } as any);
+    jest.spyOn(apiService, 'getToken').mockResolvedValue('csrf-1');
     const redirect = jest.fn();
     await startSubscriptionUpgrade({
       apiBaseUrl: 'http://localhost:3001/api',
@@ -34,6 +37,8 @@ describe('subscriptionService.startSubscriptionUpgrade', () => {
     // Session authenticates via the HttpOnly cookie, never a Bearer header.
     expect(init.credentials).toBe('include');
     expect(JSON.stringify(init.headers)).not.toContain('Bearer');
+    // Cookie sessions attach the CSRF token (backend enforces it).
+    expect(init.headers['x-csrf-token']).toBe('csrf-1');
     expect(redirect).toHaveBeenCalledWith('https://checkout.stripe.com/pay/cs_1');
   });
 

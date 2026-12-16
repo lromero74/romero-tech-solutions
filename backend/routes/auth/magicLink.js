@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { v5 as uuidv5 } from 'uuid';
 import { query } from '../../config/database.js';
 import { sessionService } from '../../services/sessionService.js';
+import { sessionCookieName, sessionCookieOptions } from '../../utils/sessionCookie.js';
 import { verifyPassword } from '../../utils/passwordUtils.js';
 import {
   validateLoginInputs,
@@ -133,13 +134,7 @@ router.post('/trusted-device-login', async (req, res) => {
     const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
 
     // Set HttpOnly session cookie
-    res.cookie('sessionToken', sessionData.sessionToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax', // lax for development
-      maxAge: sessionTimeoutMs, // Use database timeout setting
-      path: '/'
-    });
+    res.cookie(sessionCookieName(), sessionData.sessionToken, sessionCookieOptions(sessionTimeoutMs));
 
 
     logger.debug(`✅ Trusted device login successful for: ${user.email} (${user.user_type})`);
@@ -304,6 +299,15 @@ router.post('/client-login', async (req, res) => {
     clearFailedAttempts(clientIP);
     await resetFailedLoginAttempts(sanitizedEmail, 'client');
 
+    // Test accounts are development-only: refuse outright in production
+    // before any MFA code is generated, stored, or emailed.
+    if (user.is_test_account && process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        message: 'Test accounts cannot sign in on production. Contact support.'
+      });
+    }
+
     // Check if this client has MFA enabled
     if (user.mfa_enabled === true) {
       try {
@@ -321,8 +325,12 @@ router.post('/client-login', async (req, res) => {
 
         // Skip sending email for test accounts
         if (user.is_test_account) {
-          logger.debug(`🧪 TEST ACCOUNT: Skipping MFA email for client ${user.email}. Code: ${mfaCode}`);
-          message = `Test account login - MFA code: ${mfaCode}`;
+          if (process.env.NODE_ENV === 'production') {
+            message = 'Test accounts cannot sign in on production. Contact support.';
+          } else {
+            logger.debug(`🧪 TEST ACCOUNT: Skipping MFA email for client ${user.email}. Code: ${mfaCode}`);
+            message = 'Test account login - MFA code is in the server log.';
+          }
         } else {
           await sendMfaEmail(resolveClientMfaRecipient(user), user.first_name, mfaCode, userLanguage, 'client');
         }
@@ -361,16 +369,7 @@ router.post('/client-login', async (req, res) => {
     // Get session timeout from database (or fallback to config)
     const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
 
-    // Set HttpOnly session cookie for enhanced security
-    const cookieOptions = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production', // HTTPS only in production
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      maxAge: sessionTimeoutMs, // Use database timeout setting
-      path: '/'
-    };
-
-    res.cookie('sessionToken', session.sessionToken, cookieOptions);
+    res.cookie(sessionCookieName(), session.sessionToken, sessionCookieOptions(sessionTimeoutMs));
 
     // Return successful login response with session (FREEMIUM MODEL)
     const userData = {
@@ -538,16 +537,7 @@ router.post('/trial-magic-login', async (req, res) => {
     // Get session timeout from database
     const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
 
-    // Set HttpOnly session cookie
-    const cookieOptions = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      maxAge: sessionTimeoutMs,
-      path: '/'
-    };
-
-    res.cookie('sessionToken', session.sessionToken, cookieOptions);
+    res.cookie(sessionCookieName(), session.sessionToken, sessionCookieOptions(sessionTimeoutMs));
 
     // Return successful login response (FREEMIUM MODEL)
     const userData = {
@@ -720,16 +710,7 @@ router.post('/agent-magic-login', async (req, res) => {
     // Get session timeout from database
     const sessionTimeoutMs = await sessionService.getSessionTimeoutMs();
 
-    // Set HttpOnly session cookie
-    const cookieOptions = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      maxAge: sessionTimeoutMs,
-      path: '/'
-    };
-
-    res.cookie('sessionToken', session.sessionToken, cookieOptions);
+    res.cookie(sessionCookieName(), session.sessionToken, sessionCookieOptions(sessionTimeoutMs));
 
     // Return successful login response with agent info
     const userData = {

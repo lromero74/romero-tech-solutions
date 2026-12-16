@@ -3,9 +3,15 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
+import { sessionCookieName } from './utils/sessionCookie.js';
 import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { doubleCsrf } from 'csrf-csrf';
+import {
+  createConditionalCsrfProtection,
+  createMethodBasedCsrfProtection,
+  createCookieCsrfProtection,
+} from './middleware/csrfProtection.js';
 import { testConnection, getPool } from './config/database.js';
 
 // Import routes
@@ -309,7 +315,15 @@ app.use((req, res, next) => {
 const CSRF_COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-csrf' : 'csrf-token';
 
 const csrfOptions = {
-  getSecret: () => process.env.CSRF_SECRET || 'default-csrf-secret-change-in-production',
+  getSecret: () => {
+    if (process.env.CSRF_SECRET) return process.env.CSRF_SECRET;
+    // Fail closed in production: a publicly known HMAC secret would let
+    // anyone forge double-submit CSRF tokens (pass-2 sweep, Medium).
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('CSRF_SECRET must be set in production');
+    }
+    return 'default-csrf-secret-change-in-production';
+  },
   getSessionIdentifier: (req) => {
     // The identifier is HMAC'd into the CSRF token at generation time and
     // re-checked at validation time. It MUST be stable across the
@@ -325,7 +339,7 @@ const csrfOptions = {
     // Use IP+UA as a stable per-browser identifier. The double-submit
     // pattern's security comes from cookie/header equality + HMAC over the
     // server secret — the identifier is just minor pinning.
-    const sessionToken = req.cookies?.session_token || req.cookies?.sessionToken;
+    const sessionToken = req.cookies?.[sessionCookieName()];
     if (sessionToken) return sessionToken;
     return `${req.ip || 'unknown'}-${req.get('user-agent') || 'unknown'}`;
   },
@@ -348,8 +362,10 @@ const csrfOptions = {
   getTokenFromRequest: (req) => {
     const token = req.headers['x-csrf-token'];
     const cookie = req.cookies[CSRF_COOKIE_NAME];
-    const sessionToken = req.cookies['sessionToken'];
-    console.log(`🔐 CSRF validation - Token header: ${token ? token.substring(0, 20) + '...' : 'MISSING'}, Cookie (${CSRF_COOKIE_NAME}): ${cookie ? cookie.substring(0, 20) + '...' : 'MISSING'}, Session: ${sessionToken ? sessionToken.substring(0, 20) + '...' : 'MISSING'}`);
+    const sessionToken = req.cookies[sessionCookieName()];
+    // Presence only: token prefixes in persistent logs buy nothing and leak
+    // partial secret material (pass-2 sweep, Low).
+    console.log(`🔐 CSRF validation - Token header: ${token ? 'PRESENT' : 'MISSING'}, Cookie (${CSRF_COOKIE_NAME}): ${cookie ? 'PRESENT' : 'MISSING'}, Session: ${sessionToken ? 'PRESENT' : 'MISSING'}`);
     return token;
   },
 };
@@ -363,57 +379,16 @@ const {
 // Export generateCsrfToken for use in auth routes
 export { generateCsrfToken };
 
-// Create conditional CSRF protection that skips pre-authentication endpoints
-const conditionalCsrfProtection = (req, res, next) => {
-  // Skip CSRF for pre-authentication endpoints (before session cookie exists)
-  // NOTE: When middleware is mounted at /api/auth, req.path does NOT include the /api/auth prefix
-  const preAuthEndpoints = [
-    '/admin-login-mfa',
-    '/bootstrap-admin',
-    '/verify-admin-mfa',
-    '/verify-client-mfa',
-    '/login',
-    '/signin',
-    '/client-login',
-    '/check-admin',
-    '/trusted-device-login',
-    '/send-verification',
-    '/register-client',
-    '/client-password-requirements',
-    '/trial-magic-login',
-    '/agent-magic-login',
-    '/forgot-password', // bare fetch in authService (no CSRF token); pre-auth by design
-    '/reset-password', // bare fetch in authService (no CSRF token); pre-auth by design
-    '/verify-setup-invite', // bare fetch in authService (no CSRF token); pre-auth by design
-    '/claim-setup-invite', // bare fetch in authService (no CSRF token); pre-auth by design
-    '/heartbeat',  // Session heartbeat - already secured by session token validation
-    '/validate-session',  // Session validation - already secured by session token validation
-    '/extend-session'  // Session extension - already secured by session token validation
-  ];
-
-  // Check if this is a pre-auth endpoint
-  if (preAuthEndpoints.some(endpoint => req.path === endpoint || req.path.startsWith(endpoint))) {
-    console.log(`🔓 Skipping CSRF protection for pre-auth endpoint: ${req.path}`);
-    return next();
-  }
-
-  // Apply CSRF protection for all other endpoints
-  console.log(`🔒 Applying CSRF protection for endpoint: ${req.path}`);
-  return doubleCsrfProtection(req, res, next);
-};
-
-// Create method-based CSRF protection that skips GET requests
-const methodBasedCsrfProtection = (req, res, next) => {
-  // Skip CSRF for GET requests (read-only operations)
-  if (req.method === 'GET') {
-    console.log(`🔓 Skipping CSRF protection for GET request: ${req.path}`);
-    return next();
-  }
-
-  // Apply CSRF protection for POST, PUT, DELETE, PATCH (state-changing operations)
-  console.log(`🔒 Applying CSRF protection for ${req.method} request: ${req.path}`);
-  return doubleCsrfProtection(req, res, next);
-};
+// Wrappers live in middleware/csrfProtection.js (importable + behaviorally
+// tested); the real doubleCsrf instance configured above is injected here.
+// conditional: skips pre-authentication endpoints.
+// methodBased: skips safe methods; guards POST/PUT/DELETE/PATCH.
+// cookie: exempts real Bearer-JWT callers (Amplify/Cognito, no CSRF cookie) —
+// an Authorization header is not ambient, so only cookie-authed browser
+// calls need the double-submit token.
+const conditionalCsrfProtection = createConditionalCsrfProtection(doubleCsrfProtection);
+const methodBasedCsrfProtection = createMethodBasedCsrfProtection(doubleCsrfProtection);
+const cookieCsrfProtection = createCookieCsrfProtection(methodBasedCsrfProtection);
 
 // CSRF token endpoint (unprotected so clients can get initial token)
 app.get('/api/csrf-token', (req, res) => {
@@ -576,10 +551,10 @@ app.use('/api/client/alert-subscriptions', generalLimiter, methodBasedCsrfProtec
 app.use('/api/client/agents', generalLimiter, methodBasedCsrfProtection, clientHealthCheckRoutes); // Client health-check + transparency report (Stage 1)
 app.use('/api/translations', generalLimiter, translationsRoutes); // Translation system - mostly GET
 app.use('/api/service-areas', generalLimiter, serviceAreasRoutes); // Service area validation - GET only
-app.use('/api/service-types', generalLimiter, serviceTypesRoutes); // Service types management - GET public, admin CRUD
+app.use('/api/service-types', generalLimiter, cookieCsrfProtection, serviceTypesRoutes); // Service types management - GET public, admin CRUD
 app.use('/api/service-request-workflow', generalLimiter, doubleCsrfProtection, serviceRequestWorkflowRoutes); // Service request workflow + CSRF
 app.use('/api/employee/service-requests', generalLimiter, doubleCsrfProtection, employeeServiceRequestWorkflowRoutes); // Employee workflow actions (acknowledge, start, close) + CSRF
-app.use('/api/push', generalLimiter, pushRoutes); // Push notification subscription management (auth handled per route)
+app.use('/api/push', generalLimiter, cookieCsrfProtection, pushRoutes); // Push notification subscription management (auth handled per route)
 app.use('/api/auth', emailVerificationRoutes); // Email verification for client registration (no auth required)
 app.use('/api', emailValidationRoutes); // Email domain validation proxy (no auth required)
 app.use('/api/ratings', generalLimiter, serviceRatingsRoutes); // Public rating submission (token-based auth)
@@ -635,7 +610,7 @@ app.use(
   stage4FeatureGate,
   securityActionsRoutes
 );
-app.use('/api/subscription', generalLimiter, subscriptionRoutes); // Subscription management (mixed auth: pricing public, status/upgrade authenticated)
+app.use('/api/subscription', generalLimiter, cookieCsrfProtection, subscriptionRoutes); // Subscription management (mixed auth: pricing public, status/upgrade authenticated)
 
 // Pre-authentication trusted device check (no auth required)
 app.post('/api/trusted-devices/check-pre-auth', generalLimiter, async (req, res) => {
@@ -694,9 +669,9 @@ app.post('/api/trusted-devices/check-pre-auth', generalLimiter, async (req, res)
   }
 });
 
-app.use('/api/trusted-devices', generalLimiter, authMiddleware, trustedDevicesRoutes); // Trusted device management
+app.use('/api/trusted-devices', generalLimiter, cookieCsrfProtection, authMiddleware, trustedDevicesRoutes); // Trusted device management (register/revoke/extend/rename are cookie-authed mutations)
 // Same router, client-only scope: refuses staff sessions so a staff token can never manage devices from the client UI
-app.use('/api/client/trusted-devices', generalLimiter, authMiddleware, requireClientSession, trustedDevicesRoutes);
+app.use('/api/client/trusted-devices', generalLimiter, cookieCsrfProtection, authMiddleware, requireClientSession, trustedDevicesRoutes);
 
 // 404 handler (Express 5: removed path to match all unmatched routes)
 app.use((req, res) => {
@@ -753,6 +728,15 @@ const startServer = async () => {
     // Perform comprehensive startup security validation
     console.log('🔒 Starting comprehensive security validation...');
     const securityValidation = await performStartupSecurityCheck();
+
+    // Refuse to boot when the running code reads columns the database does
+    // not have yet: every metrics ingest and the device list would 500.
+    // Apply the named migration(s), then start again.
+    if (securityValidation?.checks?.schema && !securityValidation.checks.schema.valid) {
+      console.error('❌ FATAL: required database columns are missing — refusing to boot:');
+      for (const error of securityValidation.checks.schema.errors) console.error(`   - ${error}`);
+      process.exit(1);
+    }
 
     // Test database connection
     console.log('🔍 Testing database connection...');

@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { validateFileUpload, sanitizeInputMiddleware } from '../utils/inputValidation.js';
+import { unifiedAuthMiddleware as authenticateSession } from '../middleware/unifiedAuthMiddleware.js';
 
 const router = express.Router();
 const __filename = fileURLToPath(import.meta.url);
@@ -72,8 +73,9 @@ const upload = multer({
 // Apply input sanitization middleware to all routes
 router.use(sanitizeInputMiddleware);
 
-// POST /api/uploads/logo - Upload company logo
-router.post('/logo', upload.single('logo'), (req, res) => {
+// POST /api/uploads/logo - Upload company logo (authenticated sessions only;
+// auth runs before multer so anonymous callers never touch the disk)
+router.post('/logo', authenticateSession, upload.single('logo'), (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -103,8 +105,10 @@ router.post('/logo', upload.single('logo'), (req, res) => {
   }
 });
 
-// POST /api/uploads/profile - Upload user profile photo
-router.post('/profile', upload.single('profile'), (req, res) => {
+// POST /api/uploads/profile - Upload user profile photo (authenticated
+// sessions only; auth runs before multer so anonymous callers never touch
+// the disk)
+router.post('/profile', authenticateSession, upload.single('profile'), (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({

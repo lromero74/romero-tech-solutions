@@ -3,7 +3,6 @@ import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { query, transaction } from '../config/database.js';
-import { sessionService } from '../services/sessionService.js';
 import { emailService } from '../services/emailService.js';
 
 const router = express.Router();
@@ -203,22 +202,17 @@ router.post('/rapid-service', async (req, res) => {
       };
     });
 
-    // Create session
-    const session = await sessionService.createSession(
-      result.userId,
-      email,
-      req.get('User-Agent'),
-      req.ip
-    );
-
+    // No session is minted here: the guest flow proceeds via the emailed
+    // magic-link promotion, and no client consumes a session or its token
+    // (pass-2 sweep, Medium — previously an orphan live session per
+    // submission plus a token-in-body residual).
     res.json({
       success: true,
       message: 'Service request created successfully!',
       data: {
         ticketId: result.ticketId,
         requestNumber: result.requestNumber,
-        agentToken: result.agentToken,
-        sessionToken: session.sessionToken
+        agentToken: result.agentToken
       }
     });
 

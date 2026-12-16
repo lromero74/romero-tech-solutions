@@ -183,7 +183,11 @@ export function filterAndSortAgents(agents: AgentDevice[], options: AgentFilterO
         case 'distro':
           return p.distro_upgrade_available;
         case 'none':
-          return p.os_patches === 0 && p.package_updates === 0 && !p.distro_upgrade_available;
+          // An explicitly unknown scan is never "up to date": its zero
+          // counts are carried last-knowns (or a blind cold cache), not
+          // a completed clean scan.
+          return p.os_patches === 0 && p.package_updates === 0 && !p.distro_upgrade_available
+            && p.patch_scan_ok !== false;
         default:
           return true;
       }

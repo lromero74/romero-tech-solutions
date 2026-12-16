@@ -86,6 +86,33 @@ describe('mergeAgentMetrics', () => {
       expect(result.os_patches_data).toBeNull();
       expect(result.distro_upgrade).toBeNull();
     });
+
+    it('preserves an explicit patch_scan_ok=false (never upgrades unknown to clean)', () => {
+      const result = mergeAgentMetrics(
+        { metrics: { patch_scan_ok: false, patch_scan_at: ts }, timestamp: ts },
+        'a1'
+      );
+      expect(result.patch_scan_ok).toBe(false);
+      expect(result.patch_scan_at).toBe(ts);
+    });
+
+    it('preserves patch_scan_ok=true with its scan time', () => {
+      const result = mergeAgentMetrics(
+        { metrics: { patch_scan_ok: true, patch_scan_at: ts }, timestamp: ts },
+        'a1'
+      );
+      expect(result.patch_scan_ok).toBe(true);
+      expect(result.patch_scan_at).toBe(ts);
+    });
+
+    it('defaults a missing scan flag to null (legacy agent: trust the values)', () => {
+      const result = mergeAgentMetrics(
+        { metrics: {}, timestamp: ts },
+        'a1'
+      );
+      expect(result.patch_scan_ok).toBeNull();
+      expect(result.patch_scan_at).toBeNull();
+    });
   });
 
   describe('booleans: keep explicit false; default true for connectivity flags', () => {

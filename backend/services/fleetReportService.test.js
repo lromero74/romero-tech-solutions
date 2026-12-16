@@ -108,6 +108,23 @@ test('patch compliance', () => {
   assert.equal(computePatchCompliance([]).percent_no_pending_patches, null);
 });
 
+test('unknown scan is amber-flagged, never scored clean', () => {
+  const r = scoreDevice(healthy({ patches_available: 0, patch_scan_ok: false }), {}, NOW);
+  assert.ok(codes(r).includes('patch_status_unknown'));
+  assert.notEqual(r.status, 'green');
+});
+
+test('patch compliance excludes unknown scans from clean counts and totals', () => {
+  const c = computePatchCompliance([
+    { metric_collected_at: NOW, patches_available: 0, security_patches_available: 0 },
+    { metric_collected_at: NOW, patches_available: 0, security_patches_available: 0, patch_scan_ok: false },
+  ]);
+  assert.equal(c.devices_assessed, 2);
+  assert.equal(c.devices_patch_scan_unknown, 1);
+  assert.equal(c.devices_no_pending_patches, 1);
+  assert.equal(c.total_pending_patches, 0);
+});
+
 test('CSV escaping and formula-injection guard', () => {
   assert.equal(escapeCsvCell('plain'), 'plain');
   assert.equal(escapeCsvCell(null), '');

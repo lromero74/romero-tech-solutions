@@ -147,6 +147,8 @@ export function mergeAgentMetrics(
     os_patches_data: m.os_patches_data || null,
     distro_upgrade: m.distro_upgrade || null,
     clt_update_available: m.clt_update_available || false,
+    patch_scan_ok: m.patch_scan_ok ?? null,
+    patch_scan_at: m.patch_scan_at || null,
     raw_metrics: m.raw_metrics || null,
   } as AgentMetric;
 }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useEnhancedAuth } from '../contexts/EnhancedAuthContext';
 import { CheckCircle, AlertCircle, ArrowRight } from 'lucide-react';
+import { consumeSingleUseToken } from '../utils/singleUseToken';
 
 interface TrialLoginProps {
   onSuccess: () => void;
@@ -12,11 +13,17 @@ const TrialLogin: React.FC<TrialLoginProps> = ({ onSuccess }) => {
   const { setUserFromTrustedDevice } = useEnhancedAuth();
 
   useEffect(() => {
+    // Pending redirect timers must not fire after unmount (pass-2 sweep, Low).
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const later = (fn: () => void, ms: number) => {
+      timers.push(setTimeout(fn, ms));
+    };
+
     const performMagicLinkLogin = async () => {
       try {
-        // Get token from URL params
-        const urlParams = new URLSearchParams(window.location.search);
-        const token = urlParams.get('token');
+        // Read once and strip from the URL immediately: the live credential
+        // must not linger in the address bar, history, or Referer headers.
+        const token = consumeSingleUseToken();
 
         if (!token) {
           setStatus('error');
@@ -45,7 +52,7 @@ const TrialLogin: React.FC<TrialLoginProps> = ({ onSuccess }) => {
           setMessage('Welcome to your trial dashboard!');
 
           // Automatically redirect to dashboard after 2 seconds
-          setTimeout(() => {
+          later(() => {
             onSuccess();
           }, 2000);
         } else {
@@ -60,6 +67,10 @@ const TrialLogin: React.FC<TrialLoginProps> = ({ onSuccess }) => {
     };
 
     performMagicLinkLogin();
+
+    return () => {
+      timers.forEach(clearTimeout);
+    };
   }, [setUserFromTrustedDevice, onSuccess]);
 
   const renderLoadingState = () => (

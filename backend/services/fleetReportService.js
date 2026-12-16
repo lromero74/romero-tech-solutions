@@ -105,6 +105,7 @@ export const HEALTH_REASON_CODES = {
  *   disk_warning          85 <= disk_percent < 95
  *   security_patches      security_patches_available > 0
  *   patches_pending       patches_available > 0
+ *   patch_status_unknown  latest patch scan explicitly failed (never clean)
  *   os_eol_soon           eol_status 'approaching_eol' or 'security_only'
  *   antivirus_off         antivirus not enabled (Windows only; other OSes do not report AV reliably)
  *   antivirus_outdated    antivirus enabled but not up to date (Windows only)
@@ -145,6 +146,10 @@ export const scoreDevice = (device, openAlerts = {}, now = new Date()) => {
 
     if (num(device.security_patches_available) > 0) add('amber', 'security_patches', `${num(device.security_patches_available)} security update(s) pending`, { count: num(device.security_patches_available) });
     else if (num(device.patches_available) > 0) add('amber', 'patches_pending', `${num(device.patches_available)} update(s) pending`, { count: num(device.patches_available) });
+    // Unknown scan: carried last-knowns (or blind zeros) must never score
+    // as clean. Explicit false only — legacy rows without the flag keep
+    // the historical trust-the-values behavior.
+    if (device.patch_scan_ok === false) add('amber', 'patch_status_unknown', 'Patch scan status unknown — last scan did not complete');
 
     const isWindows = String(device.os_type || '').toLowerCase() === 'windows';
     const avOff = isWindows && !device.antivirus_enabled;
@@ -193,21 +198,26 @@ export const rollupUptime = (deviceUptimes) => {
 // ---------------------------------------------------------------------------
 // Patch compliance (pure)
 // ---------------------------------------------------------------------------
-/** Only devices with at least one metric sample can be judged. */
+/** Only devices with at least one metric sample can be judged. Devices whose
+ * latest scan explicitly failed (patch_scan_ok === false) are counted
+ * separately — their carried zeros must not inflate the clean counts. */
 export const computePatchCompliance = (devices) => {
   const judged = devices.filter((d) => d.metric_collected_at != null);
-  const noPending = judged.filter((d) => num(d.patches_available) === 0).length;
-  const noSecurity = judged.filter((d) => num(d.security_patches_available) === 0).length;
+  const unknown = judged.filter((d) => d.patch_scan_ok === false);
+  const known = judged.filter((d) => d.patch_scan_ok !== false);
+  const noPending = known.filter((d) => num(d.patches_available) === 0).length;
+  const noSecurity = known.filter((d) => num(d.security_patches_available) === 0).length;
   return {
     devices_assessed: judged.length,
     devices_not_assessed: devices.length - judged.length,
+    devices_patch_scan_unknown: unknown.length,
     devices_no_pending_patches: noPending,
-    devices_with_pending_patches: judged.length - noPending,
-    devices_with_security_patches_pending: judged.length - noSecurity,
-    percent_no_pending_patches: pct(noPending, judged.length),
-    percent_no_security_patches_pending: pct(noSecurity, judged.length),
-    total_pending_patches: judged.reduce((s, d) => s + num(d.patches_available), 0),
-    total_pending_security_patches: judged.reduce((s, d) => s + num(d.security_patches_available), 0)
+    devices_with_pending_patches: known.length - noPending,
+    devices_with_security_patches_pending: known.length - noSecurity,
+    percent_no_pending_patches: pct(noPending, known.length),
+    percent_no_security_patches_pending: pct(noSecurity, known.length),
+    total_pending_patches: known.reduce((s, d) => s + num(d.patches_available), 0),
+    total_pending_security_patches: known.reduce((s, d) => s + num(d.security_patches_available), 0)
   };
 };
 
@@ -256,6 +266,7 @@ const DEVICES_SQL = `
          ad.os_type, ad.os_version, ad.agent_version, ad.last_heartbeat, ad.created_at,
          m.collected_at AS metric_collected_at, m.cpu_percent, m.memory_percent, m.disk_percent,
          m.patches_available, m.security_patches_available, m.eol_status, m.days_until_eol,
+         m.patch_scan_ok, m.patch_scan_at,
          m.disk_health_status, m.disk_failures_predicted,
          m.antivirus_installed, m.antivirus_enabled, m.antivirus_up_to_date, m.firewall_enabled,
          m.backups_detected, m.backups_running, m.backups_with_issues
@@ -263,9 +274,9 @@ const DEVICES_SQL = `
     JOIN businesses b ON b.id = ad.business_id
     LEFT JOIN LATERAL (
       SELECT collected_at, cpu_percent, memory_percent, disk_percent, patches_available,
-             security_patches_available, eol_status, days_until_eol, disk_health_status,
-             disk_failures_predicted, antivirus_installed, antivirus_enabled, antivirus_up_to_date,
-             firewall_enabled, backups_detected, backups_running, backups_with_issues
+             security_patches_available, eol_status, days_until_eol, patch_scan_ok, patch_scan_at,
+             disk_health_status, disk_failures_predicted, antivirus_installed, antivirus_enabled,
+             antivirus_up_to_date, firewall_enabled, backups_detected, backups_running, backups_with_issues
         FROM agent_metrics
        WHERE agent_device_id = ad.id
        ORDER BY collected_at DESC
@@ -341,6 +352,8 @@ const toDeviceRecord = (row, alerts, upBuckets, periodStart, now, periodEnd = no
     disk_percent: row.disk_percent == null ? null : num(row.disk_percent),
     patches_available: num(row.patches_available),
     security_patches_available: num(row.security_patches_available),
+    patch_scan_ok: row.patch_scan_ok ?? null,
+    patch_scan_at: row.patch_scan_at ?? null,
     eol_status: row.eol_status,
     days_until_eol: row.days_until_eol == null ? null : num(row.days_until_eol),
     antivirus_enabled: row.metric_collected_at == null ? null : !!row.antivirus_enabled,

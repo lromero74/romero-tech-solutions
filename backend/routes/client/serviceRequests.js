@@ -1307,14 +1307,15 @@ router.delete('/:requestId/files/:fileId', async (req, res) => {
     const { requestId, fileId } = req.params;
     const userId = req.user.id;
 
-    // Support both body and query params for deletedBy
-    const deletedBy = req.body.deletedBy || {
-      id: req.query.updatedById,
-      name: req.query.updatedByName,
-      type: req.query.updatedByType
+    // Identity is derived server-side: id/type come from the authenticated
+    // session (never client input), only the display name rides in the body.
+    // Query-string identity was removed — URLs land in access logs, proxies,
+    // and caches (pass-2 sweep, Low).
+    const deletedBy = {
+      id: req.user.id,
+      name: req.body?.deletedBy?.name || req.user.email,
+      type: 'client'
     };
-
-    console.log('🗑️  deletedBy:', deletedBy);
 
     if (!deletedBy || !deletedBy.id || !deletedBy.name || !deletedBy.type) {
       console.log('❌ Missing deletedBy information');

@@ -335,7 +335,7 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-csrf-token': csrfToken
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {})
         },
         credentials: 'include',
         body: JSON.stringify({ noteText: newNoteText.trim() })
@@ -406,7 +406,7 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-csrf-token': csrfToken
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {})
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -456,7 +456,7 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-csrf-token': csrfToken
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {})
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -539,7 +539,7 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-csrf-token': csrfToken
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {})
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -583,12 +583,17 @@ const ServiceRequests: React.FC<ServiceRequestsProps> = ({
 
       const csrfToken = await apiService.getToken();
 
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${selectedRequest.id}/files/${fileId}?updatedById=${authUser.id}&updatedByName=${encodeURIComponent(authUser.name)}&updatedByType=client`, {
+      // Identity travels in the JSON body, never the query string: URLs land
+      // in server access logs, proxies, and caches (pass-2 sweep, Low). The
+      // server derives id/type from the session; only the display name is sent.
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api'}/client/service-requests/${selectedRequest.id}/files/${fileId}`, {
         method: 'DELETE',
         headers: {
-          'x-csrf-token': csrfToken
+          'Content-Type': 'application/json',
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {})
         },
-        credentials: 'include'
+        credentials: 'include',
+        body: JSON.stringify({ deletedBy: { name: authUser.name } })
       });
 
       if (!response.ok) throw new Error(`Failed to delete file: ${response.statusText}`);

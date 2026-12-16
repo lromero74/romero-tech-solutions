@@ -28,15 +28,17 @@ jest.mock('../../../hooks/usePermission', () => ({
   }),
 }));
 
-jest.mock('../../../services/apiService', () => ({
-  __esModule: true,
-  default: {
+jest.mock('../../../services/apiService', () => {
+  // Mirrors the real module shape: named + default export of one singleton.
+  const apiService = {
     get: jest.fn().mockResolvedValue({ data: { success: true, data: [] } }),
     post: jest.fn(),
     put: jest.fn(),
     delete: jest.fn(),
-  },
-}));
+    getToken: jest.fn().mockResolvedValue('test-csrf-token'),
+  };
+  return { __esModule: true, default: apiService, apiService };
+});
 
 import EmployeeNotificationsModal from '../../../components/admin/AdminEmployees_Modals/EmployeeNotificationsModal';
 import { pushNotificationService } from '../../../services/pushNotificationService';

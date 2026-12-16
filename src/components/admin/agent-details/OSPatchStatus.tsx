@@ -69,6 +69,14 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
   const rebootInfo = computeRebootInfo(commands, agent);
   const isRebooting = !!rebootInfo;
 
+  // Unknown scan: carried last-knowns must never render as clean
+  // verdicts. Numbers stay (banner explains their age); every green
+  // "up to date / none pending / not required" caption does not.
+  const scanUnknown = latestMetrics?.patch_scan_ok === false;
+  const unknownCaption = latestMetrics?.patch_scan_at
+    ? `Unknown — last successful scan ${new Date(latestMetrics.patch_scan_at).toLocaleString()}`
+    : 'Unknown — no successful scan yet';
+
   // Tick state forces a re-render once a second WHILE a reboot is in
   // progress, so the "Rebooting since X:XX" elapsed counter stays
   // current without needing a websocket event for every second.
@@ -315,6 +323,30 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
         </div>
       )}
 
+      {/* Unknown-scan banner: the agent hasn't completed a patch scan
+          recently (cold cache after a restart, or a failing scan), so the
+          counts below are carried last-knowns — shown for context, but
+          explicitly not a clean bill of health. */}
+      {latestMetrics.patch_scan_ok === false && (
+        <div className="mb-4 p-3 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 rounded-lg">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-gray-500 dark:text-gray-400 flex-shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                Patch status unknown
+                {latestMetrics.patch_scan_at
+                  ? ` — last successful scan ${new Date(latestMetrics.patch_scan_at).toLocaleString()}`
+                  : ''}
+              </p>
+              <p className="text-xs text-gray-600 dark:text-gray-400">
+                The agent hasn&apos;t completed a patch scan recently. Counts below are the last-known values;
+                this device may still need updates or a restart. They refresh automatically once the agent&apos;s next scan succeeds.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
         <div>
           <div className="flex items-baseline gap-2 mb-2">
@@ -323,6 +355,7 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
               <span className={`text-sm font-medium ${themeClasses.text.secondary}`}>{t('agentDetails.osPatchStatus.updatesAvailable', undefined, 'Updates Available:')}</span>
             </div>
             <span className={`text-lg font-bold ${
+              scanUnknown ? 'text-gray-500 dark:text-gray-400' :
               latestMetrics.patches_available === 0 ? 'text-green-600 dark:text-green-400' :
               securityCount > 0 ? 'text-red-600 dark:text-red-400' :
               'text-yellow-600 dark:text-yellow-400'
@@ -330,7 +363,9 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
               {visiblePatches.length || latestMetrics.patches_available}
             </span>
           </div>
-          {latestMetrics.patches_available === 0 ? (
+          {scanUnknown ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">{unknownCaption}</p>
+          ) : latestMetrics.patches_available === 0 ? (
             <p className={`text-xs ${themeClasses.text.muted}`}>{t('agentDetails.osPatchStatus.systemUpToDate', undefined, 'System is up to date')}</p>
           ) : (
             <p className={`text-xs ${themeClasses.text.muted}`}>
@@ -346,12 +381,15 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
               <span className={`text-sm font-medium ${themeClasses.text.secondary}`}>{t('agentDetails.osPatchStatus.securityUpdates', undefined, 'Security Updates:')}</span>
             </div>
             <span className={`text-lg font-bold ${
+              scanUnknown ? 'text-gray-500 dark:text-gray-400' :
               securityCount === 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
             }`}>
               {securityCount}
             </span>
           </div>
-          {securityCount === 0 ? (
+          {scanUnknown ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">{unknownCaption}</p>
+          ) : securityCount === 0 ? (
             <p className={`text-xs ${themeClasses.text.muted}`}>{t('agentDetails.osPatchStatus.noSecurityUpdates', undefined, 'No security updates pending')}</p>
           ) : (
             <p className="text-xs text-red-600 dark:text-red-400">
@@ -367,12 +405,15 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
               <span className={`text-sm font-medium ${themeClasses.text.secondary}`}>{t('agentDetails.osPatchStatus.rebootStatus', undefined, 'Reboot Status:')}</span>
             </div>
             <span className={`text-lg font-bold ${
+              scanUnknown ? 'text-gray-500 dark:text-gray-400' :
               latestMetrics.patches_require_reboot ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'
             }`}>
-              {latestMetrics.patches_require_reboot ? 'Required' : 'Not Required'}
+              {scanUnknown ? 'Unknown' : latestMetrics.patches_require_reboot ? 'Required' : 'Not Required'}
             </span>
           </div>
-          {latestMetrics.patches_require_reboot ? (
+          {scanUnknown ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">{unknownCaption}</p>
+          ) : latestMetrics.patches_require_reboot ? (
             <p className="text-xs text-red-600 dark:text-red-400">{t('agentDetails.osPatchStatus.restartNeeded', undefined, 'System restart needed for updates')}</p>
           ) : (
             <p className={`text-xs ${themeClasses.text.muted}`}>{t('agentDetails.osPatchStatus.noRestartNeeded', undefined, 'No restart needed')}</p>

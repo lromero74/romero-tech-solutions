@@ -1724,6 +1724,22 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
                             // party packages on the host.
                             const p = agent.patch_summary;
                             if (!p) return null;
+                            // Unknown scan (cold cache after restart, failing
+                            // scan): the counts below are carried last-knowns
+                            // or blind zeros — never present them as clean.
+                            if (p.patch_scan_ok === false) {
+                              const age = p.patch_scan_at
+                                ? ` (last successful scan ${new Date(p.patch_scan_at).toLocaleString()})`
+                                : '';
+                              return (
+                                <span
+                                  className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300"
+                                  title={`Patch status unknown${age}. The agent hasn't completed a patch scan recently, so this device may still need updates or a restart.`}
+                                >
+                                  Patch status unknown
+                                </span>
+                              );
+                            }
                             const parts: string[] = [];
                             if (p.os_patches > 0) parts.push(`${p.os_patches} OS`);
                             if (p.package_updates > 0) parts.push(`${p.package_updates} pkg`);

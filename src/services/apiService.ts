@@ -201,7 +201,7 @@ class ApiService {
     const method = (fetchOptions.method || 'GET').toUpperCase();
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
       const csrfToken = await this.getCsrfToken();
-      console.log(`🔐 ${method} request - CSRF token:`, csrfToken ? `${csrfToken.substring(0, 20)}...` : 'NOT AVAILABLE');
+      console.log(`🔐 ${method} request - CSRF token:`, csrfToken ? 'PRESENT' : 'NOT AVAILABLE');
       if (csrfToken) {
         Object.assign(headers, { 'x-csrf-token': csrfToken });
         // console.log('✅ Added CSRF token to request headers');
