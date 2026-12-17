@@ -112,7 +112,7 @@ ${bodyHtml}
  * @param {string} dashboardUrl - URL to alert dashboard
  * @returns {string} HTML email content
  */
-export function buildEmployeeAlertHTML(alert, recipientName, dashboardUrl = 'https://romerotechsolutions.com/employees') {
+export function buildEmployeeAlertHTML(alert, recipientName, dashboardUrl = 'https://romerotechsolutions.com/employee') {
   const t = alertTranslationService;
   const d = describeAlert(alert);
   const technical = safeJsonText(alert.indicators_triggered);
@@ -154,7 +154,7 @@ export function buildClientAlertHTML(alert, recipientName, language = 'en', dash
 }
 
 /** Plain text email for employee alert. */
-export function buildEmployeeAlertText(alert, recipientName, dashboardUrl = 'https://romerotechsolutions.com/employees') {
+export function buildEmployeeAlertText(alert, recipientName, dashboardUrl = 'https://romerotechsolutions.com/employee') {
   const t = alertTranslationService;
   const d = describeAlert(alert);
   const technical = safeJsonText(alert.indicators_triggered) || 'No additional technical details';
