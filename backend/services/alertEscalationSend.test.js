@@ -222,3 +222,26 @@ test('escalation email uses the SES sender configured for every other email (SES
   assert.match(src, /process\.env\.SES_FROM_EMAIL/);
   assert.match(src, /SES_FROM_NAME/);
 });
+
+test('escalation email dashboard link lands on the employee dashboard, not the landing page', async () => {
+  const saved = process.env.FRONTEND_URL;
+  try {
+    // FRONTEND_URL is the site ORIGIN: the bare origin renders the marketing landing page
+    // (src/utils/routing.ts maps '/' to 'home'); the employee dashboard lives at /employee.
+    delete process.env.FRONTEND_URL;
+    const h = harness();
+    await run(h, () => svc._escalateAlert(ALERT, POLICY));
+    assert.equal(h.calls.email.length, 1);
+    assert.ok(h.calls.email[0].html.includes('href="https://romerotechsolutions.com/employee"'), h.calls.email[0].html);
+    assert.ok(h.calls.email[0].text.includes('Dashboard: https://romerotechsolutions.com/employee'), h.calls.email[0].text);
+    assert.ok(!h.calls.email[0].html.includes('href="https://romerotechsolutions.com"'));
+
+    // A configured origin (even with a trailing slash) gets exactly one /employee suffix.
+    process.env.FRONTEND_URL = 'https://romerotechsolutions.com/';
+    const h2 = harness();
+    await run(h2, () => svc._escalateAlert(ALERT, POLICY));
+    assert.ok(h2.calls.email[0].html.includes('href="https://romerotechsolutions.com/employee"'), h2.calls.email[0].html);
+  } finally {
+    if (saved === undefined) delete process.env.FRONTEND_URL; else process.env.FRONTEND_URL = saved;
+  }
+});
