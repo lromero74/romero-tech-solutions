@@ -88,3 +88,11 @@ test('staff email keeps the z-score fact that the client email hides', () => {
   assert.match(buildEmployeeAlertHTML(base(), 'P'), /Deviation/);
   assert.ok(!/Deviation/.test(buildClientAlertHTML(base(), 'P', 'en')));
 });
+
+test('employee templates default to the /employee dashboard (singular; /employees falls through to the landing page)', () => {
+  const html = buildEmployeeAlertHTML(base(), 'Pat');
+  assert.ok(html.includes('href="https://romerotechsolutions.com/employee"'), html);
+  const text = buildEmployeeAlertText(base(), 'Pat');
+  assert.ok(text.includes('https://romerotechsolutions.com/employee'), text);
+  assert.ok(!html.includes('/employees') && !text.includes('/employees'));
+});
