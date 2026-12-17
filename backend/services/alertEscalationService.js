@@ -546,7 +546,9 @@ class AlertEscalationService {
       const want = (c, enabled) => enabled === true && (!channels || channels.has(c));
       const message = buildEscalationMessage(alert, step, employee, {
         minutesElapsed,
-        dashboardUrl: process.env.FRONTEND_URL || 'https://romerotechsolutions.com',
+        // FRONTEND_URL is the site ORIGIN: the bare origin renders the marketing landing page
+        // (src/utils/routing.ts maps '/' to 'home'), so the link must carry the employee path.
+        dashboardUrl: `${(process.env.FRONTEND_URL || 'https://romerotechsolutions.com').replace(/\/+$/, '')}/employee`,
       });
       const jobs = [];
       if (want('email', step.notify_email)) jobs.push(() => this._sendEscalationEmail(alert, employee, message, step));
