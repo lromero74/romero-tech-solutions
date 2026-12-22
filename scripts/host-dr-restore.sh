@@ -81,7 +81,12 @@ do_secrets() {
     # Newest bundle wins; older dated ones stay as history.
     latest=$(ls -t "$ROOT"/secrets/secrets-*.gpg 2>/dev/null | head -n1)
     [ -n "$latest" ] || { echo "  FAIL no secrets bundle found"; return 0; }
-    if gpg --list-packets "$latest" 2>/dev/null | grep -q ":pubkey enc packet:"; then
+    # NOTE: list-packets exits 2 on pubkey bundles in a no-tty context (it
+    # tries to decrypt the data packet), so under pipefail a piped grep is
+    # poisoned and the bundle gets misclassified as a passphrase bundle.
+    # Capture the listing with || true, grep the capture (same fix as
+    # host-dr-backup.sh).
+    if grep -q ":pubkey enc packet:" <<<"$(gpg --list-packets "$latest" 2>/dev/null || true)"; then
         # Public-key bundle (nightly job): needs the backup private key.
         # On a brand-new machine the home folder has no keys yet — import
         # first from the separate USB stick, then re-run this section.
