@@ -20,19 +20,30 @@ export interface InFlightUpdate {
   status: 'queued' | 'running' | 'completed' | 'partial' | 'failed';
   progress?: ProgressTick;
   error?: string;
-  result?: any;
+  result?: unknown;
 }
 
-function parseParams(raw: any): { manager: string; packages: string[]; scope: any } {
-  let p = raw;
+// Event shapes inferred from the websocket service (its interfaces are
+// module-local, so Parameters<> keeps this file honest without touching it).
+type ProgressEvent = Parameters<
+  Parameters<typeof websocketService.onAgentCommandProgress>[0]
+>[0];
+type CompletedEvent = Parameters<
+  Parameters<typeof websocketService.onAgentCommandCompleted>[0]
+>[0];
+
+function parseParams(raw: unknown): { manager: string; packages: string[]; scope: InFlightUpdate['scope'] } {
+  let p: unknown = raw;
   if (typeof p === 'string') {
     try { p = JSON.parse(p); } catch { p = {}; }
   }
   if (!p || typeof p !== 'object') return { manager: '', packages: [], scope: 'all' };
+  const rec = p as Record<string, unknown>;
+  const scopeRaw = typeof rec.scope === 'string' ? rec.scope : 'all';
   return {
-    manager: typeof p.manager === 'string' ? p.manager : '',
-    packages: Array.isArray(p.packages) ? p.packages.filter((x: any) => typeof x === 'string') : [],
-    scope: p.scope || 'all',
+    manager: typeof rec.manager === 'string' ? rec.manager : '',
+    packages: Array.isArray(rec.packages) ? rec.packages.filter((x): x is string => typeof x === 'string') : [],
+    scope: scopeRaw === 'selected' || scopeRaw === 'security_only' || scopeRaw === 'all' ? scopeRaw : 'all',
   };
 }
 
@@ -60,15 +71,15 @@ export function useInFlightUpdates(agentId: string | undefined, onCompleted?: (i
         const resp = await agentService.getAgentCommands(agentId);
         if (cancelled || !resp.success || !resp.data) return;
         const rows = resp.data.commands || [];
-        const open = rows.filter((r: any) =>
+        const open = rows.filter(r =>
           r.command_type === 'update_packages' &&
           ['pending', 'delivered', 'acknowledged', 'executing'].includes(r.status));
         if (open.length === 0) return;
         setInFlight(prev => {
           const known = new Set(prev.map(u => u.commandId));
           const seeded = open
-            .filter((r: any) => !known.has(r.id))
-            .map((r: any) => {
+            .filter(r => !known.has(r.id))
+            .map(r => {
               const parsed = parseParams(r.command_params);
               const rowProgress = r?.result_payload?.progress as ProgressTick | undefined;
               return {
@@ -91,7 +102,7 @@ export function useInFlightUpdates(agentId: string | undefined, onCompleted?: (i
 
   useEffect(() => {
     if (!agentId) return;
-    const unsubProgress = websocketService.onAgentCommandProgress((evt: any) => {
+    const unsubProgress = websocketService.onAgentCommandProgress((evt: ProgressEvent) => {
       if (evt.agent_id !== agentId) return;
       if (evt.command_type && evt.command_type !== 'update_packages') return;
       setInFlight(prev => {
@@ -101,7 +112,7 @@ export function useInFlightUpdates(agentId: string | undefined, onCompleted?: (i
           : u);
       });
     });
-    const unsubComplete = websocketService.onAgentCommandCompleted((evt: any) => {
+    const unsubComplete = websocketService.onAgentCommandCompleted((evt: CompletedEvent) => {
       if (evt.agent_id !== agentId) return;
       if (evt.command_type && evt.command_type !== 'update_packages') return;
       const terminalStatus = evt.status === 'completed' ? 'completed'
@@ -111,11 +122,11 @@ export function useInFlightUpdates(agentId: string | undefined, onCompleted?: (i
         : u));
       if (terminalStatus === 'completed' || terminalStatus === 'partial') {
         const results = Array.isArray(evt.result?.results) ? evt.result.results : [];
-        const succeeded = results
-          .filter((r: any) => r.outcome === 'succeeded'
+        const succeeded = (results as Array<Record<string, unknown>>)
+          .filter(r => r.outcome === 'succeeded'
             || (r.outcome === 'skipped' && r.skipped_reason === 'already_at_latest'))
-          .map((r: any) => r.package)
-          .filter((x: any) => typeof x === 'string');
+          .map(r => r.package)
+          .filter((x): x is string => typeof x === 'string');
         onCompletedRef.current?.({
           commandId: evt.command_id,
           succeeded,
@@ -128,7 +139,7 @@ export function useInFlightUpdates(agentId: string | undefined, onCompleted?: (i
     return () => { unsubProgress(); unsubComplete(); };
   }, [agentId]);
 
-  const queue = useCallback((commandId: string, info: { manager: string; packages: string[]; scope: any }) => {
+  const queue = useCallback((commandId: string, info: { manager: string; packages: string[]; scope: InFlightUpdate['scope'] }) => {
     setInFlight(prev => prev.some(u => u.commandId === commandId)
       ? prev
       : [...prev, { commandId, manager: info.manager, packages: info.packages, scope: info.scope, status: 'queued' as const }]);

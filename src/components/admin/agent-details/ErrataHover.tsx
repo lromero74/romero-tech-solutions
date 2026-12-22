@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import apiService from '../../../services/apiService';
 
@@ -22,6 +22,7 @@ interface CachedErrata {
 }
 
 const cache = new Map<string, CachedErrata | null>();
+const inflight = new Set<string>();
 
 /**
  * Info hover showing the developer-provided errata behind an update —
@@ -35,52 +36,62 @@ export const ErrataHover: React.FC<{
   fromVersion: string;
   toVersion: string;
 }> = ({ manager, packageName, fromVersion, toVersion }) => {
-  const [errata, setErrata] = useState<CachedErrata | null | undefined>(undefined);
+  const [fetched, setFetched] = useState<CachedErrata | null | undefined>(undefined);
+  const [lastKey, setLastKey] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const ecosystem = ecosystemMap[manager.toLowerCase()];
   const key = `${ecosystem}|${packageName}|${fromVersion}|${toVersion}`;
 
-  useEffect(() => {
-    if (!open || errata !== undefined || !ecosystem) return;
-    if (cache.has(key)) {
-      setErrata(cache.get(key) ?? null);
-      return;
-    }
-    let cancelled = false;
+  // Row reuse with different props must not show the previous package's
+  // errata: reset on key change during render (sanctioned derived-state
+  // pattern, not an effect).
+  if (lastKey !== key) {
+    setLastKey(key);
+    setFetched(undefined);
+  }
+
+  // Render-side cache read (a pure Map lookup, no setState): rows that
+  // were already fetched show instantly without another request.
+  const errata = cache.get(key) ?? fetched;
+
+  const ensureLoaded = () => {
+    if (!ecosystem || cache.has(key) || fetched !== undefined || inflight.has(key)) return;
+    inflight.add(key);
     apiService
-      .get('/agents/packages/vulnerabilities', {
+      .get<{
+        success: boolean;
+        data?: { vulnerabilities?: Array<{ id?: string; summary?: string }> };
+      }>('/agents/packages/vulnerabilities', {
         params: { ecosystem, package: packageName, from_version: fromVersion, to_version: toVersion },
       })
-      .then((r: any) => {
-        if (cancelled) return;
+      .then((r) => {
+        let value: CachedErrata | null = null;
         if (r?.success && r?.data) {
-          const vulns = r.data.vulnerabilities || [];
-          const value: CachedErrata | null = vulns.length === 0
+          const vulns = r.data.vulnerabilities ?? [];
+          const first = vulns[0];
+          value = vulns.length === 0 || !first
             ? null
-            : {
-                count: vulns.length,
-                summary: vulns[0].summary || vulns[0].id || 'Security advisory',
-              };
-          cache.set(key, value);
-          setErrata(value);
-        } else {
-          cache.set(key, null);
-          setErrata(null);
+            : { count: vulns.length, summary: first.summary || first.id || 'Security advisory' };
         }
+        cache.set(key, value);
+        inflight.delete(key);
+        setFetched(value);
       })
       .catch(() => {
-        if (!cancelled) setErrata(null);
+        cache.set(key, null);
+        inflight.delete(key);
+        setFetched(null);
       });
-    return () => { cancelled = true; };
-  }, [open, errata, ecosystem, key, packageName, fromVersion, toVersion]);
+  };
 
   if (!ecosystem) return null;
 
   const show = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
     setOpen(true);
+    ensureLoaded();
   };
   const hide = () => {
     closeTimer.current = setTimeout(() => setOpen(false), 120);

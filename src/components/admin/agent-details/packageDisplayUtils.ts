@@ -3,19 +3,20 @@
 // rows. Older agents omit them entirely — callers render "—" in that case.
 
 /** Raw byte count when the row carries one, otherwise null. */
-export function readDownloadSizeBytes(pkg: any): number | null {
+export function readDownloadSizeBytes(pkg: unknown): number | null {
   if (!pkg || typeof pkg !== 'object') return null;
+  const rec = pkg as Record<string, unknown>;
   const candidates = [
-    pkg.download_size_bytes,
-    pkg.download_size,
-    pkg.size_bytes,
-    pkg.size,
+    rec.download_size_bytes,
+    rec.download_size,
+    rec.size_bytes,
+    rec.size,
   ];
   for (const v of candidates) {
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
   }
   // Agent inventory reports MB in places; outdated rows may follow suit.
-  const mbCandidates = [pkg.size_mb, pkg.download_size_mb];
+  const mbCandidates = [rec.size_mb, rec.download_size_mb];
   for (const v of mbCandidates) {
     const n = typeof v === 'string' ? Number(v) : v;
     if (typeof n === 'number' && Number.isFinite(n) && n >= 0) return Math.round(n * 1024 * 1024);
@@ -24,7 +25,7 @@ export function readDownloadSizeBytes(pkg: any): number | null {
 }
 
 /** Human-readable size, or null when the row carries no size info. */
-export function formatDownloadSize(pkg: any): string | null {
+export function formatDownloadSize(pkg: unknown): string | null {
   const bytes = readDownloadSizeBytes(pkg);
   if (bytes === null) return null;
   if (bytes === 0) return '0 B';
