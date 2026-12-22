@@ -71,6 +71,10 @@ interface UpdatePackageDialogProps {
   packages: string[];     // [] = scope=all
   scope: 'all' | 'selected' | 'security_only';
   onClose: () => void;
+  // When provided, the dialog is confirmation-only: it queues the command,
+  // hands the commandId to the parent for inline (non-blocking) tracking,
+  // and closes immediately instead of flipping into its own running state.
+  onQueued?: (commandId: string, info: { manager: string; packages: string[]; scope: 'all' | 'selected' | 'security_only' }) => void;
   // Called whenever the agent reports a terminal status. The first
   // arg is package names whose outcome implies they're no longer
   // outdated (succeeded OR skipped-because-already-at-latest), so
@@ -83,7 +87,7 @@ interface UpdatePackageDialogProps {
 }
 
 export const UpdatePackageDialog: React.FC<UpdatePackageDialogProps> = ({
-  agentId, manager, packages, scope, onClose, onResult,
+  agentId, manager, packages, scope, onClose, onResult, onQueued,
 }) => {
   const [state, setState] = useState<DialogState>({ kind: 'idle' });
 
@@ -250,6 +254,13 @@ export const UpdatePackageDialog: React.FC<UpdatePackageDialogProps> = ({
         manager, scope, packages,
       });
       if (resp.success && resp.data?.command_id) {
+        // Confirmation-only path: hand off to the parent's inline tracker
+        // and close so the admin keeps full use of the dashboard.
+        if (onQueued) {
+          onQueued(resp.data.command_id, { manager, packages, scope });
+          onClose();
+          return;
+        }
         setState({ kind: 'queued', commandId: resp.data.command_id });
       } else {
         setState({ kind: 'failed', error: resp.message || 'Failed to queue command' });

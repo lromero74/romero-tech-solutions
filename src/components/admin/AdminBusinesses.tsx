@@ -4,6 +4,7 @@ import { themeClasses } from '../../contexts/ThemeContext';
 import { usePermission } from '../../hooks/usePermission';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
 import { getCustomerDisplay } from '../../utils/customerDisplay';
+import { clientsForBusiness } from '../../utils/businessMatch';
 
 interface Business {
   id: string;
@@ -151,9 +152,10 @@ const AdminBusinesses: React.FC<AdminBusinessesProps> = ({
 
   // Final debug - what data is the component actually receiving?
 
-  // Function to get clients for a specific business
-  const getClientsForBusiness = (businessName: string) => {
-    return clients.filter(client => client.businessName === businessName);
+  // Clients of a business, matched by id. Name equality only counts for
+  // legacy rows without a business id when the name is unambiguous.
+  const getClientsForBusiness = (business: { id: string; businessName: string }) => {
+    return clientsForBusiness(clients, business, businesses);
   };
 
   // Helper function to handle column sorting
@@ -241,7 +243,7 @@ const AdminBusinesses: React.FC<AdminBusinessesProps> = ({
             <div className={`text-sm font-medium ${themeClasses.text.secondary}`}>Total Clients</div>
             <div className="text-2xl font-bold text-blue-600">
               {filteredBusinesses.reduce((total, business) => {
-                return total + getClientsForBusiness(business.businessName).length;
+                return total + getClientsForBusiness(business).length;
               }, 0)}
             </div>
           </div>
@@ -449,7 +451,7 @@ const AdminBusinesses: React.FC<AdminBusinessesProps> = ({
             </thead>
             <tbody className={`${themeClasses.bg.primary} divide-y divide-gray-200 dark:divide-gray-700`}>
               {filteredBusinesses.map((business, index) => {
-                const businessClients = getClientsForBusiness(business.businessName);
+                const businessClients = getClientsForBusiness(business);
                 return (
                   <tr key={`${business.id}-${index}`} className={`${themeClasses.bg.hover}`}>
                     <td className={`px-6 py-4 whitespace-nowrap border-l border-r ${themeClasses.border.primary}`}>
@@ -763,7 +765,7 @@ const AdminBusinesses: React.FC<AdminBusinessesProps> = ({
       {/* Business Cards - Mobile */}
       <div className="lg:hidden space-y-4">
         {filteredBusinesses.map((business, index) => {
-          const businessClients = getClientsForBusiness(business.businessName);
+          const businessClients = getClientsForBusiness(business);
           return (
             <div
               key={`${business.id}-${index}`}

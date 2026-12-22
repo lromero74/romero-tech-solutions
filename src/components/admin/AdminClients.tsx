@@ -20,6 +20,7 @@ import { adminService } from '../../services/adminService';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
 import ConfirmationDialog from '../common/ConfirmationDialog';
 import { getCustomerDisplay } from '../../utils/customerDisplay';
+import { findBusinessForClient } from '../../utils/businessMatch';
 
 interface Client {
   id: string;
@@ -213,10 +214,8 @@ const AdminClients: React.FC<AdminClientsProps> = ({
   const canClientBeRestored = (client: Client): boolean => {
     if (!client.softDelete) return true; // Not soft deleted, no restriction
 
-    // Check if parent business is soft deleted
-    const parentBusiness = client.businessId
-      ? businesses.find(b => b.id === client.businessId)
-      : businesses.find(b => b.businessName === client.businessName);
+    // Check if parent business is soft deleted (id-first; ambiguous names don't match)
+    const parentBusiness = findBusinessForClient(businesses, client);
     return !parentBusiness?.softDelete; // Can restore if parent business is not soft deleted
   };
 

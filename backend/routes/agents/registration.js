@@ -79,6 +79,26 @@ router.post('/register', async (req, res) => {
       });
     }
 
+    // Fail closed on tokens minted before the creation-time business check:
+    // a location from another business must never attach to the new device.
+    if (tokenData.service_location_id) {
+      const locCheck = await query(
+        'SELECT business_id FROM service_locations WHERE id = $1',
+        [tokenData.service_location_id]
+      );
+      if (locCheck.rows.length === 0 || locCheck.rows[0].business_id !== tokenData.business_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Registration token has a service location from a different business',
+          code: 'LOCATION_BUSINESS_MISMATCH'
+        });
+      }
+    }
+
+    // Device + token-use must be atomic: a crash between the INSERT and
+    // the token UPDATE would leave a live device on a reusable token.
+    await query('BEGIN');
+
     // Generate permanent opaque agent token (see authenticateAgent
     // middleware for rationale).
     const agentId = uuidv4();
@@ -143,6 +163,8 @@ router.post('/register', async (req, res) => {
       [agentId, tokenData.id]
     );
 
+    await query('COMMIT');
+
     logger.debug(`✅ Agent registered successfully: ${device_name} (${agentId})`);
 
     res.json({
@@ -157,6 +179,9 @@ router.post('/register', async (req, res) => {
     });
 
   } catch (error) {
+    // Undo a half-finished registration (device without token-use or vice
+    // versa). No-op when we never reached BEGIN.
+    await query('ROLLBACK').catch(() => {});
     logger.error('Agent registration error:', error);
     res.status(500).json({
       success: false,

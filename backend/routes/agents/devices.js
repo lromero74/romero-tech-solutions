@@ -49,6 +49,37 @@ router.post('/registration-tokens', authMiddleware, requireEmployee, async (req,
     // Verify employee has access to this business
     const employeeId = req.user.id;
 
+    // The token binds a business to a service location at registration
+    // time, so the location must belong to that business — otherwise the
+    // newly registered device shows another business's address.
+    if (service_location_id) {
+      if (!isUuid(String(service_location_id))) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid service location id',
+          code: 'INVALID_SERVICE_LOCATION'
+        });
+      }
+      const locCheck = await query(
+        'SELECT business_id FROM service_locations WHERE id = $1',
+        [service_location_id]
+      );
+      if (locCheck.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: 'Service location not found',
+          code: 'LOCATION_NOT_FOUND'
+        });
+      }
+      if (locCheck.rows[0].business_id !== business_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Service location belongs to a different business',
+          code: 'LOCATION_BUSINESS_MISMATCH'
+        });
+      }
+    }
+
     // Generate secure random token
     const token = crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date();
@@ -194,7 +225,7 @@ router.get('/', authMiddleware, async (req, res) => {
       FROM agent_devices ad
       LEFT JOIN businesses b ON ad.business_id = b.id
       ${INDIVIDUAL_CONTACT_JOIN}
-      LEFT JOIN service_locations sl ON ad.service_location_id = sl.id
+      LEFT JOIN service_locations sl ON ad.service_location_id = sl.id AND sl.business_id = ad.business_id
       WHERE ad.soft_delete = false
     `;
 
@@ -348,6 +379,9 @@ router.get('/:agent_id', authMiddleware, async (req, res) => {
       SELECT
         ad.*,
         b.business_name,
+        b.is_individual,
+        u.first_name as individual_first_name,
+        u.last_name as individual_last_name,
         sl.location_name,
         sl.street_address_1 as location_street,
         sl.street_address_2 as location_street2,
@@ -358,7 +392,8 @@ router.get('/:agent_id', authMiddleware, async (req, res) => {
         e.first_name || ' ' || e.last_name as created_by_name
       FROM agent_devices ad
       LEFT JOIN businesses b ON ad.business_id = b.id
-      LEFT JOIN service_locations sl ON ad.service_location_id = sl.id
+      ${INDIVIDUAL_CONTACT_JOIN}
+      LEFT JOIN service_locations sl ON ad.service_location_id = sl.id AND sl.business_id = ad.business_id
       LEFT JOIN employees e ON ad.created_by = e.id
       WHERE ad.id = $1 AND ad.soft_delete = false
     `;
@@ -815,6 +850,38 @@ router.patch('/:agent_id', authMiddleware, requireEmployee, async (req, res) => 
         message: 'Agent not found',
         code: 'AGENT_NOT_FOUND'
       });
+    }
+
+    // A service location always belongs to exactly one business. Accepting a
+    // location from another business leaves the dashboard showing the wrong
+    // business's address on this device (seen when a device moved businesses
+    // but kept its old service_location_id). Reject the mismatch instead.
+    if (service_location_id !== undefined && service_location_id) {
+      if (!isUuid(String(service_location_id))) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid service location id',
+          code: 'INVALID_SERVICE_LOCATION'
+        });
+      }
+      const locResult = await query(
+        'SELECT business_id FROM service_locations WHERE id = $1',
+        [service_location_id]
+      );
+      if (locResult.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: 'Service location not found',
+          code: 'LOCATION_NOT_FOUND'
+        });
+      }
+      if (locResult.rows[0].business_id !== agentResult.rows[0].business_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Service location belongs to a different business',
+          code: 'LOCATION_BUSINESS_MISMATCH'
+        });
+      }
     }
 
     // Build dynamic update query based on provided fields

@@ -7,6 +7,10 @@ import { UpdatePackageDialog } from './UpdatePackageDialog';
 import { ChangelogDialog } from './ChangelogDialog';
 import { isManagerBlocked, BLOCKED_TOOLTIP } from './updateRulesUtils';
 import { MaintenanceWindowPointer } from './MaintenanceWindowPointer';
+import { useInFlightUpdates } from './useInFlightUpdates';
+import { InlineUpdateStatus } from './InlineUpdateStatus';
+import { ErrataHover } from './ErrataHover';
+import { formatDownloadSize } from './packageDisplayUtils';
 
 // Human-readable labels for the system-updater identifiers the agent
 // reports on system-managed (vendor-owned) packages. Lets us render a
@@ -75,6 +79,27 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
   useEffect(() => {
     setHiddenAfterUpdate(new Set());
   }, [outdatedRaw]);
+  // Inline (non-blocking) update tracking: queued here on confirm, then
+  // followed via websocket progress/completion. Optimistic-hide still
+  // runs through the same succeeded-names path as the old modal flow.
+  const applySucceededNames = (succeeded: string[]) => {
+    if (succeeded.length === 0 || !Array.isArray(outdatedRaw)) return;
+    const rows = outdatedRaw as any[];
+    setHiddenAfterUpdate(prev => {
+      const newSet = new Set(prev);
+      for (const name of succeeded) {
+        for (const row of rows) {
+          if (row.name === name) {
+            newSet.add(`${row.package_manager}|${name}`);
+          }
+        }
+      }
+      return newSet;
+    });
+  };
+  const { inFlight, queue, dismiss } = useInFlightUpdates(agentId, ({ succeeded }) => {
+    applySucceededNames(succeeded);
+  });
 
   // Build the visible list once per render so the table, the
   // "Update all <manager>" button group, AND the empty-state
@@ -273,6 +298,9 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
         )}
       </div>
 
+      {/* Inline non-blocking status for queued/running updates. */}
+      {agentId && <InlineUpdateStatus updates={inFlight} onDismiss={dismiss} />}
+
       {/* Warning for outdated packages */}
       {displayCounts.total > 0 && (
         <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
@@ -322,13 +350,22 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
                         <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">{t('agentDetails.packageManagerStatus.tableHeaderInstalled', undefined, 'Installed')}</th>
                         <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">{t('agentDetails.packageManagerStatus.tableHeaderLatest', undefined, 'Latest')}</th>
                         <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">{t('agentDetails.packageManagerStatus.tableHeaderManager', undefined, 'Manager')}</th>
+                        <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">Size</th>
                         {agentId && <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">Action</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {actionableOutdated.slice(0, 50).map((pkg: any, idx: number) => (
                         <tr key={idx} className="border-b border-blue-100 dark:border-blue-800/50">
-                          <td className="py-1 px-2 text-blue-800 dark:text-blue-200">{pkg.name}</td>
+                          <td className="py-1 px-2 text-blue-800 dark:text-blue-200">
+                            {pkg.name}
+                            <ErrataHover
+                              manager={pkg.package_manager}
+                              packageName={pkg.name}
+                              fromVersion={pkg.installed_version}
+                              toVersion={pkg.latest_version}
+                            />
+                          </td>
                           <td className="py-1 px-2 text-red-600 dark:text-red-400">{pkg.installed_version}</td>
                           <td className="py-1 px-2">
                             {/* Clicking the new version opens the
@@ -347,6 +384,7 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
                             </button>
                           </td>
                           <td className="py-1 px-2 text-blue-800 dark:text-blue-200">{pkg.package_manager}</td>
+                          <td className="py-1 px-2 text-blue-800 dark:text-blue-200">{formatDownloadSize(pkg) ?? '—'}</td>
                           {agentId && (
                             <td className="py-1 px-2">
                               {canUpdate(pkg.package_manager) && isManagerBlocked(blockedManagers, pkg.package_manager) ? (
@@ -483,25 +521,11 @@ export const PackageManagerStatus: React.FC<AgentDetailsComponentProps & { agent
           packages={dialog.packages}
           scope={dialog.scope}
           onClose={() => setDialog(null)}
+          onQueued={(commandId, info) => queue(commandId, info)}
           onResult={(succeeded) => {
-            // Optimistic-hide each succeeded package so the row
-            // disappears immediately. We key on the *displayed*
-            // package_manager string (e.g. "homebrew", "pip") which
-            // is what outdated_packages_data uses; the canonical
-            // manager passed to the agent ("brew", "pip") may
-            // differ, so we look up the original rows by name.
-            if (succeeded.length === 0) return;
-            const newSet = new Set(hiddenAfterUpdate);
-            for (const name of succeeded) {
-              if (Array.isArray(outdatedRaw)) {
-                for (const row of outdatedRaw as any[]) {
-                  if (row.name === name) {
-                    newSet.add(`${row.package_manager}|${name}`);
-                  }
-                }
-              }
-            }
-            setHiddenAfterUpdate(newSet);
+            // Legacy path (dialog without onQueued). The inline tracker
+            // now handles optimistic-hide via its own onCompleted hook.
+            applySucceededNames(succeeded);
           }}
         />
       )}

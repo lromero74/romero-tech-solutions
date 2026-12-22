@@ -11,6 +11,18 @@ import type { ChangelogEntry } from './changelog';
 
 export const clientChangelog: ChangelogEntry[] = [
   {
+    version: '1.133.0',
+    date: '2026-12-21',
+    added: [
+      {
+        en: '📦 Device updates now show their progress right on the page, and each update shows its download size.',
+        es: '📦 Las actualizaciones de los dispositivos ahora muestran su progreso en la página, y cada actualización muestra su tamaño de descarga.',
+      },
+    ],
+    improved: [],
+    fixed: [],
+  },
+  {
     version: '1.121.4',
     date: '2026-12-06',
     added: [

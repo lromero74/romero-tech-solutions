@@ -11,6 +11,7 @@ import { usePermission } from '../../hooks/usePermission';
 import { useEnhancedAuth } from '../../contexts/EnhancedAuthContext';
 import { useOptionalClientLanguage } from '../../contexts/ClientLanguageContext';
 import { agentService, AgentDevice, AgentMetric, AgentAlert, AgentCommand, AgentPolicy } from '../../services/agentService';
+import { getCustomerDisplay } from '../../utils/customerDisplay';
 import { automationService, AutomationPolicy, AutomationScript, PolicyExecutionHistory } from '../../services/automationService';
 import { PermissionDeniedModal } from './shared/PermissionDeniedModal';
 import MetricsChartECharts from './MetricsChartECharts';
@@ -929,7 +930,12 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
           <div className="min-w-0 break-words">
             <p className={`text-xs ${themeClasses.text.muted} mb-1`}>{t('agentDetails.labels.business', undefined, 'Business')}</p>
             <p className={`text-sm font-medium ${themeClasses.text.primary}`}>
-              {agent.business_name || t('agentDetails.messages.notAvailable', undefined, 'N/A')}
+              {getCustomerDisplay({
+                businessName: agent.business_name,
+                isIndividual: agent.is_individual,
+                firstName: agent.individual_first_name,
+                lastName: agent.individual_last_name,
+              }).label || t('agentDetails.messages.notAvailable', undefined, 'N/A')}
             </p>
           </div>
           <div>

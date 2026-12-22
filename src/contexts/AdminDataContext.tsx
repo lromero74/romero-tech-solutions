@@ -5,6 +5,7 @@ import { useEnhancedAuth } from './EnhancedAuthContext';
 import { Role } from '../types/database';
 import { Permission, permissionService } from '../services/permissionService';
 import apiService from '../services/apiService';
+import { findBusinessForClient } from '../utils/businessMatch';
 
 export interface Employee {
   id: string;
@@ -417,11 +418,10 @@ export const AdminDataProvider: React.FC<AdminDataProviderProps> = ({ children }
     serviceLocations: ServiceLocation[]
   ): Client[] => {
     return rawClients.map(client => {
-      // Find the business for this client by matching business name
+      // Id-first lookup; a name match only counts when unambiguous, so
+      // duplicate business names can never cross-attribute clients.
       const ref = client as { businessId?: string; businessName?: string };
-      const business = ref.businessId
-        ? businesses.find(b => b.id === ref.businessId)
-        : businesses.find(b => b.businessName === ref.businessName);
+      const business = findBusinessForClient(businesses, ref);
       if (business) {
         // Find the headquarters service location for this business
         const headquartersLocation = serviceLocations.find(sl =>

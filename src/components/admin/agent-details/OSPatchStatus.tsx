@@ -6,6 +6,10 @@ import { useOptionalClientLanguage } from '../../../contexts/ClientLanguageConte
 import { UpdatePackageDialog } from './UpdatePackageDialog';
 import { isManagerBlocked, BLOCKED_TOOLTIP } from './updateRulesUtils';
 import { ChangelogDialog } from './ChangelogDialog';
+import { useInFlightUpdates } from './useInFlightUpdates';
+import { InlineUpdateStatus } from './InlineUpdateStatus';
+import { ErrataHover } from './ErrataHover';
+import { formatDownloadSize } from './packageDisplayUtils';
 import { MaintenanceWindowPointer } from './MaintenanceWindowPointer';
 import { agentService } from '../../../services/agentService';
 import {
@@ -49,6 +53,19 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
     () => filterVisiblePatches(patchesRaw as any[], hidden),
     [patchesRaw, hidden]
   );
+  // Inline (non-blocking) update tracking shared with PackageManagerStatus.
+  const { inFlight, queue, dismiss } = useInFlightUpdates(agentId, ({ succeeded }) => {
+    if (succeeded.length === 0 || !Array.isArray(patchesRaw)) return;
+    setHidden(prev => {
+      const next = new Set(prev);
+      for (const name of succeeded) {
+        for (const row of patchesRaw as any[]) {
+          if (row.name === name) next.add(`${row.package_manager}|${name}`);
+        }
+      }
+      return next;
+    });
+  });
 
   const distroUpgrade = latestMetrics?.distro_upgrade;
   // Track Reboot button state up here (before any early returns) so
@@ -166,6 +183,7 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
           </button>
         )}
       </div>
+      {agentId && <InlineUpdateStatus updates={inFlight} onDismiss={dismiss} />}
 
       {/* Distro release upgrade banner — surfaced first because it's
           the highest-impact action available on this panel. */}
@@ -498,6 +516,7 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
                     <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">Available</th>
                     <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">Source</th>
                     <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">Manager</th>
+                    <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">Size</th>
                     {agentId && <th className="text-left py-1 px-2 font-semibold text-blue-900 dark:text-blue-100">Action</th>}
                   </tr>
                 </thead>
@@ -521,6 +540,12 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
                           <span className="flex items-center gap-1">
                             {p.security && <Shield className="w-3 h-3 text-red-500" />}
                             <span>{p.name}</span>
+                            <ErrataHover
+                              manager={p.package_manager || 'os'}
+                              packageName={p.name}
+                              fromVersion={p.current_version || ''}
+                              toVersion={p.available_version || ''}
+                            />
                             {versionTag && (
                               <span className={`text-xs ${themeClasses.text.muted}`}>
                                 v{versionTag}
@@ -549,6 +574,7 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
                           {p.source || '—'}
                         </td>
                         <td className={`py-1 px-2 ${themeClasses.text.secondary}`}>{p.package_manager || '—'}</td>
+                        <td className={`py-1 px-2 ${themeClasses.text.secondary}`}>{formatDownloadSize(p) ?? '—'}</td>
                         {agentId && (
                           <td className="py-1 px-2">
                             {isPendingReboot ? (
@@ -590,19 +616,20 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
           packages={dialog.packages}
           scope={dialog.scope}
           onClose={() => setDialog(null)}
+          onQueued={(commandId, info) => queue(commandId, info)}
           onResult={(succeeded) => {
-            if (succeeded.length === 0) return;
-            const next = new Set(hidden);
-            for (const name of succeeded) {
-              if (Array.isArray(patchesRaw)) {
+            if (succeeded.length === 0 || !Array.isArray(patchesRaw)) return;
+            setHidden(prev => {
+              const next = new Set(prev);
+              for (const name of succeeded) {
                 for (const row of patchesRaw as any[]) {
                   if (row.name === name) {
                     next.add(`${row.package_manager}|${name}`);
                   }
                 }
               }
-            }
-            setHidden(next);
+              return next;
+            });
           }}
         />
       )}

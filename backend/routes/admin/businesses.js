@@ -108,7 +108,13 @@ router.get('/businesses', async (req, res) => {
       FROM businesses b
       LEFT JOIN service_locations hq ON hq.business_id = b.id AND hq.is_headquarters = true
       LEFT JOIN hourly_rate_categories rc ON b.rate_category_id = rc.id
-      LEFT JOIN users u ON b.id = u.business_id AND b.is_individual = true
+      LEFT JOIN LATERAL (
+        SELECT u2.first_name, u2.last_name
+        FROM users u2
+        WHERE b.is_individual = true AND u2.business_id = b.id
+        ORDER BY u2.is_primary_contact DESC NULLS LAST, u2.created_at ASC
+        LIMIT 1
+      ) u ON true
       ORDER BY b.business_name
     `);
 

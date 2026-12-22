@@ -957,7 +957,7 @@ router.post('/complete-onboarding', authenticateClient, async (req, res) => {
     // Update business name if provided
     if (businessName) {
       await client.query(
-        'UPDATE businesses SET name = $1, is_individual = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+        'UPDATE businesses SET business_name = $1, is_individual = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
         [businessName, isIndividual || false, businessId]
       );
     }

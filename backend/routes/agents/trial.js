@@ -428,6 +428,10 @@ router.post('/trial/heartbeat', async (req, res) => {
       const { userId, businessId } = await getOrCreateTrialUser(trial_email);
 
       // Update heartbeat, link to business if not already linked
+      // When the heartbeat moves the device to a different business, its
+      // old service location must not come along: locations are
+      // per-business, and keeping it would show the wrong business's
+      // address (the trigger in 119 would reject the row anyway).
       await query(
         `UPDATE agent_devices
          SET last_heartbeat = NOW(),
@@ -436,6 +440,10 @@ router.post('/trial/heartbeat', async (req, res) => {
              trial_email = $4,
              trial_user_id = $5,
              business_id = $6,
+             service_location_id = CASE
+               WHEN business_id IS DISTINCT FROM $6 THEN NULL
+               ELSE service_location_id
+             END,
              is_guest = false,
              updated_at = NOW()
          WHERE id = $1`,
@@ -894,6 +902,22 @@ router.post('/trial/convert', async (req, res) => {
         message: 'Registration token has expired',
         code: 'TOKEN_EXPIRED'
       });
+    }
+
+    // Fail closed on cross-business tokens: a location from another
+    // business must never attach to the converted device.
+    if (tokenData.service_location_id) {
+      const locCheck = await query(
+        'SELECT business_id FROM service_locations WHERE id = $1',
+        [tokenData.service_location_id]
+      );
+      if (locCheck.rows.length === 0 || locCheck.rows[0].business_id !== tokenData.business_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Registration token has a service location from a different business',
+          code: 'LOCATION_BUSINESS_MISMATCH'
+        });
+      }
     }
 
     // BEGIN TRANSACTION - Atomic conversion

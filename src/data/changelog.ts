@@ -30,6 +30,21 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.133.0',
+    date: '2026-12-21',
+    added: [
+      '📦 Package updates now show their progress right inside the device page while they run, so the page stays usable instead of being blocked by a popup.',
+      '📦 Each outdated package now shows its download size, and hovering the info icon tells you what the update fixes.',
+    ],
+    improved: [
+      '🏢 Customers and locations are now matched by account instead of by name, so two customers can share an address without their details mixing.',
+    ],
+    fixed: [
+      '🏢 Fixed devices moved to a different customer keeping the old location on screen.',
+      '🔒 Moving a device, registering one, or converting a trial can no longer attach a location that belongs to a different customer.',
+    ],
+  },
+  {
     version: '1.132.0',
     date: '2026-12-15',
     added: [
