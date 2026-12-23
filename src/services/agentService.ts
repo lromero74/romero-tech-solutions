@@ -87,6 +87,10 @@ export interface AgentDevice {
     // legacy agent without the flag: trust the values as before.
     patch_scan_ok?: boolean | null;
     patch_scan_at?: string | null;
+    // True = the scanner timed out repeatedly: the OS update service
+    // itself is wedged (on macOS only a reboot clears it). Absent/null =
+    // legacy agent without the signal.
+    update_service_stuck?: boolean | null;
   } | null;
   business_name?: string; // Joined from businesses table
   is_individual?: boolean; // From businesses table
@@ -263,6 +267,10 @@ export interface AgentMetric {
   // legacy agent without the flag: trust the values as before.
   patch_scan_ok?: boolean | null;
   patch_scan_at?: string | null;
+  // True = the scanner timed out repeatedly: the OS update service
+  // itself is wedged (on macOS only a reboot clears it). Absent/null =
+  // legacy agent without the signal.
+  update_service_stuck?: boolean | null;
   eol_status?: string | null;
   eol_date?: string | null;
   security_eol_date?: string | null;

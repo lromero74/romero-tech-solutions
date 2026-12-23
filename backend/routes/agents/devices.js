@@ -215,6 +215,7 @@ router.get('/', authMiddleware, async (req, res) => {
               -- explicit false means the scan is unknown, never clean.
               COALESCE(am.patch_scan_ok, true) AS patch_scan_ok,
               am.patch_scan_at AS patch_scan_at,
+              COALESCE(am.update_service_stuck, false) AS update_service_stuck,
               am.collected_at AS observed_at
             FROM agent_metrics am
             WHERE am.agent_device_id = ad.id

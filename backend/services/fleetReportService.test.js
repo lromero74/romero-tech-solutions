@@ -114,6 +114,19 @@ test('unknown scan is amber-flagged, never scored clean', () => {
   assert.notEqual(r.status, 'green');
 });
 
+test('wedged update service is red-flagged with a reboot finding', () => {
+  const r = scoreDevice(healthy({ patches_available: 0, patch_scan_ok: false, update_service_stuck: true }), {}, NOW);
+  assert.ok(codes(r).includes('update_service_stuck'));
+  assert.equal(r.status, 'red');
+  // The generic unknown flag still fires alongside the specific one.
+  assert.ok(codes(r).includes('patch_status_unknown'));
+});
+
+test('no stuck finding for healthy or legacy rows', () => {
+  assert.ok(!codes(scoreDevice(healthy(), {}, NOW)).includes('update_service_stuck'));
+  assert.ok(!codes(scoreDevice(healthy({ patch_scan_ok: false }), {}, NOW)).includes('update_service_stuck'));
+});
+
 test('patch compliance excludes unknown scans from clean counts and totals', () => {
   const c = computePatchCompliance([
     { metric_collected_at: NOW, patches_available: 0, security_patches_available: 0 },

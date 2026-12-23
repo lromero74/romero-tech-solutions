@@ -1724,6 +1724,20 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
                             // party packages on the host.
                             const p = agent.patch_summary;
                             if (!p) return null;
+                            // Wedged update service (repeated scanner
+                            // timeouts): no scan can succeed until the host
+                            // is rebooted. Shown instead of the generic
+                            // unknown badge so the fix is actionable.
+                            if (p.update_service_stuck === true) {
+                              return (
+                                <span
+                                  className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+                                  title="The update service on this device has stopped responding, so patch scans keep timing out. Rebooting the device is the only fix — the agent cannot restart the service itself."
+                                >
+                                  Update service stuck — reboot needed
+                                </span>
+                              );
+                            }
                             // Unknown scan (cold cache after restart, failing
                             // scan): the counts below are carried last-knowns
                             // or blind zeros — never present them as clean.

@@ -11,6 +11,18 @@ import type { ChangelogEntry } from './changelog';
 
 export const clientChangelog: ChangelogEntry[] = [
   {
+    version: '1.134.0',
+    date: '2026-12-22',
+    added: [
+      {
+        en: '🔧 If updates stop working on a device, its page now tells you a reboot is needed instead of showing an unclear status.',
+        es: '🔧 Si las actualizaciones dejan de funcionar en un dispositivo, su página ahora le indica que es necesario reiniciarlo en lugar de mostrar un estado confuso.',
+      },
+    ],
+    improved: [],
+    fixed: [],
+  },
+  {
     version: '1.133.0',
     date: '2026-12-21',
     added: [

@@ -30,6 +30,17 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.134.0',
+    date: '2026-12-22',
+    added: [
+      '🔧 Devices whose update service stops responding now say so directly — a red “reboot needed” prompt instead of a generic unknown status.',
+    ],
+    fixed: [
+      '🏢 Location rules are now enforced in the database itself: even a move made outside the app can no longer link a device to another customer’s address.',
+    ],
+    improved: [],
+  },
+  {
     version: '1.133.0',
     date: '2026-12-21',
     added: [

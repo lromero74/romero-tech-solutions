@@ -150,6 +150,10 @@ export const scoreDevice = (device, openAlerts = {}, now = new Date()) => {
     // as clean. Explicit false only — legacy rows without the flag keep
     // the historical trust-the-values behavior.
     if (device.patch_scan_ok === false) add('amber', 'patch_status_unknown', 'Patch scan status unknown — last scan did not complete');
+    // Wedged update service: repeated scanner timeouts mean no scan can
+    // succeed until the host is rebooted. Red, not amber — the fix is a
+    // reboot, and every hour without one is another failed scan.
+    if (device.update_service_stuck === true) add('red', 'update_service_stuck', 'Update service stuck — reboot the device to restore patch scans');
 
     const isWindows = String(device.os_type || '').toLowerCase() === 'windows';
     const avOff = isWindows && !device.antivirus_enabled;
@@ -266,7 +270,7 @@ const DEVICES_SQL = `
          ad.os_type, ad.os_version, ad.agent_version, ad.last_heartbeat, ad.created_at,
          m.collected_at AS metric_collected_at, m.cpu_percent, m.memory_percent, m.disk_percent,
          m.patches_available, m.security_patches_available, m.eol_status, m.days_until_eol,
-         m.patch_scan_ok, m.patch_scan_at,
+         m.patch_scan_ok, m.patch_scan_at, m.update_service_stuck,
          m.disk_health_status, m.disk_failures_predicted,
          m.antivirus_installed, m.antivirus_enabled, m.antivirus_up_to_date, m.firewall_enabled,
          m.backups_detected, m.backups_running, m.backups_with_issues
@@ -354,6 +358,7 @@ const toDeviceRecord = (row, alerts, upBuckets, periodStart, now, periodEnd = no
     security_patches_available: num(row.security_patches_available),
     patch_scan_ok: row.patch_scan_ok ?? null,
     patch_scan_at: row.patch_scan_at ?? null,
+    update_service_stuck: row.update_service_stuck ?? null,
     eol_status: row.eol_status,
     days_until_eol: row.days_until_eol == null ? null : num(row.days_until_eol),
     antivirus_enabled: row.metric_collected_at == null ? null : !!row.antivirus_enabled,

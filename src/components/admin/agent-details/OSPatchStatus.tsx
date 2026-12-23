@@ -341,11 +341,33 @@ export const OSPatchStatus: React.FC<AgentDetailsComponentProps & { agentId?: st
         </div>
       )}
 
+      {/* Stuck-service banner: the scanner has timed out repeatedly, so
+          the OS update service itself is wedged — on macOS only a reboot
+          clears it (SIP blocks every in-place recovery). Shown instead of
+          the generic unknown banner so the fix is actionable. */}
+      {latestMetrics.update_service_stuck === true ? (
+        <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-500 dark:text-red-400 flex-shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-red-700 dark:text-red-300 mb-1">
+                Update service stuck — reboot this device
+              </p>
+              <p className="text-xs text-red-600 dark:text-red-400">
+                Patch scans keep timing out because the update service on this device has stopped
+                responding. The agent cannot restart it — rebooting is the only fix. Counts below are
+                the last-known values.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {/* Unknown-scan banner: the agent hasn't completed a patch scan
           recently (cold cache after a restart, or a failing scan), so the
           counts below are carried last-knowns — shown for context, but
           explicitly not a clean bill of health. */}
-      {latestMetrics.patch_scan_ok === false && (
+      {latestMetrics.update_service_stuck !== true && latestMetrics.patch_scan_ok === false && (
         <div className="mb-4 p-3 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 rounded-lg">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-gray-500 dark:text-gray-400 flex-shrink-0 mt-0.5" />
