@@ -11,7 +11,7 @@ A PRP gives a future Claude all the context needed for one-pass implementation s
 - Check how related features were implemented (study the precedent)
 
 ### 2. Architecture Review
-- Read CLAUDE.md for project structure and conventions
+- Read AGENTS.md, then the `docs/agents/` files it routes to, for project structure and conventions
 - Read relevant `backend/services/`, `backend/routes/`, frontend `src/components/` and `src/contexts/`
 - Identify which layers will be affected (services? routes? middleware? frontend? DB schema?)
 - Check whether a permission needs to be added (`view.<thing>.enable`, `modify.<thing>.enable`) — this app uses fine-grained RBAC, never role checks
@@ -57,7 +57,7 @@ node --check backend/<modified>.js    # backend syntax (per file touched)
 - For prod hotfix: roll forward with a new commit, never revert a tagged release
 
 ### Versioning Note
-Per CLAUDE.md, every commit bumps `package.json`, `public/version.json`, AND `src/hooks/useVersionCheck.ts` together (cache-bust + reload toast). Skip the bump only for pure `.gitignore` / docs changes.
+Per AGENTS.md, every commit bumps `package.json`, `public/version.json`, AND `src/hooks/useVersionCheck.ts` together (cache-bust + reload toast). Skip the bump only for pure `.gitignore` / docs changes.
 
 ## Output
 

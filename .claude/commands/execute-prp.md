@@ -14,7 +14,7 @@ Execute the PRP (Product Requirements Plan): $ARGUMENTS
 
 ### 3. Execute
 - Implement step by step, following the PRP's blueprint
-- Follow CLAUDE.md rules throughout:
+- Follow AGENTS.md rules throughout:
   - RBAC: never hardcode role checks; add a permission and grant it via SQL
   - Backend ES modules (.js with `import`/`export`)
   - Frontend strict TypeScript

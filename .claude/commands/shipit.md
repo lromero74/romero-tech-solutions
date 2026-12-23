@@ -13,15 +13,15 @@ Follow every step exactly:
    ```
    - STOP if `origin/main` moved past your local base (other agents and a cloud Muse agent push here). Note the base SHA.
    - Run the tests for what you changed (`cd backend && node --test <files>`; `npx jest <files>`) with zero failures AND zero warnings.
-   - Review all diffs. Confirm nothing was accidentally deleted (CLAUDE.md rule: compare with `git diff` before committing).
-   - The tree usually has unrelated dirt that is NOT part of a release: `.claude-musings*.md`, `AGENTS.md`, `CLAUDE.md`, untracked `scripts/*`, `.claude/worktrees/`. Never `git add -A`; stage only the release's files by name.
+   - Review all diffs. Confirm nothing was accidentally deleted (AGENTS.md rule: compare with `git diff` before committing).
+   - The tree usually has unrelated dirt that is NOT part of a release: `.claude-musings*.md`, untracked `scripts/*`, `.claude/worktrees/`. Never `git add -A`; stage only the release's files by name.
 
 2. **Determine version bump** from the latest tag (`git tag | sort -V | tail -3`):
    - Patch (X.Y.Z+1): bug fixes, code quality, small tweaks
    - Minor (X.Y+1.0): new features, new endpoints, new UI
    - Major (X+1.0.0): breaking changes (user specifies)
 
-3. **Bump ALL THREE version files in lockstep** (CLAUDE.md rule):
+3. **Bump ALL THREE version files in lockstep** (AGENTS.md rule):
    - `package.json` → `"version"` field
    - `public/version.json` → `"version"` field (drives client-side version check / reload prompt)
    - `src/hooks/useVersionCheck.ts` → `CURRENT_VERSION` constant
@@ -44,7 +44,7 @@ Follow every step exactly:
    ```
    A gitleaks pre-commit hook runs; it must report no leaks.
 
-6. **Tag the version** (semantic, three-part — CLAUDE.md rule):
+6. **Tag the version** (semantic, three-part — AGENTS.md rule):
    ```bash
    git tag -a vX.Y.Z -m "vX.Y.Z: <summary>"
    ```

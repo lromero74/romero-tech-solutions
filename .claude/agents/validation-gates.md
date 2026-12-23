@@ -55,7 +55,7 @@ node --check backend/<file>.js
 - CSRF middleware applied to unsafe methods on protected routes (already at `app.use` level, but verify the route isn't in a pre-auth bypass list it shouldn't be)
 - No password_hash, session_token, or raw API keys in any response body
 
-### 6. Versioning Rule (CLAUDE.md)
+### 6. Versioning Rule (AGENTS.md)
 
 If this commit modifies anything user-facing (frontend code OR backend behavior), the three version files must move together:
 - `package.json` `"version"`

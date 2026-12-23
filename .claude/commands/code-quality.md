@@ -54,4 +54,4 @@ When multiple agents flag the same file:line:
 
 - **All agents are read-only** — no code modifications
 - **No false positives** — agents must verify by reading actual code
-- **Respect CLAUDE.md** conventions (RBAC over role checks, ES modules in backend, Pacific wall-clock for tier lookups, etc.)
+- **Respect AGENTS.md** conventions (RBAC over role checks, ES modules in backend, Pacific wall-clock for tier lookups, etc.)

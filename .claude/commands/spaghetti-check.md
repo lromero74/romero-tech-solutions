@@ -75,7 +75,7 @@ Examples:
 
 ## Phase 2: Fix (only if `--fix`)
 
-Work through findings by severity (CRITICAL → HIGH → MEDIUM). Follow CLAUDE.md rules. Run `npx tsc --noEmit` after each fix.
+Work through findings by severity (CRITICAL → HIGH → MEDIUM). Follow AGENTS.md rules. Run `npx tsc --noEmit` after each fix.
 
 ## Phase 3: Validate (only if `--fix`)
 

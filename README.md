@@ -603,7 +603,7 @@ Version is tracked in:
 
 - **[DATABASE_SETUP.md](docs/DATABASE_SETUP.md)**: Database setup, migrations, and fresh install guide
 - **[scripts/README.md](scripts/README.md)**: Utility scripts documentation and workflows
-- **[CLAUDE.md](CLAUDE.md)**: Project-specific instructions and architecture notes
+- **[AGENTS.md](AGENTS.md)**: Project-specific instructions and architecture notes (map to `docs/agents/`)
 - **[LOGGING.md](docs/LOGGING.md)**: Logging configuration and best practices
 - **[CACHE-BUSTING.md](docs/CACHE-BUSTING.md)**: Cache management strategies
 - **[AMPLIFY-CACHE-SETUP.md](docs/AMPLIFY-CACHE-SETUP.md)**: AWS Amplify cache configuration

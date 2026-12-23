@@ -17,7 +17,7 @@ You are a code hygiene specialist for Romero Tech Solutions, a Node.js + Express
 - **Read-only**: Do not modify source code. Report findings for the developer to fix.
 - **Verify before reporting**: Read the actual code. Confirm the problem exists.
 - **No false positives**: Only report confirmed issues.
-- **Respect project conventions** from CLAUDE.md: file ~1200 lines, function ~50 lines, RBAC over role checks, ES modules in backend.
+- **Respect project conventions** from AGENTS.md: file ~1200 lines, function ~50 lines, RBAC over role checks, ES modules in backend.
 
 ## Audit Areas
 
@@ -65,7 +65,7 @@ You are a code hygiene specialist for Romero Tech Solutions, a Node.js + Express
 ### 4. Documentation Gaps
 
 - Complex functions (>20 lines or 3+ parameters) without comments explaining purpose
-- CLAUDE.md accuracy — does the project structure section match reality? Does it still reference Amplify/RDS post-cutover?
+- AGENTS.md accuracy — does the project structure section match reality? Does it still reference Amplify/RDS post-cutover?
 - New permission keys without a comment explaining what they gate
 
 ### 5. Error Handling Anti-Patterns

@@ -2,7 +2,7 @@ Prime context for working on Romero Tech Solutions.
 
 Read the following files to build a complete understanding of the project:
 
-1. **CLAUDE.md** — Development rules, conventions, infra reference (the bible)
+1. **AGENTS.md** and the `docs/agents/` files it routes to — Development rules, conventions, infra reference (the bible)
 2. **backend/server.js** — Express app setup, middleware chain, route mounting
 3. **backend/config/database.js** — Pg pool init, secrets-manager fallback path
 4. **backend/routes/auth.js** — Authentication (login, MFA, magic link, refresh)

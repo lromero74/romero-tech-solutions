@@ -38,7 +38,7 @@ Scan the diff for removed functions, classes, endpoints, and exports. For each:
 - Flag any deletion with no corresponding addition elsewhere
 - Special concern for: route handlers in `backend/routes/`, service methods in `backend/services/`, React components used in `AdminViewRouter` switch cases or App.tsx page routing
 
-(Per CLAUDE.md: "Refactoring and linting should NEVER drop functionality." A previous incident was ESLint cleanup accidentally removing the "Add Business→Service Location→Client" workflow. Be paranoid about this.)
+(Per AGENTS.md: "Refactoring and linting should NEVER drop functionality." A previous incident was ESLint cleanup accidentally removing the "Add Business→Service Location→Client" workflow. Be paranoid about this.)
 
 ### 3. Behavioral Change Scan
 
@@ -86,7 +86,7 @@ Flag changes touching:
 
 ### 7. Versioning Check
 
-Per CLAUDE.md: every user-facing commit bumps three version files together. Verify:
+Per AGENTS.md: every user-facing commit bumps three version files together. Verify:
 - `package.json` `"version"`
 - `public/version.json` `"version"`
 - `src/hooks/useVersionCheck.ts` `CURRENT_VERSION`
