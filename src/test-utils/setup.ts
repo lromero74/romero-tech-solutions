@@ -3,9 +3,6 @@ import '@testing-library/jest-dom';
 // Mock environment variables
 process.env.MODE = 'test'; // read by utils/logger (import.meta.env.MODE) to quiet routine logs
 process.env.VITE_API_BASE_URL = 'http://localhost:3001/api';
-process.env.VITE_AWS_REGION = 'us-east-1';
-process.env.VITE_AWS_USER_POOL_ID = 'test-pool-id';
-process.env.VITE_AWS_USER_POOL_CLIENT_ID = 'test-client-id';
 
 // jsdom has no fetch; ApiService's constructor calls it. A plain function (not
 // jest.fn) so restoreMocks/clearMocks cannot reset it. Tests that set

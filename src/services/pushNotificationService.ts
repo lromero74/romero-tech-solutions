@@ -240,8 +240,8 @@ class PushNotificationService {
    * Send subscription to server
    */
   async sendSubscriptionToServer(subscription: PushSubscription): Promise<void> {
-    // Cookie sessions authenticate via the cookie; Amplify callers attach
-    // their Cognito JWT. The server rejects unauthenticated calls (bug-sweep H1).
+    // The session cookie authenticates; the server rejects unauthenticated
+    // calls (bug-sweep H1).
     const response = await fetch(`${API_BASE_URL}/push/subscribe`, {
       method: 'POST',
       headers: await this.requestHeaders(),
@@ -275,7 +275,7 @@ class PushNotificationService {
       // Unsubscribe from push manager
       await this.subscription.unsubscribe();
 
-      // Notify server (cookie or Amplify auth; no stored token, bug-sweep H1)
+      // Notify server (cookie auth; no stored token, bug-sweep H1)
       try {
         await fetch(`${API_BASE_URL}/push/unsubscribe`, {
           method: 'DELETE',
@@ -312,45 +312,13 @@ class PushNotificationService {
   }
 
   /**
-   * Get the AWS Amplify Cognito token for employee logins, if present.
-   * Traditional (password) sessions authenticate via the HttpOnly session
-   * cookie and need no header — nothing is read from web storage
-   * (bug-sweep H1).
-   */
-  private async getAmplifyToken(): Promise<string | null> {
-    try {
-      const { fetchAuthSession } = await import('aws-amplify/auth');
-      const session = await fetchAuthSession();
-
-      if (session?.tokens?.idToken) {
-        return session.tokens.idToken.toString();
-      } else if (session?.tokens?.accessToken) {
-        return session.tokens.accessToken.toString();
-      }
-    } catch (e) {
-      logger.debug('❌ AWS Amplify error:', e);
-    }
-    return null;
-  }
-
-  /**
-   * Authorization header for Amplify (Cognito) callers only. Cookie sessions
-   * send no header — the cookie authenticates them.
-   */
-  private async amplifyAuthHeader(): Promise<Record<string, string>> {
-    const amplifyToken = await this.getAmplifyToken();
-    return amplifyToken ? { 'Authorization': `Bearer ${amplifyToken}` } : {};
-  }
-
-  /**
-   * Headers for push API calls. Amplify callers attach their Cognito JWT;
-   * cookie sessions attach the CSRF token the backend enforces on mutations
-   * (pass-2 sweep, High). Bearer-JWT requests are exempt server-side.
+   * Headers for push API calls. The HttpOnly session cookie authenticates
+   * (nothing is read from web storage, bug-sweep H1); mutations also carry the
+   * CSRF token the backend enforces (pass-2 sweep, High).
    */
   private async requestHeaders(contentType = true): Promise<Record<string, string>> {
     const headers: Record<string, string> = {};
     if (contentType) headers['Content-Type'] = 'application/json';
-    Object.assign(headers, await this.amplifyAuthHeader());
     const csrfToken = await apiService.getToken();
     if (csrfToken) headers['x-csrf-token'] = csrfToken;
     return headers;

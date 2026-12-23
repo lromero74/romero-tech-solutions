@@ -127,8 +127,7 @@ class ApiService {
    * Authorization headers. Session authentication travels in the HttpOnly
    * `sessionToken` cookie (sent via `credentials: 'include'`), never in a
    * JS-readable header — Bearer tokens in web storage are readable by any
-   * injected script (bug-sweep H1). Amplify callers that still hold a Cognito
-   * JWT attach their own `Authorization` header explicitly.
+   * injected script (bug-sweep H1).
    */
   private getAuthHeaders(): HeadersInit {
     return {};

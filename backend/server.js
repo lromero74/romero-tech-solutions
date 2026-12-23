@@ -383,7 +383,7 @@ export { generateCsrfToken };
 // tested); the real doubleCsrf instance configured above is injected here.
 // conditional: skips pre-authentication endpoints.
 // methodBased: skips safe methods; guards POST/PUT/DELETE/PATCH.
-// cookie: exempts real Bearer-JWT callers (Amplify/Cognito, no CSRF cookie) —
+// cookie: exempts real Bearer callers (no CSRF cookie) —
 // an Authorization header is not ambient, so only cookie-authed browser
 // calls need the double-submit token.
 const conditionalCsrfProtection = createConditionalCsrfProtection(doubleCsrfProtection);

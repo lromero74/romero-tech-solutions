@@ -7,8 +7,8 @@
  * - methodBasedCsrfProtection: skips safe methods (GET/HEAD/OPTIONS are
  *   already ignored by csrf-csrf itself; the explicit GET skip keeps logs
  *   and intent clear).
- * - cookieCsrfProtection: Bearer-JWT callers (Amplify/Cognito, no CSRF
- *   cookie) are exempt — an Authorization header is not ambient, a
+ * - cookieCsrfProtection: Bearer callers (a session token in the header, no
+ *   CSRF cookie) are exempt — an Authorization header is not ambient, a
  *   cross-site form cannot set one without a preflight — while cookie-authed
  *   browser calls go through the double-submit check.
  */

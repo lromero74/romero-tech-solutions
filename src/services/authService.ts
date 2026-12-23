@@ -1,6 +1,3 @@
-import {
-  signOut
-} from 'aws-amplify/auth';
 import { AuthUser, UserRole, SignupRequest, LoginRequest } from '../types/database';
 import { getCurrentDeviceFingerprint } from '../utils/deviceFingerprinting';
 
@@ -19,6 +16,7 @@ interface SessionData {
 }
 import { RoleBasedStorage } from '../utils/roleBasedStorage';
 import { apiService } from './apiService';
+import { clearVendorAuthKeys } from '../utils/clearAuthKeys';
 
 export class AuthService {
   // Use RoleBasedStorage utility for all localStorage operations
@@ -410,8 +408,8 @@ export class AuthService {
         this.clearRoleStorage(currentRole);
       }
 
-      // Also clear Cognito session if it exists
-      await signOut();
+      // Drop tokens left behind by the retired Cognito/Amplify sign-in
+      clearVendorAuthKeys(localStorage);
     } catch (error) {
       console.error('Error signing out:', error);
       throw error;

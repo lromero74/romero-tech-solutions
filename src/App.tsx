@@ -44,7 +44,6 @@ import { getPageFromPath, updateUrlForPage } from './utils/routing';
 import { selectClientLoginView } from './utils/clientLoginView';
 import { useVersionCheck } from './hooks/useVersionCheck';
 import { useSEO } from './hooks/useSEO';
-import './config/aws-config';
 // Development utility for clearing auth state
 import './utils/clearAuthState';
 

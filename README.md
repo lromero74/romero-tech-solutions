@@ -45,7 +45,7 @@ A comprehensive Managed Service Provider (MSP) platform for managing client rela
 - **Framework**: Express.js
 - **Database**: PostgreSQL 16+
 - **Real-time**: Socket.IO
-- **Authentication**: JWT + AWS Cognito
+- **Authentication**: Backend session cookies with MFA
 - **Security**: Helmet, CORS, CSRF protection, rate limiting
 - **File Storage**: Local filesystem with virus scanning (ClamAV)
 - **Email**: AWS SES
@@ -59,7 +59,6 @@ A comprehensive Managed Service Provider (MSP) platform for managing client rela
 - **Database**: RDS PostgreSQL
 - **Secrets**: AWS Secrets Manager
 - **Email**: SES (Simple Email Service)
-- **Authentication**: Cognito User Pools
 - **Domain**: Route 53 + SSL (Let's Encrypt)
 - **Storage**: EBS (Elastic Block Storage)
 
@@ -67,7 +66,7 @@ A comprehensive Managed Service Provider (MSP) platform for managing client rela
 
 - **Node.js**: 18+ (LTS recommended)
 - **PostgreSQL**: 12+ (16+ recommended)
-- **AWS Account**: For Cognito, SES, and optional Amplify/RDS
+- **AWS Account**: For SES, and optional Secrets Manager/RDS
 - **Stripe Account**: For payment processing
 - **Twilio Account**: For SMS notifications (optional)
 - **ClamAV**: For virus scanning (optional but recommended)
@@ -87,7 +86,7 @@ cd romero-tech-solutions
 The script will guide you through:
 - Environment selection (development/production)
 - Database configuration
-- AWS service setup (Cognito, SES, Secrets Manager)
+- AWS service setup (SES, Secrets Manager)
 - Domain configuration
 - Payment integration (Stripe)
 - SMS integration (Twilio - optional)
@@ -177,11 +176,8 @@ DB_SECRET_ARN=arn:aws:secretsmanager:region:account:secret:name
 JWT_SECRET=your_secure_random_string_here
 JWT_EXPIRATION=24h
 
-# AWS Cognito
+# AWS
 AWS_REGION=us-east-1
-AWS_USER_POOL_ID=your_user_pool_id
-AWS_USER_POOL_CLIENT_ID=your_client_id
-AWS_USER_POOL_CLIENT_SECRET=your_client_secret
 
 # CORS Configuration
 CORS_ORIGINS=http://localhost:5173,http://localhost:5174
@@ -235,13 +231,6 @@ Edit `.env` with your configuration:
 ```env
 # API Configuration
 VITE_API_BASE_URL=http://localhost:3001/api
-
-# AWS Cognito
-VITE_AWS_REGION=us-east-1
-VITE_AWS_USER_POOL_ID=your_user_pool_id
-VITE_AWS_USER_POOL_CLIENT_ID=your_client_id
-VITE_AWS_USER_POOL_CLIENT_SECRET=your_client_secret
-VITE_AWS_OAUTH_DOMAIN=yourdomain.com
 
 # Stripe
 VITE_STRIPE_PUBLISHABLE_KEY=pk_test_your_stripe_key
@@ -356,11 +345,6 @@ npm run migrate          # Run database migrations
 3. Set environment variables in Amplify Console:
    ```
    VITE_API_BASE_URL=https://api.yourdomain.com/api
-   VITE_AWS_REGION=us-east-1
-   VITE_AWS_USER_POOL_ID=your_pool_id
-   VITE_AWS_USER_POOL_CLIENT_ID=your_client_id
-   VITE_AWS_USER_POOL_CLIENT_SECRET=your_secret
-   VITE_AWS_OAUTH_DOMAIN=yourdomain.com
    VITE_STRIPE_PUBLISHABLE_KEY=pk_live_your_key
    VITE_DEMO_MODE=false
    ```
@@ -497,7 +481,7 @@ docker-compose up -d
 
 ## 🔐 Security Features
 
-- **Authentication**: JWT + AWS Cognito with MFA support
+- **Authentication**: Backend session cookies with MFA support
 - **Authorization**: Role-Based Access Control (RBAC) with granular permissions
 - **CSRF Protection**: Token-based CSRF validation
 - **Rate Limiting**: IP-based throttling for API endpoints
@@ -562,13 +546,11 @@ npm run test
 
 ### Critical Frontend Variables
 - `VITE_API_BASE_URL`: Backend API endpoint
-- `VITE_AWS_USER_POOL_ID`: Cognito User Pool ID
 - `VITE_STRIPE_PUBLISHABLE_KEY`: Stripe public key
 
 ### Critical Backend Variables
 - `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`: Database connection
 - `JWT_SECRET`: Secret for signing JWT tokens
-- `AWS_USER_POOL_ID`: Cognito authentication
 - `STRIPE_SECRET_KEY`: Stripe payment processing
 - `CORS_ORIGINS`: Allowed frontend origins
 

@@ -3,11 +3,10 @@
 ## Auth & Security
 
 ### Authentication
-- JWT bearer tokens (`Authorization: Bearer <token>` header)
+- Server-side sessions: HttpOnly `sessionToken` cookie (an `Authorization: Bearer <session token>` header is also accepted). No third-party identity provider
 - Session validation in `authMiddleware.js`
 - MFA: TOTP via `otplib`, trusted-device tokens (90-day skip)
 - Magic-link login flow: `/agent-magic-login`, `/trial-magic-login`
-- Cognito integration for some flows (server-side; check `aws-config.ts` for which)
 
 ### Authorization
 - RBAC: `permissions` → `role_permissions` → `roles` → `employee_roles` → `employees`

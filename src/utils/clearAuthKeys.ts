@@ -31,10 +31,15 @@ function isAuthKey(key: string): boolean {
       if (EXACT_AUTH_KEYS.has(rest)) return true;
     }
   }
+  return isVendorKey(key);
+}
+
+// Keys written by the retired Cognito/Amplify sign-in.
+function isVendorKey(key: string): boolean {
   return VENDOR_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
-export function clearAuthKeys(storage: Storage): string[] {
+function removeMatching(storage: Storage, matches: (key: string) => boolean): string[] {
   const removed: string[] = [];
   // Snapshot keys first: removing while iterating is not reliable.
   const keys: string[] = [];
@@ -43,10 +48,18 @@ export function clearAuthKeys(storage: Storage): string[] {
     if (key !== null) keys.push(key);
   }
   for (const key of keys) {
-    if (isAuthKey(key)) {
+    if (matches(key)) {
       storage.removeItem(key);
       removed.push(key);
     }
   }
   return removed;
+}
+
+export function clearAuthKeys(storage: Storage): string[] {
+  return removeMatching(storage, isAuthKey);
+}
+
+export function clearVendorAuthKeys(storage: Storage): string[] {
+  return removeMatching(storage, isVendorKey);
 }

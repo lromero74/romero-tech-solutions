@@ -32,6 +32,6 @@ Explain back to me:
 - Current state (uncommitted changes, recent commits, version)
 - Backend stack: Node Express + Postgres 15 (local on testbot, was RDS pre-cutover)
 - Frontend stack: React + TypeScript + Vite, served by nginx from `dist/`
-- Auth model: JWT session tokens (Bearer header) + RBAC via `requirePermission()` + Cognito for some flows
+- Auth model: server-side sessions (HttpOnly cookie + CSRF) + RBAC via `requirePermission()`
 - Multi-user model: businesses own service_requests/invoices/locations; clients (in `users` table) belong to businesses; employees are separate
 - Anything inconsistent (stale env, broken tests, dirty worktree)

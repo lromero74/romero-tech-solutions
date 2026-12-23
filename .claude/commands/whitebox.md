@@ -8,7 +8,7 @@ Perform a whitebox audit of: $ARGUMENTS
 - **Multi-tenant**: businesses own service_requests/invoices/locations; clients (in `users` table) belong to a business; employees are not tied to a business
 - **Security model**: app-level rate limiters → fail2ban via `[BAN]` lines in `/var/log/romerotechsolutions/intrusion.log` → iptables; nginx-level exploit/bad-request jails on top
 - **Infrastructure** (post-2026-04-24 cutover): testbot serves both frontend (nginx → `dist/`) and backend (Node → :3001); local Postgres 15 (`romerotechsolutions` DB owned by `romero_app`); Let's Encrypt SSL
-- **External services**: Stripe (payments + webhook at `/api/client/payments/webhook`), Twilio (SMS), SES (transactional email), Cognito (some auth flows), VAPID (push)
+- **External services**: Stripe (payments + webhook at `/api/client/payments/webhook`), Twilio (SMS), SES (transactional email), VAPID (push)
 - **Stack**: Node Express 5 (ES modules) + Postgres 15 backend, React 19 + Vite + Tailwind v4 frontend, socket.io WebSocket
 
 ### What to Audit

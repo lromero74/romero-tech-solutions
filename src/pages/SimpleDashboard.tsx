@@ -107,7 +107,7 @@ const SimpleDashboard: React.FC = () => {
             We're working on implementing a full-featured dashboard with:
           </p>
           <ul className="list-disc list-inside text-blue-800 space-y-1">
-            <li>Amazon Cognito authentication for secure login</li>
+            <li>Session-based authentication for secure login</li>
             <li>Amazon RDS integration for persistent data storage</li>
             <li>Real-time analytics and reporting</li>
             <li>Project management tools</li>

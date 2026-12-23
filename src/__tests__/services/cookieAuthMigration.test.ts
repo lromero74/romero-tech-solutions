@@ -5,7 +5,6 @@ import { RoleBasedStorage } from '../../utils/roleBasedStorage';
 jest.mock('../../services/apiService', () => ({
   apiService: { get: jest.fn(), post: jest.fn() },
 }));
-jest.mock('aws-amplify/auth', () => ({ signOut: jest.fn().mockResolvedValue(undefined) }));
 
 const mockedPost = apiService.post as jest.Mock;
 

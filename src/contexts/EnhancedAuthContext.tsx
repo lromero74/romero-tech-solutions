@@ -2,7 +2,6 @@ import React, { createContext, useContext, useEffect, useState, useRef, ReactNod
 import { AuthUser, UserRole, ClientRegistrationRequest } from '../types/database';
 import { authService } from '../services/authService';
 import { clientRegistrationService } from '../services/clientRegistrationService';
-import { Hub } from 'aws-amplify/utils';
 import SessionManager, { SessionConfig } from '../utils/sessionManager';
 import { systemSettingsService } from '../services/systemSettingsService';
 import ConfirmationDialog from '../components/common/ConfirmationDialog';
@@ -169,7 +168,7 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
         // call per auth-state check). The session heartbeat (every 2 minutes)
         // continues to re-validate it and triggers logout on revocation.
         try {
-          // Get current user from localStorage/Cognito
+          // Get current user from localStorage
           currentUser = await authService.getCurrentAuthUser();
 
           // PERFORMANCE OPTIMIZATION: Skip MFA check for existing sessions
@@ -219,7 +218,7 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
               RoleBasedStorage.removeItem('authTimestamp');
               currentUser = null;
             } else {
-              // Users without MFA can try Cognito restoration
+              // Users without MFA can restore from the stored profile
               currentUser = await authService.getCurrentAuthUser();
             }
           } catch {
@@ -325,6 +324,7 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
     setUser(null);
     setIsSessionActive(false);
     setSessionWarning({ isVisible: false, timeLeft: 0 });
+    setSessionConfig(null);
     sessionManager.endSession();
 
     // SECURITY FIX: Clear all authentication data from localStorage
@@ -405,42 +405,7 @@ export const EnhancedAuthProvider: React.FC<EnhancedAuthProviderProps> = ({ chil
       setSessionWarning({ isVisible: true, timeLeft });
     });
 
-    // Set up auth event listener with error handling
-    let unsubscribe: (() => void) | undefined;
-    try {
-      unsubscribe = Hub.listen('auth', ({ payload }) => {
-        try {
-          switch (payload.event) {
-            case 'signInWithRedirect':
-            case 'signedIn':
-              checkAuthState();
-              break;
-            case 'signedOut':
-              setUser(null);
-              sessionManager.endSession();
-              setIsSessionActive(false);
-              setSessionConfig(null);
-              setSessionWarning({ isVisible: false, timeLeft: 0 });
-              break;
-            default:
-              break;
-          }
-        } catch (error) {
-          console.error('Error handling auth event:', error);
-        }
-      });
-    } catch (error) {
-      console.error('Error setting up auth listener:', error);
-    }
-
     return () => {
-      if (unsubscribe) {
-        try {
-          unsubscribe();
-        } catch (error) {
-          console.error('Error cleaning up auth listener:', error);
-        }
-      }
       sessionManager.cleanup();
     };
   }, []);

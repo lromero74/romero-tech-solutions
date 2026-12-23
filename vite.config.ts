@@ -43,8 +43,6 @@ export default defineConfig({
           vendor: ['react', 'react-dom'],
           // UI components chunk
           ui: ['lucide-react'],
-          // AWS services chunk (if using AWS SDK)
-          aws: ['@aws-sdk/client-cognito-identity-provider'],
           // Admin components chunk (excluding admin folder to avoid build issues)
           // admin: [
           //   './src/pages/AdminDashboard.tsx',

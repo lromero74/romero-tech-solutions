@@ -243,28 +243,10 @@ prompt_input "JWT token expiration" JWT_EXPIRATION "24h"
 # =============================================
 print_header "Step 5: AWS Configuration"
 
-echo "AWS services are used for authentication, email, and storage."
+echo "AWS services are used for email and (optionally) database secrets."
 echo ""
 
 prompt_input "AWS Region" AWS_REGION "us-east-1"
-
-# AWS Cognito
-echo -e "\n${CYAN}AWS Cognito Configuration${NC}"
-echo "Cognito is used for user authentication and user pool management."
-echo ""
-
-if confirm_action "Do you have AWS Cognito configured?"; then
-    prompt_input "User Pool ID" AWS_USER_POOL_ID
-    prompt_input "User Pool Client ID" AWS_USER_POOL_CLIENT_ID
-    prompt_input "User Pool Client Secret" AWS_USER_POOL_CLIENT_SECRET "" "true"
-    prompt_input "OAuth Domain" AWS_OAUTH_DOMAIN "yourdomain.com"
-else
-    print_warning "You'll need to set up AWS Cognito manually. See: https://console.aws.amazon.com/cognito/"
-    AWS_USER_POOL_ID="your_user_pool_id"
-    AWS_USER_POOL_CLIENT_ID="your_client_id"
-    AWS_USER_POOL_CLIENT_SECRET="your_client_secret"
-    AWS_OAUTH_DOMAIN="yourdomain.com"
-fi
 
 # AWS SES (Email)
 echo -e "\n${CYAN}AWS SES Configuration${NC}"
@@ -461,11 +443,6 @@ JWT_EXPIRATION=$JWT_EXPIRATION
 # AWS Configuration
 AWS_REGION=$AWS_REGION
 
-# AWS Cognito
-AWS_USER_POOL_ID=$AWS_USER_POOL_ID
-AWS_USER_POOL_CLIENT_ID=$AWS_USER_POOL_CLIENT_ID
-AWS_USER_POOL_CLIENT_SECRET=$AWS_USER_POOL_CLIENT_SECRET
-
 # AWS SES (Email)
 AWS_SES_REGION=$AWS_SES_REGION
 EMAIL_FROM=$EMAIL_FROM
@@ -511,13 +488,6 @@ cat > "$PROJECT_ROOT/.env" << EOF
 
 # API Configuration
 VITE_API_BASE_URL=$API_URL
-
-# AWS Cognito
-VITE_AWS_REGION=$AWS_REGION
-VITE_AWS_USER_POOL_ID=$AWS_USER_POOL_ID
-VITE_AWS_USER_POOL_CLIENT_ID=$AWS_USER_POOL_CLIENT_ID
-VITE_AWS_USER_POOL_CLIENT_SECRET=$AWS_USER_POOL_CLIENT_SECRET
-VITE_AWS_OAUTH_DOMAIN=$AWS_OAUTH_DOMAIN
 
 # Stripe
 VITE_STRIPE_PUBLISHABLE_KEY=$STRIPE_PUBLISHABLE_KEY
@@ -586,36 +556,8 @@ fi
 print_header "Step 14: Create Initial Admin User"
 
 echo "You'll need an initial admin user to access the system."
-echo "This user will be created in the AWS Cognito User Pool."
-echo ""
-
-if confirm_action "Create initial admin user now?"; then
-    prompt_input "Admin email" ADMIN_EMAIL "admin@$DOMAIN_FRONTEND"
-    prompt_input "Admin password (min 8 chars)" ADMIN_PASSWORD "" "true"
-    prompt_input "Admin first name" ADMIN_FIRST_NAME "Admin"
-    prompt_input "Admin last name" ADMIN_LAST_NAME "User"
-
-    print_info "Creating admin user in Cognito..."
-
-    # Use AWS CLI to create user
-    if command -v aws &> /dev/null; then
-        aws cognito-idp admin-create-user \
-            --region "$AWS_REGION" \
-            --user-pool-id "$AWS_USER_POOL_ID" \
-            --username "$ADMIN_EMAIL" \
-            --user-attributes Name=email,Value="$ADMIN_EMAIL" Name=email_verified,Value=true \
-            --temporary-password "$ADMIN_PASSWORD" \
-            --message-action SUPPRESS \
-            2>/dev/null && print_success "Admin user created in Cognito!" || print_warning "Could not create user in Cognito (AWS CLI may not be configured)"
-
-        print_info "You'll also need to create a corresponding employee record in the database."
-        print_warning "This requires manual SQL or using the application's user management interface."
-    else
-        print_warning "AWS CLI not found. Create the admin user manually in Cognito console."
-    fi
-else
-    print_warning "Skipping admin user creation. Create manually in AWS Cognito."
-fi
+echo "Start the backend and frontend, then open the employee portal (/employee):"
+echo "while no administrator exists it offers to create the first account."
 
 # =============================================
 # STEP 15: Setup Complete!

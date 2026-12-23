@@ -22,6 +22,7 @@ import {
   EnhancedAuthProvider,
   useEnhancedAuth,
 } from '../../contexts/EnhancedAuthContext';
+import SessionManager from '../../utils/sessionManager';
 import type { AuthUser } from '../../types/database';
 
 const refreshCsrfToken = apiService.refreshCsrfToken as jest.Mock;
@@ -60,5 +61,40 @@ describe('EnhancedAuthContext.setUserFromTrustedDevice', () => {
 
     expect(refreshCsrfToken).toHaveBeenCalledTimes(1);
     expect(ctx.user).toEqual(expect.objectContaining({ id: 'u1' }));
+  });
+});
+
+describe('EnhancedAuthContext session timeout', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    get.mockReset().mockResolvedValue({ success: false });
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('drops the session config along with the rest of the session', async () => {
+    let expire: () => void = () => {};
+    jest.spyOn(SessionManager.prototype, 'onExpired').mockImplementation((cb: () => void) => {
+      expire = cb;
+    });
+
+    render(
+      <EnhancedAuthProvider>
+        <Probe />
+      </EnhancedAuthProvider>
+    );
+    await act(async () => {
+      await ctx.updateSessionConfig({ timeout: 15, warningTime: 2 });
+    });
+    expect(ctx.sessionConfig).not.toBeNull();
+
+    await act(async () => {
+      expire();
+    });
+
+    expect(ctx.sessionConfig).toBeNull();
   });
 });

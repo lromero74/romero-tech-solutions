@@ -8,7 +8,7 @@
 | Backend | Node.js 20+ + Express 5 (ES modules — `.js` with `import`/`export`) |
 | Database | PostgreSQL 16 (dedicated instance in the `rts-box` distrobox on fedora.local, port 5434) |
 | WebSocket | socket.io |
-| Auth | JWT bearer tokens + RBAC + AWS Cognito (some flows) |
+| Auth | Backend session cookies (+ CSRF) + RBAC |
 | Payments | Stripe (live mode) |
 | Email | AWS SES (transactional via SMTP) |
 | SMS | Twilio |
